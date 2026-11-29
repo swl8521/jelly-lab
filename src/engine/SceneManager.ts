@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { Jelly } from "../objects/Jelly";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
+  private readonly jelly: Jelly;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -29,12 +31,24 @@ export class SceneManager {
       antialias: true,
     });
 
-    this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(
       Math.min(window.devicePixelRatio, 2)
     );
+    this.renderer.setSize(width, height);
+
+    // Shadow
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     container.appendChild(this.renderer.domElement);
+
+    // Environment
+    this.setupLights();
+    this.setupGround();
+
+    // Jelly
+    this.jelly = new Jelly();
+    this.scene.add(this.jelly.mesh);
   }
 
   render(): void {
@@ -42,6 +56,27 @@ export class SceneManager {
   }
 
   dispose(): void {
+    this.jelly.dispose();
+
+    this.scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+
+        const materials = Array.isArray(object.material)
+          ? object.material
+          : [object.material];
+
+        materials.forEach((material) => {
+          material.dispose();
+        });
+      }
+
+      if (object instanceof THREE.DirectionalLight) {
+        object.shadow.dispose();
+      }
+    });
+
+    this.scene.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -55,5 +90,54 @@ export class SceneManager {
     this.renderer.setSize(width, height);
 
     this.render();
+  }
+
+  private setupLights(): void {
+    const ambientLight = new THREE.AmbientLight(
+      0xffffff,
+      0.4
+    );
+
+    this.scene.add(ambientLight);
+
+    const directionalLight = new THREE.DirectionalLight(
+      0xffffff,
+      2
+    );
+
+    directionalLight.position.set(-3, 8, 5);
+    directionalLight.castShadow = true;
+
+    // Shadow resolution
+    directionalLight.shadow.mapSize.set(2048, 2048);
+
+    // Shadow camera
+    directionalLight.shadow.camera.left = -5;
+    directionalLight.shadow.camera.right = 5;
+    directionalLight.shadow.camera.top = 5;
+    directionalLight.shadow.camera.bottom = -5;
+    directionalLight.shadow.camera.near = 0.5;
+    directionalLight.shadow.camera.far = 30;
+
+    directionalLight.shadow.normalBias = 0.02;
+
+    this.scene.add(directionalLight);
+  }
+
+  private setupGround(): void {
+    const geometry = new THREE.PlaneGeometry(20, 20);
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0xe0e0e0,
+      roughness: 0.8,
+    });
+
+    const ground = new THREE.Mesh(geometry, material);
+
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0;
+    ground.receiveShadow = true;
+
+    this.scene.add(ground);
   }
 }
