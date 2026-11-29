@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { Jelly } from "../objects/Jelly";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
   private readonly jelly: Jelly;
+  private readonly controls: OrbitControls;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -42,6 +44,25 @@ export class SceneManager {
 
     container.appendChild(this.renderer.domElement);
 
+    // Controls
+    this.controls = new OrbitControls(
+      this.camera,
+      this.renderer.domElement
+    );
+
+    this.controls.target.set(0, 0.5, 0);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.05;
+
+    this.controls.enablePan = false;
+
+    this.controls.minDistance = 2;
+    this.controls.maxDistance = 15;
+
+    this.controls.maxPolarAngle = Math.PI / 2;
+
+    this.controls.update();
+
     // Environment
     this.setupLights();
     this.setupGround();
@@ -55,7 +76,21 @@ export class SceneManager {
     this.renderer.render(this.scene, this.camera);
   }
 
+  start(): void {
+    this.renderer.setAnimationLoop(() => {
+      this.controls.update();
+      this.render();
+    });
+  }
+
+  stop(): void {
+    this.renderer.setAnimationLoop(null);
+  }
+
   dispose(): void {
+    this.stop();
+    this.controls.dispose();
+
     this.jelly.dispose();
 
     this.scene.traverse((object) => {
@@ -88,8 +123,6 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
 
     this.renderer.setSize(width, height);
-
-    this.render();
   }
 
   private setupLights(): void {

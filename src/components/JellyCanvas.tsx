@@ -11,7 +11,7 @@ export default function JellyCanvas() {
 
     const sceneManager = new SceneManager(container);
 
-    sceneManager.render();
+    sceneManager.start();
 
     const resizeObserver = new ResizeObserver(() => {
       sceneManager.resize(
