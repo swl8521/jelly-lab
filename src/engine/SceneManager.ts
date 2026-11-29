@@ -77,8 +77,19 @@ export class SceneManager {
   }
 
   start(): void {
-    this.renderer.setAnimationLoop(() => {
+    let startTime: number | null = null;
+
+    this.renderer.setAnimationLoop((time) => {
+      if (startTime === null) {
+        startTime = time;
+      }
+
+      const elapsedTime = (time - startTime) / 1000;
+
+      this.jelly.update(elapsedTime);
+
       this.controls.update();
+
       this.render();
     });
   }
