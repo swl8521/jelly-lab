@@ -1,5 +1,8 @@
 import { Particle } from "../Particle";
-import { Tetrahedron } from "../math/Tetrahedron";
+import {
+  Tetrahedron,
+  type VolumeGradients,
+} from "../math/Tetrahedron";
 import type { Constraint } from "./Constraint";
 import { Vector3 } from "../math/Vector3";
 
@@ -14,6 +17,13 @@ export class VolumeConstraint implements Constraint {
 
   private static readonly EPSILON = 1e-12;
   private readonly tempVector = new Vector3();
+
+  private readonly gradients: VolumeGradients = {
+    a: new Vector3(),
+    b: new Vector3(),
+    c: new Vector3(),
+    d: new Vector3(),
+  };
 
   constructor(
     particleA: Particle,
@@ -92,17 +102,15 @@ export class VolumeConstraint implements Constraint {
     const c = this.particleC.predictedPosition;
     const d = this.particleD.predictedPosition;
 
-    const volume = Tetrahedron.calculateSignedVolume(
-      a, b, c, d,
+    const gradients = this.gradients;
+
+    const volume = Tetrahedron.calculateVolumeAndGradients(
+      a, b, c, d, gradients,
     );
 
     const error = volume - this.restVolume;
 
     if (error === 0) return;
-
-    const gradients = Tetrahedron.calculateVolumeGradients(
-      a, b, c, d,
-    );
 
     const denominator =
       wA * gradients.a.lengthSquared() +

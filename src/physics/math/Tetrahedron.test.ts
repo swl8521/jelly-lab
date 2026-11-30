@@ -237,4 +237,69 @@ describe("Tetrahedron", () => {
       }
     }
   });
+
+  describe("calculateVolumeAndGradients", () => {
+    it("should match existing volume and gradient calculations", () => {
+      const a = new Vector3(0.2, -0.3, 0.5);
+      const b = new Vector3(1.4, 0.1, -0.2);
+      const c = new Vector3(-0.4, 1.2, 0.3);
+      const d = new Vector3(0.3, 0.4, 1.7);
+
+      const expectedVolume =
+        Tetrahedron.calculateSignedVolume(a, b, c, d);
+
+      const expectedGradients =
+        Tetrahedron.calculateVolumeGradients(a, b, c, d);
+
+      const gradients = {
+        a: new Vector3(),
+        b: new Vector3(),
+        c: new Vector3(),
+        d: new Vector3(),
+      };
+
+      const volume =
+        Tetrahedron.calculateVolumeAndGradients(
+          a, b, c, d, gradients,
+        );
+
+      expect(volume).toBeCloseTo(expectedVolume, 10);
+
+      const keys = ["a", "b", "c", "d"] as const;
+      const axes = ["x", "y", "z"] as const;
+
+      for (const key of keys) {
+        for (const axis of axes) {
+          expect(gradients[key][axis]).toBeCloseTo(
+            expectedGradients[key][axis],
+            10,
+          );
+        }
+      }
+    });
+
+    it("should reuse provided gradient objects", () => {
+      const gradients = {
+        a: new Vector3(),
+        b: new Vector3(),
+        c: new Vector3(),
+        d: new Vector3(),
+      };
+
+      const references = { ...gradients };
+
+      Tetrahedron.calculateVolumeAndGradients(
+        new Vector3(0, 0, 0),
+        new Vector3(1, 0, 0),
+        new Vector3(0, 1, 0),
+        new Vector3(0, 0, 1),
+        gradients,
+      );
+
+      expect(gradients.a).toBe(references.a);
+      expect(gradients.b).toBe(references.b);
+      expect(gradients.c).toBe(references.c);
+      expect(gradients.d).toBe(references.d);
+    });
+  });
 });
