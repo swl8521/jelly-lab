@@ -7,6 +7,7 @@ import { Vector3 } from "../physics/math/Vector3";
 import { ParticleLattice } from "../physics/ParticleLattice";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { LatticeConstraintBuilder } from "../physics/constraints/LatticeConstraintBuilder";
+import { PhysicsRecorder } from "../physics/diagnostics/PhysicsRecorder";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
@@ -20,6 +21,12 @@ export class SceneManager {
 
   private readonly lattice: ParticleLattice;
   private readonly particleVisualizer: ParticleVisualizer;
+
+  private readonly physicsRecorder =
+    new PhysicsRecorder(1801);
+
+  private physicsStep: number = 0;
+  private simulationTime: number = 0;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -154,6 +161,17 @@ export class SceneManager {
 
     this.fixedTimestep.reset();
 
+    this.physicsRecorder.clear();
+    this.physicsStep = 0;
+    this.simulationTime = 0;
+
+    // 시뮬레이션 시작 전 초기 상태
+    this.physicsRecorder.capture(
+      this.physicsWorld,
+      this.physicsStep,
+      this.simulationTime,
+    );
+
     this.renderer.setAnimationLoop((time) => {
       if (startTime === null) {
         startTime = time;
@@ -170,10 +188,24 @@ export class SceneManager {
 
       this.fixedTimestep.update(deltaTime, (dt) => {
         this.physicsWorld.step(dt);
+
+        this.physicsStep++;
+        this.simulationTime += dt;
+
+        if (!this.physicsRecorder.isFull) {
+          this.physicsRecorder.capture(
+            this.physicsWorld,
+            this.physicsStep,
+            this.simulationTime,
+          );
+
+          if (this.physicsRecorder.isFull) {
+            this.printPhysicsDiagnostics();
+          }
+        }
       });
 
       this.particleVisualizer.update();
-
       this.jelly.update(elapsedTime);
 
       this.controls.update();
@@ -216,6 +248,8 @@ export class SceneManager {
 
     this.physicsWorld.clear();
     this.fixedTimestep.reset();
+
+    this.physicsRecorder.clear();
   }
 
   resize(width: number, height: number): void {
@@ -225,6 +259,54 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
 
     this.renderer.setSize(width, height);
+  }
+
+  private printPhysicsDiagnostics(): void {
+    const records = this.physicsRecorder.getRecords();
+
+    const rows = records.map((record) => {
+      const snapshot = record.snapshot;
+
+      return {
+        step: record.step,
+        time: record.time,
+
+        centerX: snapshot.centerOfMass.x,
+        centerY: snapshot.centerOfMass.y,
+        centerZ: snapshot.centerOfMass.z,
+
+        momentumX: snapshot.linearMomentum.x,
+        momentumY: snapshot.linearMomentum.y,
+        momentumZ: snapshot.linearMomentum.z,
+
+        angularX: snapshot.angularMomentum.x,
+        angularY: snapshot.angularMomentum.y,
+        angularZ: snapshot.angularMomentum.z,
+
+        kineticEnergy: snapshot.kineticEnergy,
+
+        averageError: snapshot.averageConstraintError,
+        maxError: snapshot.maxConstraintError,
+      };
+    });
+
+    console.log(
+      "Physics recording completed:",
+      rows.length,
+    );
+
+    console.table(
+      rows.filter((row) => row.step % 60 === 0),
+    );
+
+    const csv = [
+      Object.keys(rows[0]).join(","),
+      ...rows.map((row) =>
+        Object.values(row).join(","),
+      ),
+    ].join("\n");
+
+    console.log("Physics Diagnostics CSV:\n" + csv);
   }
 
   private setupLights(): void {
