@@ -430,4 +430,166 @@ describe("PhysicsDiagnostics", () => {
       }
     });
   });
+
+  describe("predicted angular momentum", () => {
+    it("should return zero for empty particles", () => {
+      const result =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [],
+          1 / 60,
+        );
+
+      expect(result).toEqual(new Vector3());
+    });
+
+    it("should return zero for unchanged positions", () => {
+      const a = new Particle(new Vector3(-1, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      const result =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [a, b],
+          1,
+        );
+
+      expect(result).toEqual(new Vector3());
+    });
+
+    it("should return zero for uniform translation", () => {
+      const a = new Particle(new Vector3(-1, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      a.predictedPosition.y -= 2;
+      b.predictedPosition.y -= 2;
+
+      const result =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [a, b],
+          1,
+        );
+
+      expect(result).toEqual(new Vector3());
+    });
+
+    it("should calculate predicted Y angular momentum", () => {
+      const a = new Particle(new Vector3(-1, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      a.predictedPosition.z = 1;
+      b.predictedPosition.z = -1;
+
+      const result =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [a, b],
+          1,
+        );
+
+      expect(result.x).toBeCloseTo(0);
+      expect(result.y).toBeCloseTo(2);
+      expect(result.z).toBeCloseTo(0);
+    });
+
+    it("should match angular momentum after position update", () => {
+      const a = new Particle(new Vector3(-1, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      const particles = [a, b];
+      const deltaTime = 0.1;
+
+      a.predictedPosition.z = 0.2;
+      b.predictedPosition.z = -0.2;
+
+      const predicted =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          particles,
+          deltaTime,
+        );
+
+      for (const particle of particles) {
+        particle.velocity
+          .copy(particle.predictedPosition)
+          .sub(particle.position)
+          .multiplyScalar(1 / deltaTime);
+
+        particle.position.copy(
+          particle.predictedPosition,
+        );
+      }
+
+      const actual =
+        PhysicsDiagnostics.calculateAngularMomentum(
+          particles,
+        );
+
+      expect(predicted.x).toBeCloseTo(actual.x);
+      expect(predicted.y).toBeCloseTo(actual.y);
+      expect(predicted.z).toBeCloseTo(actual.z);
+    });
+
+    it("should exclude fixed particles", () => {
+      const dynamic = new Particle(
+        new Vector3(1, 0, 0),
+      );
+
+      const fixed = new Particle(
+        new Vector3(100, 0, 0),
+        0,
+      );
+
+      fixed.predictedPosition.z = 100;
+
+      const result =
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [dynamic, fixed],
+          1,
+        );
+
+      expect(result).toEqual(new Vector3());
+    });
+
+    it("should not mutate particle state", () => {
+      const particle = new Particle(
+        new Vector3(1, 2, 3),
+      );
+
+      particle.predictedPosition.set(4, 5, 6);
+      particle.velocity.set(7, 8, 9);
+
+      PhysicsDiagnostics.calculatePredictedAngularMomentum(
+        [particle],
+        1 / 60,
+      );
+
+      expect(particle.position)
+        .toEqual(new Vector3(1, 2, 3));
+
+      expect(particle.predictedPosition)
+        .toEqual(new Vector3(4, 5, 6));
+
+      expect(particle.velocity)
+        .toEqual(new Vector3(7, 8, 9));
+
+      expect(particle.previousPosition)
+        .toEqual(new Vector3(1, 2, 3));
+
+      expect(particle.inverseMass).toBe(1);
+    });
+
+    it.each([
+      0,
+      -1,
+      NaN,
+      Infinity,
+      -Infinity,
+    ])("should reject invalid delta time: %s", (dt) => {
+      expect(() =>
+        PhysicsDiagnostics.calculatePredictedAngularMomentum(
+          [],
+          dt,
+        ),
+      ).toThrow(
+        "Delta time must be a finite positive number",
+      );
+    });
+  });
 });

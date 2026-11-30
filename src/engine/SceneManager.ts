@@ -94,6 +94,8 @@ export class SceneManager {
     this.physicsWorld.floorHeight = 0;
     this.physicsWorld.solverIterations = 5;
 
+    this.physicsWorld.angularMomentumCorrectionEnabled = true;
+
     this.lattice = new ParticleLattice(
       4,
       1,

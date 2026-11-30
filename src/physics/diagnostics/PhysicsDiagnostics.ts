@@ -192,4 +192,81 @@ export class PhysicsDiagnostics {
       maxConstraintError: constraintErrors.max,
     };
   }
+
+  static calculatePredictedAngularMomentum(
+    particles: readonly Particle[],
+    deltaTime: number,
+  ): Vector3 {
+    if (
+      !Number.isFinite(deltaTime) ||
+      deltaTime <= 0
+    ) {
+      throw new Error(
+        "Delta time must be a finite positive number",
+      );
+    }
+
+    const centerOfMass = new Vector3();
+    let totalMass = 0;
+
+    for (const particle of particles) {
+      if (particle.isFixed) continue;
+
+      const mass = 1 / particle.inverseMass;
+
+      centerOfMass.x +=
+        particle.predictedPosition.x * mass;
+
+      centerOfMass.y +=
+        particle.predictedPosition.y * mass;
+
+      centerOfMass.z +=
+        particle.predictedPosition.z * mass;
+
+      totalMass += mass;
+    }
+
+    if (totalMass > 0) {
+      centerOfMass.multiplyScalar(1 / totalMass);
+    }
+
+    const angularMomentum = new Vector3();
+
+    for (const particle of particles) {
+      if (particle.isFixed) continue;
+
+      const mass = 1 / particle.inverseMass;
+
+      const rx =
+        particle.predictedPosition.x - centerOfMass.x;
+
+      const ry =
+        particle.predictedPosition.y - centerOfMass.y;
+
+      const rz =
+        particle.predictedPosition.z - centerOfMass.z;
+
+      const vx =
+        (particle.predictedPosition.x -
+          particle.position.x) / deltaTime;
+
+      const vy =
+        (particle.predictedPosition.y -
+          particle.position.y) / deltaTime;
+
+      const vz =
+        (particle.predictedPosition.z -
+          particle.position.z) / deltaTime;
+
+      const px = mass * vx;
+      const py = mass * vy;
+      const pz = mass * vz;
+
+      angularMomentum.x += ry * pz - rz * py;
+      angularMomentum.y += rz * px - rx * pz;
+      angularMomentum.z += rx * py - ry * px;
+    }
+
+    return angularMomentum;
+  }
 }

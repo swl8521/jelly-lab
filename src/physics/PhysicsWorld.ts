@@ -1,17 +1,21 @@
 import { Particle } from "./Particle";
 import { Vector3 } from "./math/Vector3";
 import type { Constraint } from "./constraints/Constraint";
+import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
+import { AngularMomentumCorrector } from "./corrections/AngularMomentumCorrector";
 
 export class PhysicsWorld {
   public readonly gravity: Vector3;
   public floorHeight: number = 0;
   public floorCollisionEnabled: boolean = false;
+  public angularMomentumCorrectionEnabled: boolean = false;
 
   private readonly particles: Particle[] = [];
   private readonly tempVector = new Vector3();
 
   private readonly constraints: Constraint[] = [];
   private _solverIterations: number = 5;
+
 
   constructor(
     gravity: Vector3 = new Vector3(0, -9.81, 0),
@@ -97,6 +101,13 @@ export class PhysicsWorld {
       );
     }
 
+    const targetAngularMomentumY =
+      this.angularMomentumCorrectionEnabled
+        ? PhysicsDiagnostics.calculateAngularMomentum(
+          this.particles,
+        ).y
+        : null;
+
     this.predictPositions(deltaTime);
 
     for (let i = 0; i < this.solverIterations; i++) {
@@ -105,6 +116,13 @@ export class PhysicsWorld {
     }
 
     this.updatePositions(deltaTime);
+
+    if (targetAngularMomentumY !== null) {
+      AngularMomentumCorrector.correctY(
+        this.particles,
+        targetAngularMomentumY,
+      );
+    }
   }
 
   private solveConstraints(reverse: boolean = false): void {
