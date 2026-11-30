@@ -224,4 +224,154 @@ describe("PhysicsWorld", () => {
       },
     );
   });
+
+  describe("floor collision", () => {
+    it("should disable floor collision by default", () => {
+      const world = new PhysicsWorld();
+
+      expect(world.floorCollisionEnabled).toBe(false);
+      expect(world.floorHeight).toBe(0);
+    });
+
+    it("should allow penetration when collision is disabled", () => {
+      const world = new PhysicsWorld();
+      const particle = new Particle(new Vector3());
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBeLessThan(0);
+    });
+
+    it("should prevent floor penetration", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(
+        new Vector3(0, 0.05, 0),
+      );
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBe(0);
+      expect(particle.predictedPosition.y).toBe(0);
+    });
+
+    it("should not affect particles above the floor", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(
+        new Vector3(0, 5, 0),
+      );
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBeCloseTo(4.9019);
+    });
+
+    it("should support custom floor height", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+      world.floorHeight = 2;
+
+      const particle = new Particle(
+        new Vector3(0, 2.05, 0),
+      );
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBe(2);
+    });
+
+    it("should not correct fixed particles", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(
+        new Vector3(0, -1, 0),
+        0,
+      );
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBe(-1);
+    });
+
+    it("should recalculate velocity after collision", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(
+        new Vector3(0, 0.2, 0),
+      );
+
+      particle.velocity.set(0, -3, 0);
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.y).toBe(0);
+      expect(particle.velocity.y).toBeCloseTo(-2);
+    });
+
+    it("should keep resting particles stationary", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(new Vector3());
+
+      world.addParticle(particle);
+
+      for (let i = 0; i < 60; i++) {
+        world.step(1 / 60);
+      }
+
+      expect(particle.position.y).toBe(0);
+      expect(particle.velocity.y).toBe(0);
+    });
+
+    it("should preserve horizontal movement", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(new Vector3());
+      particle.velocity.set(2, 0, 3);
+
+      world.addParticle(particle);
+      world.step(0.1);
+
+      expect(particle.position.x).toBeCloseTo(0.2);
+      expect(particle.position.y).toBe(0);
+      expect(particle.position.z).toBeCloseTo(0.3);
+
+      expect(particle.velocity.x).toBeCloseTo(2);
+      expect(particle.velocity.z).toBeCloseTo(3);
+    });
+
+    it("should prevent penetration over multiple steps", () => {
+      const world = new PhysicsWorld();
+      world.floorCollisionEnabled = true;
+
+      const particle = new Particle(
+        new Vector3(0, 5, 0),
+      );
+
+      world.addParticle(particle);
+
+      for (let i = 0; i < 300; i++) {
+        world.step(1 / 60);
+
+        expect(particle.position.y)
+          .toBeGreaterThanOrEqual(0);
+      }
+
+      expect(particle.position.y).toBe(0);
+      expect(particle.velocity.y).toBe(0);
+    });
+  });
 });

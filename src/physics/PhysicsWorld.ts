@@ -2,9 +2,11 @@ import { Particle } from "./Particle";
 import { Vector3 } from "./math/Vector3";
 
 export class PhysicsWorld {
-  private readonly particles: Particle[] = [];
-
   public readonly gravity: Vector3;
+  public floorHeight: number = 0;
+  public floorCollisionEnabled: boolean = false;
+
+  private readonly particles: Particle[] = [];
   private readonly tempVector = new Vector3();
 
   constructor(
@@ -41,10 +43,13 @@ export class PhysicsWorld {
 
   step(deltaTime: number): void {
     if (!Number.isFinite(deltaTime) || deltaTime <= 0) {
-      throw new Error("Delta time must be a finite positive number");
+      throw new Error(
+        "Delta time must be a finite positive number",
+      );
     }
 
     this.predictPositions(deltaTime);
+    this.solveFloorCollision();
     this.updatePositions(deltaTime);
   }
 
@@ -90,6 +95,22 @@ export class PhysicsWorld {
 
       // 최종 위치 확정
       particle.position.copy(particle.predictedPosition);
+    }
+  }
+
+  private solveFloorCollision(): void {
+    if (!this.floorCollisionEnabled) {
+      return;
+    }
+
+    for (const particle of this.particles) {
+      if (particle.isFixed) {
+        continue;
+      }
+
+      if (particle.predictedPosition.y < this.floorHeight) {
+        particle.predictedPosition.y = this.floorHeight;
+      }
     }
   }
 }
