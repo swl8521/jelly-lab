@@ -13,6 +13,14 @@ export class Vector3 {
     this.z = z;
   }
 
+  dot(vector: Vector3): number {
+    return (
+      this.x * vector.x +
+      this.y * vector.y +
+      this.z * vector.z
+    );
+  }
+
   set(x: number, y: number, z: number): this {
     this.x = x;
     this.y = y;
@@ -47,6 +55,14 @@ export class Vector3 {
     this.z -= vector.z;
 
     return this;
+  }
+
+  cross(vector: Vector3): this {
+    const x = this.y * vector.z - this.z * vector.y;
+    const y = this.z * vector.x - this.x * vector.z;
+    const z = this.x * vector.y - this.y * vector.x;
+
+    return this.set(x, y, z);
   }
 
   multiplyScalar(scalar: number): this {
