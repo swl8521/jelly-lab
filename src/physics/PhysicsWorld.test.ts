@@ -1,7 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PhysicsWorld } from "./PhysicsWorld";
 import { Particle } from "./Particle";
 import { Vector3 } from "./math/Vector3";
+import { DistanceConstraint } from "./constraints/DistanceConstraint";
+import type { Constraint } from "./constraints/Constraint";
 
 describe("PhysicsWorld", () => {
   describe("initialization", () => {
@@ -374,4 +376,366 @@ describe("PhysicsWorld", () => {
       expect(particle.velocity.y).toBe(0);
     });
   });
+
+  describe("solver configuration", () => {
+    it("should initialize with 5 solver iterations", () => {
+      const world = new PhysicsWorld();
+
+      expect(world.solverIterations).toBe(5);
+    });
+
+    it("should support custom solver iterations", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 10;
+
+      expect(world.solverIterations).toBe(10);
+    });
+
+    it.each([0, -1, 1.5, NaN, Infinity, -Infinity])(
+      "should reject invalid solver iterations: %s",
+      (iterations) => {
+        const world = new PhysicsWorld();
+
+        expect(() => {
+          world.solverIterations = iterations;
+        }).toThrow(
+          "Solver iterations must be a positive integer",
+        );
+
+        expect(world.solverIterations).toBe(5);
+      },
+    );
+  });
+
+  describe("constraint management", () => {
+    it("should initialize without constraints", () => {
+      const world = new PhysicsWorld();
+
+      expect(world.constraintCount).toBe(0);
+      expect(world.getConstraints()).toHaveLength(0);
+    });
+
+    it("should add a constraint", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const constraint = new DistanceConstraint(a, b);
+
+      world.addConstraint(constraint);
+
+      expect(world.constraintCount).toBe(1);
+      expect(world.getConstraints()[0]).toBe(constraint);
+    });
+
+    it("should prevent duplicate constraint references", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const constraint = new DistanceConstraint(a, b);
+
+      world.addConstraint(constraint);
+      world.addConstraint(constraint);
+
+      expect(world.constraintCount).toBe(1);
+    });
+
+    it("should allow different constraint instances", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const first = new DistanceConstraint(a, b);
+      const second = new DistanceConstraint(a, b);
+
+      world.addConstraint(first);
+      world.addConstraint(second);
+
+      expect(world.constraintCount).toBe(2);
+    });
+
+    it("should remove a registered constraint", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const constraint = new DistanceConstraint(a, b);
+
+      world.addConstraint(constraint);
+      world.removeConstraint(constraint);
+
+      expect(world.constraintCount).toBe(0);
+    });
+
+    it("should ignore removal of an unknown constraint", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const first = new DistanceConstraint(a, b);
+      const second = new DistanceConstraint(a, b);
+
+      world.addConstraint(first);
+      world.removeConstraint(second);
+
+      expect(world.constraintCount).toBe(1);
+      expect(world.getConstraints()[0]).toBe(first);
+    });
+  });
+
+  describe("particle lifecycle with constraints", () => {
+    it("should remove all constraints connected to a removed particle", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3(0, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+      const c = new Particle(new Vector3(2, 0, 0));
+      const d = new Particle(new Vector3(3, 0, 0));
+
+      for (const particle of [a, b, c, d]) {
+        world.addParticle(particle);
+      }
+
+      const ab = new DistanceConstraint(a, b);
+      const bc = new DistanceConstraint(b, c);
+      const cd = new DistanceConstraint(c, d);
+
+      world.addConstraint(ab);
+      world.addConstraint(bc);
+      world.addConstraint(cd);
+
+      world.removeParticle(b);
+
+      expect(world.particleCount).toBe(3);
+      expect(world.constraintCount).toBe(1);
+
+      expect(world.getConstraints()).toEqual([cd]);
+    });
+
+    it("should preserve constraints when removing an unrelated particle", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+      const c = new Particle(new Vector3(2, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+      world.addParticle(c);
+
+      const constraint = new DistanceConstraint(a, b);
+
+      world.addConstraint(constraint);
+      world.removeParticle(c);
+
+      expect(world.particleCount).toBe(2);
+      expect(world.constraintCount).toBe(1);
+      expect(world.getConstraints()[0]).toBe(constraint);
+    });
+
+    it("should clear particles and constraints", () => {
+      const world = new PhysicsWorld();
+
+      const a = new Particle(new Vector3());
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      world.addConstraint(new DistanceConstraint(a, b));
+
+      world.clear();
+
+      expect(world.particleCount).toBe(0);
+      expect(world.constraintCount).toBe(0);
+
+      expect(world.getParticles()).toHaveLength(0);
+      expect(world.getConstraints()).toHaveLength(0);
+    });
+  });
+
+  describe("solver execution", () => {
+    it("should solve constraints 5 times by default", () => {
+      const world = new PhysicsWorld();
+
+      const constraint: Constraint = {
+        solve: vi.fn(),
+        containsParticle: vi.fn(() => false),
+      };
+
+      world.addConstraint(constraint);
+
+      world.step(1 / 60);
+
+      expect(constraint.solve).toHaveBeenCalledTimes(5);
+    });
+
+    it("should respect custom solver iterations", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 10;
+
+      const constraint: Constraint = {
+        solve: vi.fn(),
+        containsParticle: vi.fn(() => false),
+      };
+
+      world.addConstraint(constraint);
+
+      world.step(1 / 60);
+
+      expect(constraint.solve).toHaveBeenCalledTimes(10);
+    });
+
+    it("should solve every registered constraint", () => {
+      const world = new PhysicsWorld();
+
+      const first: Constraint = {
+        solve: vi.fn(),
+        containsParticle: vi.fn(() => false),
+      };
+
+      const second: Constraint = {
+        solve: vi.fn(),
+        containsParticle: vi.fn(() => false),
+      };
+
+      world.addConstraint(first);
+      world.addConstraint(second);
+
+      world.step(1 / 60);
+
+      expect(first.solve).toHaveBeenCalledTimes(5);
+      expect(second.solve).toHaveBeenCalledTimes(5);
+    });
+
+    it("should maintain distance between connected particles", () => {
+      const world = new PhysicsWorld(new Vector3());
+
+      const a = new Particle(new Vector3(0, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      world.addConstraint(new DistanceConstraint(a, b));
+
+      b.velocity.set(10, 0, 0);
+
+      world.step(0.1);
+
+      const distance = b.position
+        .clone()
+        .sub(a.position)
+        .length();
+
+      expect(distance).toBeCloseTo(1);
+
+      expect(a.position.x).toBeCloseTo(0.5);
+      expect(b.position.x).toBeCloseTo(1.5);
+
+      expect(a.velocity.x).toBeCloseTo(5);
+      expect(b.velocity.x).toBeCloseTo(5);
+    });
+
+    it("should apply gravity only once per physics step", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 10;
+
+      const particle = new Particle(new Vector3(0, 5, 0));
+
+      world.addParticle(particle);
+
+      world.step(0.1);
+
+      expect(particle.velocity.y).toBeCloseTo(-0.981);
+      expect(particle.position.y).toBeCloseTo(4.9019);
+    });
+  });
+
+  describe("collision integration", () => {
+    it("should resolve floor collision after constraints", () => {
+      const world = new PhysicsWorld(new Vector3());
+
+      world.floorCollisionEnabled = true;
+      world.floorHeight = 0;
+
+      const particle = new Particle(new Vector3(0, 1, 0));
+
+      world.addParticle(particle);
+
+      const constraint: Constraint = {
+        solve: () => {
+          particle.predictedPosition.y = -1;
+        },
+        containsParticle: (target) => target === particle,
+      };
+
+      world.addConstraint(constraint);
+
+      world.step(0.1);
+
+      expect(particle.predictedPosition.y).toBe(0);
+      expect(particle.position.y).toBe(0);
+    });
+
+    it("should preserve distance and floor collision for connected particles", () => {
+      const world = new PhysicsWorld();
+
+      world.floorCollisionEnabled = true;
+      world.floorHeight = 0;
+      world.solverIterations = 10;
+
+      const a = new Particle(new Vector3(0, 1, 0));
+      const b = new Particle(new Vector3(1, 1, 0));
+
+      world.addParticle(a);
+      world.addParticle(b);
+
+      const constraint = new DistanceConstraint(a, b);
+
+      world.addConstraint(constraint);
+
+      for (let i = 0; i < 300; i++) {
+        world.step(1 / 60);
+
+        expect(a.position.y).toBeGreaterThanOrEqual(0);
+        expect(b.position.y).toBeGreaterThanOrEqual(0);
+      }
+
+      const distance = b.position
+        .clone()
+        .sub(a.position)
+        .length();
+
+      expect(distance).toBeCloseTo(1);
+
+      expect(a.position.y).toBeCloseTo(0);
+      expect(b.position.y).toBeCloseTo(0);
+    });
+  });
 });
+

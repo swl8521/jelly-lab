@@ -1,5 +1,6 @@
 import { Particle } from "./Particle";
 import { Vector3 } from "./math/Vector3";
+import type { Constraint } from "./constraints/Constraint";
 
 export class PhysicsWorld {
   public readonly gravity: Vector3;
@@ -9,10 +10,49 @@ export class PhysicsWorld {
   private readonly particles: Particle[] = [];
   private readonly tempVector = new Vector3();
 
+  private readonly constraints: Constraint[] = [];
+  private _solverIterations: number = 5;
+
   constructor(
     gravity: Vector3 = new Vector3(0, -9.81, 0),
   ) {
     this.gravity = gravity.clone();
+  }
+
+  get solverIterations(): number {
+    return this._solverIterations;
+  }
+
+  set solverIterations(value: number) {
+    if (!Number.isInteger(value) || value < 1) {
+      throw new Error(
+        "Solver iterations must be a positive integer",
+      );
+    }
+
+    this._solverIterations = value;
+  }
+
+  addConstraint(constraint: Constraint): void {
+    if (!this.constraints.includes(constraint)) {
+      this.constraints.push(constraint);
+    }
+  }
+
+  removeConstraint(constraint: Constraint): void {
+    const index = this.constraints.indexOf(constraint);
+
+    if (index !== -1) {
+      this.constraints.splice(index, 1);
+    }
+  }
+
+  getConstraints(): readonly Constraint[] {
+    return this.constraints;
+  }
+
+  get constraintCount(): number {
+    return this.constraints.length;
   }
 
   addParticle(particle: Particle): void {
@@ -24,8 +64,16 @@ export class PhysicsWorld {
   removeParticle(particle: Particle): void {
     const index = this.particles.indexOf(particle);
 
-    if (index !== -1) {
-      this.particles.splice(index, 1);
+    if (index === -1) {
+      return;
+    }
+
+    this.particles.splice(index, 1);
+
+    for (let i = this.constraints.length - 1; i >= 0; i--) {
+      if (this.constraints[i].containsParticle(particle)) {
+        this.constraints.splice(i, 1);
+      }
     }
   }
 
@@ -38,6 +86,7 @@ export class PhysicsWorld {
   }
 
   clear(): void {
+    this.constraints.length = 0;
     this.particles.length = 0;
   }
 
@@ -49,8 +98,19 @@ export class PhysicsWorld {
     }
 
     this.predictPositions(deltaTime);
-    this.solveFloorCollision();
+
+    for (let i = 0; i < this.solverIterations; i++) {
+      this.solveConstraints();
+      this.solveFloorCollision();
+    }
+
     this.updatePositions(deltaTime);
+  }
+
+  private solveConstraints(): void {
+    for (const constraint of this.constraints) {
+      constraint.solve();
+    }
   }
 
   private predictPositions(deltaTime: number): void {

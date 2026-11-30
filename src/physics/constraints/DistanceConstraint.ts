@@ -42,6 +42,13 @@ export class DistanceConstraint implements Constraint {
       .length();
   }
 
+  containsParticle(particle: Particle): boolean {
+    return (
+      this.particleA === particle ||
+      this.particleB === particle
+    );
+  }
+
   solve(): void {
     const wA = this.particleA.inverseMass;
     const wB = this.particleB.inverseMass;
