@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { PhysicsWorld } from "../physics/PhysicsWorld";
+import { FixedTimestep } from "../physics/FixedTimestep";
+import { Particle } from "../physics/Particle";
+import { Vector3 } from "../physics/math/Vector3";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
@@ -8,6 +12,16 @@ export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
   private readonly jelly: Jelly;
   private readonly controls: OrbitControls;
+
+  private readonly physicsWorld = new PhysicsWorld();
+  private readonly fixedTimestep = new FixedTimestep();
+
+  private readonly testParticle: Particle;
+
+  private readonly testParticleMesh: THREE.Mesh<
+    THREE.SphereGeometry,
+    THREE.MeshStandardMaterial
+  >;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -70,6 +84,35 @@ export class SceneManager {
     // Jelly
     this.jelly = new Jelly();
     this.scene.add(this.jelly.mesh);
+
+    this.physicsWorld.floorCollisionEnabled = true;
+    this.physicsWorld.floorHeight = 0;
+
+    // 물리 입자 생성
+    this.testParticle = new Particle(
+      new Vector3(2, 3, 0),
+    );
+
+    this.physicsWorld.addParticle(this.testParticle);
+
+    // 시각화용 Mesh 생성
+    this.testParticleMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 16, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0x3498db,
+        roughness: 0.4,
+      }),
+    );
+
+    this.testParticleMesh.castShadow = true;
+
+    this.testParticleMesh.position.set(
+      this.testParticle.position.x,
+      this.testParticle.position.y,
+      this.testParticle.position.z,
+    );
+
+    this.scene.add(this.testParticleMesh);
   }
 
   render(): void {
@@ -78,18 +121,40 @@ export class SceneManager {
 
   start(): void {
     let startTime: number | null = null;
+    let previousTime: number | null = null;
+
+    this.fixedTimestep.reset();
 
     this.renderer.setAnimationLoop((time) => {
       if (startTime === null) {
         startTime = time;
       }
 
-      const elapsedTime = (time - startTime) / 1000;
+      if (previousTime === null) {
+        previousTime = time;
+      }
 
+      const elapsedTime = (time - startTime) / 1000;
+      const deltaTime = (time - previousTime) / 1000;
+
+      previousTime = time;
+
+      // 물리 엔진 업데이트
+      this.fixedTimestep.update(deltaTime, (dt) => {
+        this.physicsWorld.step(dt);
+      });
+
+      // 물리 연산 결과를 Mesh에 반영
+      this.testParticleMesh.position.set(
+        this.testParticle.position.x,
+        this.testParticle.position.y,
+        this.testParticle.position.z,
+      );
+
+      // 기존 젤리 애니메이션
       this.jelly.update(elapsedTime);
 
       this.controls.update();
-
       this.render();
     });
   }
@@ -125,6 +190,9 @@ export class SceneManager {
     this.scene.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+
+    this.physicsWorld.clear();
+    this.fixedTimestep.reset();
   }
 
   resize(width: number, height: number): void {
