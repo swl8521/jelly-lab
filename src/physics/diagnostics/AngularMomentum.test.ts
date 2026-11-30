@@ -11,6 +11,7 @@ const ANGULAR_TOLERANCE = 1e-6;
 function createWorld(
   floorCollisionEnabled: boolean = true,
   angularMomentumCorrectionEnabled: boolean = true,
+  bendingEnabled: boolean = false,
 ): PhysicsWorld {
   const world = new PhysicsWorld();
 
@@ -48,6 +49,18 @@ function createWorld(
     ...shearConstraints,
   ]) {
     world.addConstraint(constraint);
+  }
+
+  if (bendingEnabled) {
+    const bendingConstraints =
+      LatticeConstraintBuilder.createBendingConstraints(
+        lattice,
+        0.3,
+      );
+
+    for (const constraint of bendingConstraints) {
+      world.addConstraint(constraint);
+    }
   }
 
   return world;
@@ -128,12 +141,6 @@ describe("Angular Momentum Conservation", () => {
       after.angularMomentum.y -
       before.angularMomentum.y;
 
-    console.log("Impact diagnostics:", {
-      before: before.angularMomentum.y,
-      after: after.angularMomentum.y,
-      difference,
-    });
-
     expect(
       Math.abs(difference),
     ).toBeLessThan(ANGULAR_TOLERANCE);
@@ -147,15 +154,6 @@ describe("Angular Momentum Conservation", () => {
     simulate(world, 1800);
 
     const after = capture(world);
-
-    console.log("Long-term diagnostics:", {
-      before: before.angularMomentum.y,
-      after: after.angularMomentum.y,
-      kineticEnergy: after.kineticEnergy,
-      centerOfMass: after.centerOfMass,
-      averageError: after.averageConstraintError,
-      maxError: after.maxConstraintError,
-    });
 
     expect(
       Math.abs(
@@ -181,13 +179,6 @@ describe("Angular Momentum Conservation", () => {
     const difference =
       after.angularMomentum.y -
       before.angularMomentum.y;
-
-    console.log("Angular momentum drift:", {
-      before: before.angularMomentum.y,
-      after: after.angularMomentum.y,
-      difference,
-      driftPerSecond: difference / 28,
-    });
 
     expect(
       Math.abs(difference),
@@ -232,8 +223,6 @@ describe("Angular Momentum Conservation", () => {
         );
       }
     }
-
-    console.log("Maximum particle displacement:", maxDisplacement);
 
     expect(maxDisplacement).toBeLessThan(1e-3);
   });
@@ -307,3 +296,125 @@ describe("Angular Momentum Conservation", () => {
   });
 });
 
+describe("Bending Constraint Integration", () => {
+  it("should initialize the expected constraints", () => {
+    const world = createWorld(true, true, true);
+
+    expect(world.particleCount).toBe(64);
+    expect(world.constraintCount).toBe(564);
+  });
+
+  it("should preserve Y angular momentum over 30 seconds", () => {
+    const world = createWorld(true, true, true);
+
+    const before = capture(world);
+
+    simulate(world, 1800);
+
+    const after = capture(world);
+
+    expect(
+      Math.abs(
+        after.angularMomentum.y -
+        before.angularMomentum.y,
+      ),
+    ).toBeLessThan(ANGULAR_TOLERANCE);
+  });
+
+  it("should settle to negligible kinetic energy", () => {
+    const world = createWorld(true, true, true);
+
+    simulate(world, 1800);
+
+    expect(capture(world).kineticEnergy)
+      .toBeLessThan(1e-10);
+  });
+
+  it("should maintain stable particle positions after settling", () => {
+    const world = createWorld(true, true, true);
+
+    simulate(world, 120);
+
+    const particles = world.getParticles();
+
+    const initialPositions = particles.map(
+      (particle) => particle.position.clone(),
+    );
+
+    let maxDisplacement = 0;
+
+    for (let step = 0; step < 1680; step++) {
+      world.step(DELTA_TIME);
+
+      for (let i = 0; i < particles.length; i++) {
+        const displacement = particles[i].position
+          .clone()
+          .sub(initialPositions[i])
+          .length();
+
+        maxDisplacement = Math.max(
+          maxDisplacement,
+          displacement,
+        );
+      }
+    }
+
+    expect(maxDisplacement).toBeLessThan(1e-3);
+  });
+
+  it("should preserve non-zero initial Y angular momentum", () => {
+    const world = createWorld(true, true, true);
+
+    const particles = world.getParticles();
+
+    const centerOfMass =
+      PhysicsDiagnostics.calculateCenterOfMass(particles);
+
+    const angularVelocity = 1;
+
+    for (const particle of particles) {
+      const rx =
+        particle.position.x - centerOfMass.x;
+
+      const rz =
+        particle.position.z - centerOfMass.z;
+
+      particle.velocity.set(
+        angularVelocity * rz,
+        0,
+        -angularVelocity * rx,
+      );
+    }
+
+    const before = capture(world);
+
+    expect(before.angularMomentum.y)
+      .toBeCloseTo(160 / 9, 10);
+
+    let maxAngularError = 0;
+
+    for (let i = 0; i < 1800; i++) {
+      world.step(DELTA_TIME);
+
+      const current =
+        PhysicsDiagnostics.calculateAngularMomentum(
+          particles,
+        );
+
+      maxAngularError = Math.max(
+        maxAngularError,
+        Math.abs(
+          current.y - before.angularMomentum.y,
+        ),
+      );
+    }
+
+    const after = capture(world);
+
+    expect(maxAngularError)
+      .toBeLessThan(ANGULAR_TOLERANCE);
+
+    expect(after.kineticEnergy)
+      .toBeGreaterThan(1);
+  });
+});

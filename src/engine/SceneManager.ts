@@ -126,6 +126,16 @@ export class SceneManager {
       this.physicsWorld.addConstraint(constraint);
     }
 
+    const bendingConstraints =
+      LatticeConstraintBuilder.createBendingConstraints(
+        this.lattice,
+        0.3,
+      );
+
+    for (const constraint of bendingConstraints) {
+      this.physicsWorld.addConstraint(constraint);
+    }
+
     console.log(
       "Particle count:",
       this.physicsWorld.particleCount,
@@ -140,6 +150,8 @@ export class SceneManager {
       "Shear constraints:",
       shearConstraints.length,
     );
+
+    console.log("Bending Constraints:", bendingConstraints.length);
 
     console.log(
       "Total constraints:",

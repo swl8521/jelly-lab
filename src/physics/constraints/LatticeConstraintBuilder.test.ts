@@ -670,4 +670,246 @@ describe("LatticeConstraintBuilder", () => {
       expect(minY).toBeCloseTo(0);
     });
   });
+
+  describe("createBendingConstraints", () => {
+    it("should create no constraints for resolution 2", () => {
+      const lattice = new ParticleLattice(2);
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      expect(constraints).toHaveLength(0);
+    });
+
+    it.each([
+      [3, 27],
+      [4, 96],
+      [5, 225],
+      [6, 432],
+    ])(
+      "should create correct constraint count for resolution %i",
+      (resolution, expectedCount) => {
+        const lattice = new ParticleLattice(resolution);
+
+        const constraints =
+          LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+        expect(constraints).toHaveLength(expectedCount);
+      },
+    );
+
+    it("should connect particles two grid steps apart", () => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      const expectedLength = 2 / 3;
+
+      for (const constraint of constraints) {
+        expect(constraint.restLength)
+          .toBeCloseTo(expectedLength, 10);
+      }
+    });
+
+    it("should connect particles only along grid axes", () => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      const expectedLength = 2 / 3;
+
+      for (const constraint of constraints) {
+        const difference = constraint.particleB.position
+          .clone()
+          .sub(constraint.particleA.position);
+
+        const components = [
+          Math.abs(difference.x),
+          Math.abs(difference.y),
+          Math.abs(difference.z),
+        ];
+
+        const nonZeroComponents = components.filter(
+          (value) => value > 1e-8,
+        );
+
+        expect(nonZeroComponents).toHaveLength(1);
+
+        expect(nonZeroComponents[0])
+          .toBeCloseTo(expectedLength, 10);
+      }
+    });
+
+    it("should not create duplicate constraints", () => {
+      const lattice = new ParticleLattice(4);
+
+      const particles = lattice.getParticles();
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      const pairs = new Set<string>();
+
+      for (const constraint of constraints) {
+        const indexA = particles.indexOf(constraint.particleA);
+        const indexB = particles.indexOf(constraint.particleB);
+
+        expect(indexA).toBeGreaterThanOrEqual(0);
+        expect(indexB).toBeGreaterThanOrEqual(0);
+        expect(indexA).not.toBe(indexB);
+
+        const key = [
+          Math.min(indexA, indexB),
+          Math.max(indexA, indexB),
+        ].join("-");
+
+        expect(pairs.has(key)).toBe(false);
+
+        pairs.add(key);
+      }
+
+      expect(pairs.size).toBe(constraints.length);
+    });
+
+    it("should use default stiffness of 0.3", () => {
+      const lattice = new ParticleLattice(4);
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      for (const constraint of constraints) {
+        expect(constraint.stiffness).toBe(0.3);
+      }
+    });
+
+    it.each([0, 0.5, 1])(
+      "should apply custom stiffness %f",
+      (stiffness) => {
+        const lattice = new ParticleLattice(4);
+
+        const constraints =
+          LatticeConstraintBuilder.createBendingConstraints(
+            lattice,
+            stiffness,
+          );
+
+        for (const constraint of constraints) {
+          expect(constraint.stiffness).toBe(stiffness);
+        }
+      },
+    );
+
+    it("should not modify particle state", () => {
+      const lattice = new ParticleLattice(4);
+
+      const particles = lattice.getParticles();
+
+      const before = particles.map((particle) => ({
+        position: particle.position.clone(),
+        previousPosition: particle.previousPosition.clone(),
+        predictedPosition: particle.predictedPosition.clone(),
+        velocity: particle.velocity.clone(),
+        inverseMass: particle.inverseMass,
+      }));
+
+      LatticeConstraintBuilder.createBendingConstraints(lattice);
+
+      particles.forEach((particle, index) => {
+        expect(particle.position)
+          .toEqual(before[index].position);
+
+        expect(particle.previousPosition)
+          .toEqual(before[index].previousPosition);
+
+        expect(particle.predictedPosition)
+          .toEqual(before[index].predictedPosition);
+
+        expect(particle.velocity)
+          .toEqual(before[index].velocity);
+
+        expect(particle.inverseMass)
+          .toBe(before[index].inverseMass);
+      });
+    });
+
+    it.each([
+      -0.1,
+      1.1,
+      NaN,
+      Infinity,
+      -Infinity,
+    ])(
+      "should reject invalid stiffness %s",
+      (stiffness) => {
+        const lattice = new ParticleLattice(4);
+
+        expect(() =>
+          LatticeConstraintBuilder.createBendingConstraints(
+            lattice,
+            stiffness,
+          ),
+        ).toThrow("Stiffness must be between 0 and 1");
+      },
+    );
+
+    it("should reject invalid stiffness even when no constraints are created", () => {
+      const lattice = new ParticleLattice(2);
+
+      expect(() =>
+        LatticeConstraintBuilder.createBendingConstraints(
+          lattice,
+          -1,
+        ),
+      ).toThrow("Stiffness must be between 0 and 1");
+    });
+
+    it("should resist bending by restoring the endpoint distance", () => {
+      const lattice = new ParticleLattice(3, 2);
+
+      const particleA = lattice.getParticle(0, 1, 1);
+      const particleB = lattice.getParticle(1, 1, 1);
+      const particleC = lattice.getParticle(2, 1, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createBendingConstraints(
+          lattice,
+          0.3,
+        );
+
+      const bendingConstraint = constraints.find(
+        (constraint) =>
+          constraint.containsParticle(particleA) &&
+          constraint.containsParticle(particleC),
+      );
+
+      if (!bendingConstraint) {
+        throw new Error("Expected bending constraint");
+      }
+
+      // 굽혀진 상태 구성
+      particleA.predictedPosition.set(-0.8, 0, 0);
+      particleB.predictedPosition.set(0, -0.6, 0);
+      particleC.predictedPosition.set(0.8, 0, 0);
+
+      const before = particleC.predictedPosition
+        .clone()
+        .sub(particleA.predictedPosition)
+        .length();
+
+      expect(before).toBeCloseTo(1.6, 10);
+      expect(bendingConstraint.restLength).toBeCloseTo(2, 10);
+
+      bendingConstraint.solve();
+
+      const after = particleC.predictedPosition
+        .clone()
+        .sub(particleA.predictedPosition)
+        .length();
+
+      expect(after).toBeGreaterThan(before);
+      expect(after).toBeCloseTo(1.72, 10);
+    });
+  });
 });

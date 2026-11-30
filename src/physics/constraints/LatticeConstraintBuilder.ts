@@ -2,6 +2,60 @@ import { ParticleLattice } from "../ParticleLattice";
 import { DistanceConstraint } from "./DistanceConstraint";
 
 export class LatticeConstraintBuilder {
+  static createBendingConstraints(
+    lattice: ParticleLattice,
+    stiffness: number = 0.3,
+  ): DistanceConstraint[] {
+    if (
+      !Number.isFinite(stiffness) ||
+      stiffness < 0 ||
+      stiffness > 1
+    ) {
+      throw new Error("Stiffness must be between 0 and 1");
+    }
+
+    const constraints: DistanceConstraint[] = [];
+    const resolution = lattice.resolution;
+
+    const offsets = [
+      [2, 0, 0],
+      [0, 2, 0],
+      [0, 0, 2],
+    ];
+
+    for (let z = 0; z < resolution; z++) {
+      for (let y = 0; y < resolution; y++) {
+        for (let x = 0; x < resolution; x++) {
+          const particle = lattice.getParticle(x, y, z);
+
+          for (const [dx, dy, dz] of offsets) {
+            const nx = x + dx;
+            const ny = y + dy;
+            const nz = z + dz;
+
+            if (
+              nx >= resolution ||
+              ny >= resolution ||
+              nz >= resolution
+            ) {
+              continue;
+            }
+
+            constraints.push(
+              new DistanceConstraint(
+                particle,
+                lattice.getParticle(nx, ny, nz),
+                stiffness,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    return constraints;
+  }
+
   static createStructuralConstraints(
     lattice: ParticleLattice,
     stiffness: number = 1,
