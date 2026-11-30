@@ -136,6 +136,16 @@ export class SceneManager {
       this.physicsWorld.addConstraint(constraint);
     }
 
+    const volumeConstraints =
+      LatticeConstraintBuilder.createVolumeConstraints(
+        this.lattice,
+        1,
+      );
+
+    for (const constraint of volumeConstraints) {
+      this.physicsWorld.addConstraint(constraint);
+    }
+
     console.log(
       "Particle count:",
       this.physicsWorld.particleCount,
@@ -301,6 +311,12 @@ export class SceneManager {
 
         averageError: snapshot.averageConstraintError,
         maxError: snapshot.maxConstraintError,
+        volumeConstraintCount: snapshot.volumeConstraintCount,
+        totalRestVolume: snapshot.totalRestVolume,
+        totalCurrentSignedVolume: snapshot.totalCurrentSignedVolume,
+        averageRelativeVolumeError: snapshot.averageRelativeVolumeError,
+        maxRelativeVolumeError: snapshot.maxRelativeVolumeError,
+        invertedTetrahedronCount: snapshot.invertedTetrahedronCount,
       };
     });
 

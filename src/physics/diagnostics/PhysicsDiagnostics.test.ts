@@ -352,6 +352,14 @@ describe("PhysicsDiagnostics", () => {
         distanceConstraintCount: 0,
         averageConstraintError: 0,
         maxConstraintError: 0,
+
+        // 추가
+        volumeConstraintCount: 0,
+        totalRestVolume: 0,
+        totalCurrentSignedVolume: 0,
+        averageRelativeVolumeError: 0,
+        maxRelativeVolumeError: 0,
+        invertedTetrahedronCount: 0,
       });
     });
 

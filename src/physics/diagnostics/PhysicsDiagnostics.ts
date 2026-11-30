@@ -2,6 +2,8 @@ import type { Particle } from "../Particle";
 import { Vector3 } from "../math/Vector3";
 import { DistanceConstraint } from "../constraints/DistanceConstraint";
 import type { Constraint } from "../constraints/Constraint";
+import { VolumeConstraint } from "../constraints/VolumeConstraint";
+import { Tetrahedron } from "../math/Tetrahedron";
 
 export interface PhysicsSnapshot {
   particleCount: number;
@@ -14,12 +16,79 @@ export interface PhysicsSnapshot {
 
   kineticEnergy: number;
 
+  // Distance constraint diagnostics
   distanceConstraintCount: number;
   averageConstraintError: number;
   maxConstraintError: number;
+
+  // Volume constraint diagnostics
+  volumeConstraintCount: number;
+  totalRestVolume: number;
+  totalCurrentSignedVolume: number;
+  averageRelativeVolumeError: number;
+  maxRelativeVolumeError: number;
+  invertedTetrahedronCount: number;
 }
 
 export class PhysicsDiagnostics {
+  static calculateVolumeConstraintErrors(
+    constraints: readonly Constraint[],
+  ) {
+    let volumeConstraintCount = 0;
+    let totalRestVolume = 0;
+    let totalCurrentSignedVolume = 0;
+    let totalRelativeError = 0;
+    let maxRelativeVolumeError = 0;
+    let invertedTetrahedronCount = 0;
+
+    for (const constraint of constraints) {
+      if (!(constraint instanceof VolumeConstraint)) {
+        continue;
+      }
+
+      const restVolume = constraint.restVolume;
+
+      const currentVolume =
+        Tetrahedron.calculateSignedVolume(
+          constraint.particleA.position,
+          constraint.particleB.position,
+          constraint.particleC.position,
+          constraint.particleD.position,
+        );
+
+      const relativeError =
+        Math.abs(currentVolume - restVolume) /
+        Math.abs(restVolume);
+
+      volumeConstraintCount++;
+
+      totalRestVolume += restVolume;
+      totalCurrentSignedVolume += currentVolume;
+      totalRelativeError += relativeError;
+
+      maxRelativeVolumeError = Math.max(
+        maxRelativeVolumeError,
+        relativeError,
+      );
+
+      if (currentVolume * restVolume < 0) {
+        invertedTetrahedronCount++;
+      }
+    }
+
+    return {
+      volumeConstraintCount,
+      totalRestVolume,
+      totalCurrentSignedVolume,
+      averageRelativeVolumeError:
+        volumeConstraintCount > 0
+          ? totalRelativeError / volumeConstraintCount
+          : 0,
+      maxRelativeVolumeError,
+      invertedTetrahedronCount,
+    };
+  }
+
   static calculateCenterOfMass(
     particles: readonly Particle[],
   ): Vector3 {
@@ -168,6 +237,9 @@ export class PhysicsDiagnostics {
     const constraintErrors =
       this.calculateConstraintErrors(constraints);
 
+    const volumeErrors =
+      this.calculateVolumeConstraintErrors(constraints);
+
     return {
       particleCount: particles.length,
       dynamicParticleCount,
@@ -190,6 +262,7 @@ export class PhysicsDiagnostics {
       distanceConstraintCount: constraintErrors.count,
       averageConstraintError: constraintErrors.average,
       maxConstraintError: constraintErrors.max,
+      ...volumeErrors,
     };
   }
 
