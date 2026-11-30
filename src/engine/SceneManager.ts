@@ -8,6 +8,7 @@ import { ParticleLattice } from "../physics/ParticleLattice";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { LatticeConstraintBuilder } from "../physics/constraints/LatticeConstraintBuilder";
 import { PhysicsRecorder } from "../physics/diagnostics/PhysicsRecorder";
+import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
@@ -27,6 +28,7 @@ export class SceneManager {
 
   private physicsStep: number = 0;
   private simulationTime: number = 0;
+  private readonly pointerInteraction: PointerInteraction;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -90,6 +92,7 @@ export class SceneManager {
     this.physicsWorld.floorHeight = 0;
     this.physicsWorld.solverIterations = 5;
 
+    this.controls.enabled = true;
     this.physicsWorld.angularMomentumCorrectionEnabled = true;
 
     this.lattice = new ParticleLattice(
@@ -168,6 +171,20 @@ export class SceneManager {
       this.physicsWorld.constraintCount,
     );
 
+    this.pointerInteraction = new PointerInteraction(
+      this.camera,
+      this.renderer.domElement,
+      this.jelly.mesh,
+      this.lattice.getParticles(),
+      this.physicsWorld,
+      (isGrabbing) => {
+        this.controls.enabled = !isGrabbing;
+
+        this.physicsWorld.angularMomentumCorrectionEnabled =
+          !isGrabbing;
+      },
+    );
+
     this.particleVisualizer = new ParticleVisualizer(
       this.lattice.getParticles(),
     );
@@ -237,6 +254,8 @@ export class SceneManager {
 
   dispose(): void {
     this.stop();
+
+    this.pointerInteraction.dispose();
     this.controls.dispose();
 
     this.jelly.dispose();
