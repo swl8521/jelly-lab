@@ -100,16 +100,22 @@ export class PhysicsWorld {
     this.predictPositions(deltaTime);
 
     for (let i = 0; i < this.solverIterations; i++) {
-      this.solveConstraints();
+      this.solveConstraints(i % 2 !== 0);
       this.solveFloorCollision();
     }
 
     this.updatePositions(deltaTime);
   }
 
-  private solveConstraints(): void {
-    for (const constraint of this.constraints) {
-      constraint.solve();
+  private solveConstraints(reverse: boolean = false): void {
+    if (reverse) {
+      for (let i = this.constraints.length - 1; i >= 0; i--) {
+        this.constraints[i].solve();
+      }
+    } else {
+      for (const constraint of this.constraints) {
+        constraint.solve();
+      }
     }
   }
 

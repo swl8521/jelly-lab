@@ -674,6 +674,94 @@ describe("PhysicsWorld", () => {
       expect(particle.velocity.y).toBeCloseTo(-0.981);
       expect(particle.position.y).toBeCloseTo(4.9019);
     });
+
+    it("should alternate constraint solving order", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 4;
+
+      const order: string[] = [];
+
+      for (const name of ["A", "B", "C"]) {
+        const constraint: Constraint = {
+          solve: () => {
+            order.push(name);
+          },
+          containsParticle: () => false,
+        };
+
+        world.addConstraint(constraint);
+      }
+
+      world.step(1 / 60);
+
+      expect(order).toEqual([
+        "A", "B", "C",
+        "C", "B", "A",
+        "A", "B", "C",
+        "C", "B", "A",
+      ]);
+    });
+
+    it("should preserve registered constraint order", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 4;
+
+      const first: Constraint = {
+        solve: vi.fn(),
+        containsParticle: () => false,
+      };
+
+      const second: Constraint = {
+        solve: vi.fn(),
+        containsParticle: () => false,
+      };
+
+      const third: Constraint = {
+        solve: vi.fn(),
+        containsParticle: () => false,
+      };
+
+      world.addConstraint(first);
+      world.addConstraint(second);
+      world.addConstraint(third);
+
+      world.step(1 / 60);
+
+      expect(world.getConstraints()[0]).toBe(first);
+      expect(world.getConstraints()[1]).toBe(second);
+      expect(world.getConstraints()[2]).toBe(third);
+    });
+
+    it("should alternate correctly with odd solver iterations", () => {
+      const world = new PhysicsWorld();
+
+      world.solverIterations = 5;
+
+      const order: string[] = [];
+
+      for (const name of ["A", "B"]) {
+        const constraint: Constraint = {
+          solve: () => {
+            order.push(name);
+          },
+          containsParticle: () => false,
+        };
+
+        world.addConstraint(constraint);
+      }
+
+      world.step(1 / 60);
+
+      expect(order).toEqual([
+        "A", "B",
+        "B", "A",
+        "A", "B",
+        "B", "A",
+        "A", "B",
+      ]);
+    });
   });
 
   describe("collision integration", () => {
