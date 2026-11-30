@@ -3,6 +3,42 @@ import { LatticeConstraintBuilder } from "./LatticeConstraintBuilder";
 import { ParticleLattice } from "../ParticleLattice";
 import { PhysicsWorld } from "../PhysicsWorld";
 import { Vector3 } from "../math/Vector3";
+import type { VolumeConstraint } from "./VolumeConstraint";
+
+function collectTetrahedronFaces(
+  lattice: ParticleLattice,
+  constraints: readonly VolumeConstraint[],
+): Map<string, number> {
+  const particles = lattice.getParticles();
+  const faceCounts = new Map<string, number>();
+
+  for (const constraint of constraints) {
+    const a = particles.indexOf(constraint.particleA);
+    const b = particles.indexOf(constraint.particleB);
+    const c = particles.indexOf(constraint.particleC);
+    const d = particles.indexOf(constraint.particleD);
+
+    const faces = [
+      [a, b, c],
+      [a, b, d],
+      [a, c, d],
+      [b, c, d],
+    ];
+
+    for (const face of faces) {
+      const key = face
+        .sort((a, b) => a - b)
+        .join(",");
+
+      faceCounts.set(
+        key,
+        (faceCounts.get(key) ?? 0) + 1,
+      );
+    }
+  }
+
+  return faceCounts;
+}
 
 describe("LatticeConstraintBuilder", () => {
   describe("constraint count", () => {
@@ -912,4 +948,292 @@ describe("LatticeConstraintBuilder", () => {
       expect(after).toBeCloseTo(1.72, 10);
     });
   });
+
+  describe("createVolumeConstraints", () => {
+    it.each([
+      [2, 6],
+      [3, 48],
+      [4, 162],
+      [5, 384],
+      [6, 750],
+    ])(
+      "should create correct volume constraint count for resolution %s",
+      (resolution, expectedCount) => {
+        const lattice = new ParticleLattice(resolution, 1);
+
+        const constraints =
+          LatticeConstraintBuilder.createVolumeConstraints(
+            lattice,
+          );
+
+        expect(constraints).toHaveLength(expectedCount);
+      },
+    );
+
+    it("should create constraints with positive rest volumes", () => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createVolumeConstraints(
+          lattice,
+        );
+
+      for (const constraint of constraints) {
+        expect(constraint.restVolume).toBeGreaterThan(0);
+      }
+    });
+
+    it("should preserve the total lattice volume", () => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createVolumeConstraints(
+          lattice,
+        );
+
+      const totalVolume = constraints.reduce(
+        (sum, constraint) => sum + constraint.restVolume,
+        0,
+      );
+
+      expect(totalVolume).toBeCloseTo(1, 10);
+    });
+
+    it.each([2, 3, 4, 5, 6])(
+      "should create valid face connectivity for resolution %s",
+      (resolution) => {
+        const lattice = new ParticleLattice(resolution, 1);
+
+        const constraints =
+          LatticeConstraintBuilder.createVolumeConstraints(
+            lattice,
+          );
+
+        const faceCounts = collectTetrahedronFaces(
+          lattice,
+          constraints,
+        );
+
+        for (const count of faceCounts.values()) {
+          expect([1, 2]).toContain(count);
+        }
+      },
+    );
+
+    it.each([2, 3, 4, 5, 6])(
+      "should create correct boundary and interior face counts for resolution %s",
+      (resolution) => {
+        const lattice = new ParticleLattice(resolution, 1);
+
+        const constraints =
+          LatticeConstraintBuilder.createVolumeConstraints(
+            lattice,
+          );
+
+        const faceCounts = collectTetrahedronFaces(
+          lattice,
+          constraints,
+        );
+
+        let boundaryFaces = 0;
+        let interiorFaces = 0;
+
+        for (const count of faceCounts.values()) {
+          if (count === 1) {
+            boundaryFaces++;
+          } else if (count === 2) {
+            interiorFaces++;
+          }
+        }
+
+        const expectedBoundary =
+          12 * (resolution - 1) ** 2;
+
+        const expectedInterior =
+          (4 * constraints.length - expectedBoundary) / 2;
+
+        expect(boundaryFaces).toBe(expectedBoundary);
+        expect(interiorFaces).toBe(expectedInterior);
+
+        expect(faceCounts.size).toBe(
+          expectedBoundary + expectedInterior,
+        );
+      },
+    );
+
+    it("should place all boundary faces on the lattice surface", () => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createVolumeConstraints(
+          lattice,
+        );
+
+      const faceCounts = collectTetrahedronFaces(
+        lattice,
+        constraints,
+      );
+
+      const particles = lattice.getParticles();
+      const axes = ["x", "y", "z"] as const;
+      const boundaries = [-0.5, 0.5];
+      const epsilon = 1e-10;
+
+      for (const [key, count] of faceCounts) {
+        if (count !== 1) continue;
+
+        const positions = key
+          .split(",")
+          .map((index) => particles[Number(index)].position);
+
+        const isBoundaryFace = axes.some((axis) =>
+          boundaries.some((boundary) =>
+            positions.every(
+              (position) =>
+                Math.abs(position[axis] - boundary) < epsilon,
+            ),
+          ),
+        );
+
+        expect(isBoundaryFace).toBe(true);
+      }
+    });
+  });
+
+  it("should not create duplicate tetrahedra", () => {
+    const lattice = new ParticleLattice(4, 1);
+
+    const constraints =
+      LatticeConstraintBuilder.createVolumeConstraints(lattice);
+
+    const particles = lattice.getParticles();
+    const keys = new Set<string>();
+
+    for (const constraint of constraints) {
+      const indices = [
+        particles.indexOf(constraint.particleA),
+        particles.indexOf(constraint.particleB),
+        particles.indexOf(constraint.particleC),
+        particles.indexOf(constraint.particleD),
+      ];
+
+      const key = indices
+        .sort((a, b) => a - b)
+        .join(",");
+
+      expect(keys.has(key)).toBe(false);
+
+      keys.add(key);
+    }
+
+    expect(keys.size).toBe(162);
+  });
+
+
+  it("should create tetrahedra with equal rest volumes", () => {
+    const lattice = new ParticleLattice(4, 1);
+
+    const constraints =
+      LatticeConstraintBuilder.createVolumeConstraints(lattice);
+
+    const spacing = 1 / (lattice.resolution - 1);
+    const expectedVolume = spacing ** 3 / 6;
+
+    for (const constraint of constraints) {
+      expect(constraint.restVolume).toBeCloseTo(
+        expectedVolume,
+        10,
+      );
+    }
+  });
+
+  it.each([0.5, 1, 2, 3, 5])(
+    "should preserve total volume for lattice size %s",
+    (size) => {
+      const lattice = new ParticleLattice(4, size);
+
+      const constraints =
+        LatticeConstraintBuilder.createVolumeConstraints(lattice);
+
+      const totalVolume = constraints.reduce(
+        (sum, constraint) => sum + constraint.restVolume,
+        0,
+      );
+
+      expect(totalVolume).toBeCloseTo(size ** 3, 10);
+    },
+  );
+
+  it("should preserve volume regardless of lattice position", () => {
+    const lattice = new ParticleLattice(
+      4,
+      1,
+      new Vector3(10, -5, 20),
+    );
+
+    const constraints =
+      LatticeConstraintBuilder.createVolumeConstraints(lattice);
+
+    const totalVolume = constraints.reduce(
+      (sum, constraint) => sum + constraint.restVolume,
+      0,
+    );
+
+    expect(totalVolume).toBeCloseTo(1, 10);
+
+    for (const constraint of constraints) {
+      expect(constraint.restVolume).toBeCloseTo(
+        1 / 162,
+        10,
+      );
+    }
+  });
+
+  it("should use default volume stiffness of 1", () => {
+    const lattice = new ParticleLattice(4, 1);
+
+    const constraints =
+      LatticeConstraintBuilder.createVolumeConstraints(lattice);
+
+    for (const constraint of constraints) {
+      expect(constraint.stiffness).toBe(1);
+    }
+  });
+
+  it.each([0, 0.25, 0.5, 0.75, 1])(
+    "should apply stiffness %s to every constraint",
+    (stiffness) => {
+      const lattice = new ParticleLattice(4, 1);
+
+      const constraints =
+        LatticeConstraintBuilder.createVolumeConstraints(
+          lattice,
+          stiffness,
+        );
+
+      for (const constraint of constraints) {
+        expect(constraint.stiffness).toBe(stiffness);
+      }
+    },
+  );
+
+  it.each([
+    -0.1,
+    1.1,
+    NaN,
+    Infinity,
+    -Infinity,
+  ])(
+    "should reject invalid stiffness %s",
+    (stiffness) => {
+      const lattice = new ParticleLattice(4, 1);
+
+      expect(() =>
+        LatticeConstraintBuilder.createVolumeConstraints(
+          lattice,
+          stiffness,
+        ),
+      ).toThrow("Stiffness must be between 0 and 1");
+    },
+  );
 });
