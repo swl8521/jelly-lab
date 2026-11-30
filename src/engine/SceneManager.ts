@@ -6,6 +6,7 @@ import { FixedTimestep } from "../physics/FixedTimestep";
 import { Vector3 } from "../physics/math/Vector3";
 import { ParticleLattice } from "../physics/ParticleLattice";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
+import { LatticeConstraintBuilder } from "../physics/constraints/LatticeConstraintBuilder";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
@@ -97,6 +98,26 @@ export class SceneManager {
     for (const particle of this.lattice.getParticles()) {
       this.physicsWorld.addParticle(particle);
     }
+
+    const structuralConstraints =
+      LatticeConstraintBuilder.createStructuralConstraints(
+        this.lattice,
+        1,
+      );
+
+    for (const constraint of structuralConstraints) {
+      this.physicsWorld.addConstraint(constraint);
+    }
+
+    console.log(
+      "Particle count:",
+      this.physicsWorld.particleCount,
+    );
+
+    console.log(
+      "Constraint count:",
+      this.physicsWorld.constraintCount,
+    );
 
     this.particleVisualizer = new ParticleVisualizer(
       this.lattice.getParticles(),
