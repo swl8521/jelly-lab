@@ -3,8 +3,9 @@ import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { PhysicsWorld } from "../physics/PhysicsWorld";
 import { FixedTimestep } from "../physics/FixedTimestep";
-import { Particle } from "../physics/Particle";
 import { Vector3 } from "../physics/math/Vector3";
+import { ParticleLattice } from "../physics/ParticleLattice";
+import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
@@ -16,12 +17,8 @@ export class SceneManager {
   private readonly physicsWorld = new PhysicsWorld();
   private readonly fixedTimestep = new FixedTimestep();
 
-  private readonly testParticle: Particle;
-
-  private readonly testParticleMesh: THREE.Mesh<
-    THREE.SphereGeometry,
-    THREE.MeshStandardMaterial
-  >;
+  private readonly lattice: ParticleLattice;
+  private readonly particleVisualizer: ParticleVisualizer;
 
   constructor(container: HTMLElement) {
     const width = container.clientWidth;
@@ -88,31 +85,24 @@ export class SceneManager {
     this.physicsWorld.floorCollisionEnabled = true;
     this.physicsWorld.floorHeight = 0;
 
-    // 물리 입자 생성
-    this.testParticle = new Particle(
+    this.physicsWorld.floorCollisionEnabled = true;
+    this.physicsWorld.floorHeight = 0;
+
+    this.lattice = new ParticleLattice(
+      4,
+      1,
       new Vector3(2, 3, 0),
     );
 
-    this.physicsWorld.addParticle(this.testParticle);
+    for (const particle of this.lattice.getParticles()) {
+      this.physicsWorld.addParticle(particle);
+    }
 
-    // 시각화용 Mesh 생성
-    this.testParticleMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.08, 16, 16),
-      new THREE.MeshStandardMaterial({
-        color: 0x3498db,
-        roughness: 0.4,
-      }),
+    this.particleVisualizer = new ParticleVisualizer(
+      this.lattice.getParticles(),
     );
 
-    this.testParticleMesh.castShadow = true;
-
-    this.testParticleMesh.position.set(
-      this.testParticle.position.x,
-      this.testParticle.position.y,
-      this.testParticle.position.z,
-    );
-
-    this.scene.add(this.testParticleMesh);
+    this.scene.add(this.particleVisualizer.mesh);
   }
 
   render(): void {
@@ -139,19 +129,12 @@ export class SceneManager {
 
       previousTime = time;
 
-      // 물리 엔진 업데이트
       this.fixedTimestep.update(deltaTime, (dt) => {
         this.physicsWorld.step(dt);
       });
 
-      // 물리 연산 결과를 Mesh에 반영
-      this.testParticleMesh.position.set(
-        this.testParticle.position.x,
-        this.testParticle.position.y,
-        this.testParticle.position.z,
-      );
+      this.particleVisualizer.update();
 
-      // 기존 젤리 애니메이션
       this.jelly.update(elapsedTime);
 
       this.controls.update();
@@ -168,6 +151,7 @@ export class SceneManager {
     this.controls.dispose();
 
     this.jelly.dispose();
+    this.particleVisualizer.dispose();
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {
