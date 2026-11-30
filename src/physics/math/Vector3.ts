@@ -13,6 +13,14 @@ export class Vector3 {
     this.z = z;
   }
 
+  lerp(vector: Vector3, alpha: number): this {
+    this.x += (vector.x - this.x) * alpha;
+    this.y += (vector.y - this.y) * alpha;
+    this.z += (vector.z - this.z) * alpha;
+
+    return this;
+  }
+
   dot(vector: Vector3): number {
     return (
       this.x * vector.x +

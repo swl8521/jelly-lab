@@ -1,34 +1,38 @@
 import * as THREE from "three";
+import type { ParticleLattice } from "../physics/ParticleLattice";
+import { Vector3 } from "../physics/math/Vector3";
+import {
+  LatticeDeformer,
+  type VertexBinding,
+} from "../physics/deformation/LatticeDeformer";
 
 export class Jelly {
   readonly mesh: THREE.Mesh<
     THREE.BoxGeometry,
     THREE.MeshStandardMaterial
   >;
-  private readonly originalPositions: Float32Array;
 
-  constructor() {
+  private readonly deformer: LatticeDeformer;
+  private readonly bindings: VertexBinding[] = [];
+  private readonly targetPosition = new Vector3();
+
+  constructor(lattice: ParticleLattice) {
     const geometry = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
+    this.deformer = new LatticeDeformer(lattice);
+    const positions = geometry.attributes.position;
 
-    const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < positions.count; i++) {
+      const u = positions.getX(i) + 0.5;
+      const v = positions.getY(i) + 0.5;
+      const w = positions.getZ(i) + 0.5;
 
-    this.originalPositions = new Float32Array(position.array);
-
-    position.setUsage(THREE.DynamicDrawUsage);
-
-    for (let i = 0; i < position.count; i++) {
-      const y = position.getY(i);
-
-      if (y > 0) {
-        position.setY(i, y * 0.5);
-      }
+      this.bindings.push(
+        this.deformer.createBinding(u, v, w),
+      );
     }
 
-    position.needsUpdate = true;
-
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+    position.setUsage(THREE.DynamicDrawUsage);
 
     const material = new THREE.MeshStandardMaterial({
       color: 0xe86b9e,
@@ -38,10 +42,10 @@ export class Jelly {
     });
 
     this.mesh = new THREE.Mesh(geometry, material);
-
-    this.mesh.position.y = 0.5;
+    this.mesh.position.set(0, 0, 0);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    this.update();
   }
 
   dispose(): void {
@@ -50,27 +54,28 @@ export class Jelly {
     this.mesh.material.dispose();
   }
 
-  update(elapsedTime: number): void {
+  update(): void {
     const geometry = this.mesh.geometry;
-    const position = geometry.getAttribute("position");
+    const positions = geometry.attributes.position;
 
-    const compression = 1 - (Math.sin(elapsedTime * 3) + 1) * 0.25;
+    for (let i = 0; i < this.bindings.length; i++) {
+      this.deformer.evaluateBinding(
+        this.bindings[i],
+        this.targetPosition,
+      );
 
-    for (let i = 0; i < position.count; i++) {
-      const index = i * 3;
-
-      const x = this.originalPositions[index];
-      const y = this.originalPositions[index + 1];
-      const z = this.originalPositions[index + 2];
-
-      const newY = y > 0 ? y * compression : y;
-
-      position.setXYZ(i, x, newY, z);
+      positions.setXYZ(
+        i,
+        this.targetPosition.x,
+        this.targetPosition.y,
+        this.targetPosition.z,
+      );
     }
 
-    position.needsUpdate = true;
+    positions.needsUpdate = true;
 
     geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
   }
 }

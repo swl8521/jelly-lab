@@ -86,10 +86,6 @@ export class SceneManager {
     this.setupLights();
     this.setupGround();
 
-    // Jelly
-    this.jelly = new Jelly();
-    this.scene.add(this.jelly.mesh);
-
     this.physicsWorld.floorCollisionEnabled = true;
     this.physicsWorld.floorHeight = 0;
     this.physicsWorld.solverIterations = 5;
@@ -102,6 +98,10 @@ export class SceneManager {
       new Vector3(2, 3, 0),
     );
 
+    // Jelly
+    this.jelly = new Jelly(this.lattice);
+    this.scene.add(this.jelly.mesh);
+
     for (const particle of this.lattice.getParticles()) {
       this.physicsWorld.addParticle(particle);
     }
@@ -109,7 +109,7 @@ export class SceneManager {
     const structuralConstraints =
       LatticeConstraintBuilder.createStructuralConstraints(
         this.lattice,
-        1,
+        0.1,
       );
 
     for (const constraint of structuralConstraints) {
@@ -119,7 +119,7 @@ export class SceneManager {
     const shearConstraints =
       LatticeConstraintBuilder.createShearConstraints(
         this.lattice,
-        0.8,
+        0.05
       );
 
     for (const constraint of shearConstraints) {
@@ -129,7 +129,7 @@ export class SceneManager {
     const bendingConstraints =
       LatticeConstraintBuilder.createBendingConstraints(
         this.lattice,
-        0.3,
+        0.01,
       );
 
     for (const constraint of bendingConstraints) {
@@ -139,7 +139,7 @@ export class SceneManager {
     const volumeConstraints =
       LatticeConstraintBuilder.createVolumeConstraints(
         this.lattice,
-        1,
+        1.0,
       );
 
     for (const constraint of volumeConstraints) {
@@ -180,7 +180,6 @@ export class SceneManager {
   }
 
   start(): void {
-    let startTime: number | null = null;
     let previousTime: number | null = null;
 
     this.fixedTimestep.reset();
@@ -197,15 +196,10 @@ export class SceneManager {
     );
 
     this.renderer.setAnimationLoop((time) => {
-      if (startTime === null) {
-        startTime = time;
-      }
-
       if (previousTime === null) {
         previousTime = time;
       }
 
-      const elapsedTime = (time - startTime) / 1000;
       const deltaTime = (time - previousTime) / 1000;
 
       previousTime = time;
@@ -230,7 +224,7 @@ export class SceneManager {
       });
 
       this.particleVisualizer.update();
-      this.jelly.update(elapsedTime);
+      this.jelly.update();
 
       this.controls.update();
       this.render();
