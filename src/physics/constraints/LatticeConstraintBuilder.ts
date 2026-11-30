@@ -52,4 +52,64 @@ export class LatticeConstraintBuilder {
 
     return constraints;
   }
+
+  static createShearConstraints(
+    lattice: ParticleLattice,
+    stiffness: number = 1,
+  ): DistanceConstraint[] {
+    const constraints: DistanceConstraint[] = [];
+    const resolution = lattice.resolution;
+
+    const offsets = [
+      // XY plane
+      [1, 1, 0],
+      [1, -1, 0],
+
+      // XZ plane
+      [1, 0, 1],
+      [1, 0, -1],
+
+      // YZ plane
+      [0, 1, 1],
+      [0, 1, -1],
+
+      // Body diagonals
+      [1, 1, 1],
+      [1, 1, -1],
+      [1, -1, 1],
+      [1, -1, -1],
+    ];
+
+    for (let z = 0; z < resolution; z++) {
+      for (let y = 0; y < resolution; y++) {
+        for (let x = 0; x < resolution; x++) {
+          const particle = lattice.getParticle(x, y, z);
+
+          for (const [dx, dy, dz] of offsets) {
+            const nx = x + dx;
+            const ny = y + dy;
+            const nz = z + dz;
+
+            if (
+              nx < 0 || nx >= resolution ||
+              ny < 0 || ny >= resolution ||
+              nz < 0 || nz >= resolution
+            ) {
+              continue;
+            }
+
+            constraints.push(
+              new DistanceConstraint(
+                particle,
+                lattice.getParticle(nx, ny, nz),
+                stiffness,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    return constraints;
+  }
 }

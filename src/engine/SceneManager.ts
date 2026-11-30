@@ -85,9 +85,7 @@ export class SceneManager {
 
     this.physicsWorld.floorCollisionEnabled = true;
     this.physicsWorld.floorHeight = 0;
-
-    this.physicsWorld.floorCollisionEnabled = true;
-    this.physicsWorld.floorHeight = 0;
+    this.physicsWorld.solverIterations = 5;
 
     this.lattice = new ParticleLattice(
       4,
@@ -109,13 +107,33 @@ export class SceneManager {
       this.physicsWorld.addConstraint(constraint);
     }
 
+    const shearConstraints =
+      LatticeConstraintBuilder.createShearConstraints(
+        this.lattice,
+        0.8,
+      );
+
+    for (const constraint of shearConstraints) {
+      this.physicsWorld.addConstraint(constraint);
+    }
+
     console.log(
       "Particle count:",
       this.physicsWorld.particleCount,
     );
 
     console.log(
-      "Constraint count:",
+      "Structural constraints:",
+      structuralConstraints.length,
+    );
+
+    console.log(
+      "Shear constraints:",
+      shearConstraints.length,
+    );
+
+    console.log(
+      "Total constraints:",
       this.physicsWorld.constraintCount,
     );
 
