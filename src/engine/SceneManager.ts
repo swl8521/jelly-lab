@@ -1,42 +1,50 @@
 import * as THREE from "three";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { PhysicsWorld } from "../physics/PhysicsWorld";
-import { FixedTimestep } from "../physics/FixedTimestep";
-import { Vector3 } from "../physics/math/Vector3";
-import { ParticleLattice } from "../physics/ParticleLattice";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
-import { LatticeConstraintBuilder } from "../physics/constraints/LatticeConstraintBuilder";
-import { PhysicsRecorder } from "../physics/diagnostics/PhysicsRecorder";
+import { SimulationSession } from "./SimulationSession";
+import type { PlaybackSpeed, ExperimentKind } from "./SimulationSession";
+import type { MaterialPreset } from "../physics/materialPresets";
+import type { PhysicsRecord } from "../physics/diagnostics/PhysicsRecorder";
+import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
+import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
 import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
-  private readonly jelly: Jelly;
+  private jelly!: Jelly;
   private readonly controls: OrbitControls;
+  private readonly environmentTarget: THREE.WebGLRenderTarget;
 
-  private readonly physicsWorld = new PhysicsWorld();
-  private readonly fixedTimestep = new FixedTimestep();
+  private readonly session = new SimulationSession();
+  private previousTime: number | null = null;
+  private lastMeshStep = -1;
+  private particleVisualizer!: ParticleVisualizer;
 
-  private readonly lattice: ParticleLattice;
-  private readonly particleVisualizer: ParticleVisualizer;
+  private get physicsWorld() { return this.session.simulation.world; }
+  private get fixedTimestep() { return this.session.simulation.timestep; }
+  private get lattice() { return this.session.simulation.lattice; }
 
-  private readonly physicsRecorder =
-    new PhysicsRecorder(1801);
+  private readonly diagnostics: LiveDiagnostics;
+  private diagnosticsEnabled = false;
+  private showParticles = true;
 
   private physicsStep: number = 0;
   private simulationTime: number = 0;
-  private readonly pointerInteraction: PointerInteraction;
+  private pointerInteraction!: PointerInteraction;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, onDiagnostics?: (record: PhysicsRecord | null) => void) {
+    this.diagnostics = new LiveDiagnostics(onDiagnostics);
     const width = container.clientWidth;
     const height = container.clientHeight;
 
     // Scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xf0f0f0);
+    this.scene.background = new THREE.Color(0xeef1f4);
+    this.scene.fog = new THREE.Fog(0xeef1f4, 12, 35);
 
     // Camera
     this.camera = new THREE.PerspectiveCamera(
@@ -58,6 +66,20 @@ export class SceneManager {
       Math.min(window.devicePixelRatio, 2)
     );
     this.renderer.setSize(width, height);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+
+    // Fill grazing-angle reflections without loading an external HDR asset.
+    const environment = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    try {
+      this.environmentTarget = pmrem.fromScene(environment, 0.04);
+      this.scene.environment = this.environmentTarget.texture;
+      this.scene.environmentIntensity = 0.65;
+    } finally {
+      environment.dispose();
+      pmrem.dispose();
+    }
 
     // Shadow
     this.renderer.shadowMap.enabled = true;
@@ -88,97 +110,30 @@ export class SceneManager {
     this.setupLights();
     this.setupGround();
 
-    this.physicsWorld.floorCollisionEnabled = true;
-    this.physicsWorld.floorHeight = 0;
-    this.physicsWorld.solverIterations = 5;
+    this.setupJelly();
+    this.onVisibilityChange();
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+  }
 
-    this.controls.enabled = true;
-    this.physicsWorld.angularMomentumCorrectionEnabled = true;
+  private readonly onVisibilityChange = (): void => {
+    this.session.setSuspended(document.hidden);
+    this.previousTime = null;
+    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+  };
 
-    this.lattice = new ParticleLattice(
-      4,
-      1,
-      new Vector3(2, 3, 0),
-    );
-
-    // Jelly
+  private setupJelly(): void {
     this.jelly = new Jelly(this.lattice);
     this.scene.add(this.jelly.mesh);
-
-    for (const particle of this.lattice.getParticles()) {
-      this.physicsWorld.addParticle(particle);
-    }
-
-    const structuralConstraints =
-      LatticeConstraintBuilder.createStructuralConstraints(
-        this.lattice,
-        0.1,
-      );
-
-    for (const constraint of structuralConstraints) {
-      this.physicsWorld.addConstraint(constraint);
-    }
-
-    const shearConstraints =
-      LatticeConstraintBuilder.createShearConstraints(
-        this.lattice,
-        0.05
-      );
-
-    for (const constraint of shearConstraints) {
-      this.physicsWorld.addConstraint(constraint);
-    }
-
-    const bendingConstraints =
-      LatticeConstraintBuilder.createBendingConstraints(
-        this.lattice,
-        0.01,
-      );
-
-    for (const constraint of bendingConstraints) {
-      this.physicsWorld.addConstraint(constraint);
-    }
-
-    const volumeConstraints =
-      LatticeConstraintBuilder.createVolumeConstraints(
-        this.lattice,
-        1.0,
-      );
-
-    for (const constraint of volumeConstraints) {
-      this.physicsWorld.addConstraint(constraint);
-    }
-
-    console.log(
-      "Particle count:",
-      this.physicsWorld.particleCount,
-    );
-
-    console.log(
-      "Structural constraints:",
-      structuralConstraints.length,
-    );
-
-    console.log(
-      "Shear constraints:",
-      shearConstraints.length,
-    );
-
-    console.log("Bending Constraints:", bendingConstraints.length);
-
-    console.log(
-      "Total constraints:",
-      this.physicsWorld.constraintCount,
-    );
 
     this.pointerInteraction = new PointerInteraction(
       this.camera,
       this.renderer.domElement,
       this.jelly.mesh,
-      this.lattice.getParticles(),
+      (intersection) => this.jelly.createSurfaceBinding(intersection),
       this.physicsWorld,
       (isGrabbing) => {
         this.controls.enabled = !isGrabbing;
+        if (isGrabbing) this.session.markManualInput();
 
         this.physicsWorld.angularMomentumCorrectionEnabled =
           !isGrabbing;
@@ -189,59 +144,86 @@ export class SceneManager {
       this.lattice.getParticles(),
     );
 
+    this.particleVisualizer.mesh.visible = this.diagnosticsEnabled && this.showParticles;
     this.scene.add(this.particleVisualizer.mesh);
+    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+  }
+
+  setPaused(paused: boolean): void {
+    this.session.setPaused(paused);
+    this.previousTime = null;
+    this.pointerInteraction.setEnabled(!paused && !this.session.suspended);
+  }
+
+  setPlaybackSpeed(speed: PlaybackSpeed): void {
+    this.session.setPlaybackSpeed(speed);
+    this.previousTime = null;
+  }
+
+  stepOnce(): void {
+    if (this.session.stepOnce(this.onPhysicsStep)) this.diagnostics.requestUpdate();
+  }
+
+  private readonly onPhysicsStep = (dt: number): void => {
+    this.physicsStep++;
+    this.simulationTime += dt;
+  };
+
+  startExperiment(kind: ExperimentKind): void {
+    if (this.session.paused || this.session.suspended) return;
+    this.reset(this.session.preset, kind);
+  }
+
+  reset(preset: MaterialPreset = this.session.preset, experiment?: ExperimentKind): void {
+    this.pointerInteraction.dispose();
+    this.jelly.dispose();
+    this.particleVisualizer.dispose();
+    if (experiment) this.session.startExperiment(experiment);
+    else this.session.reset(preset);
+    this.setupJelly();
+    this.resetRecording();
+    this.jelly.update();
+    this.particleVisualizer.update();
+    this.lastMeshStep = this.physicsStep;
+    this.render();
   }
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
   }
 
-  start(): void {
-    let previousTime: number | null = null;
-
+  private resetRecording(): void {
+    this.previousTime = null;
     this.fixedTimestep.reset();
-
-    this.physicsRecorder.clear();
+    this.diagnostics.clear();
     this.physicsStep = 0;
     this.simulationTime = 0;
+    this.lastMeshStep = -1;
+  }
 
-    // 시뮬레이션 시작 전 초기 상태
-    this.physicsRecorder.capture(
-      this.physicsWorld,
-      this.physicsStep,
-      this.simulationTime,
-    );
+  start(): void {
+    this.resetRecording();
 
     this.renderer.setAnimationLoop((time) => {
-      if (previousTime === null) {
-        previousTime = time;
+      if (this.session.suspended) return;
+      if (this.previousTime === null) {
+        this.previousTime = time;
       }
 
-      const deltaTime = (time - previousTime) / 1000;
+      const deltaTime = (time - this.previousTime) / 1000;
 
-      previousTime = time;
+      this.previousTime = time;
 
-      this.fixedTimestep.update(deltaTime, (dt) => {
-        this.physicsWorld.step(dt);
+      this.session.advance(deltaTime, this.onPhysicsStep);
 
-        this.physicsStep++;
-        this.simulationTime += dt;
-
-        if (!this.physicsRecorder.isFull) {
-          this.physicsRecorder.capture(
-            this.physicsWorld,
-            this.physicsStep,
-            this.simulationTime,
-          );
-
-          if (this.physicsRecorder.isFull) {
-            this.printPhysicsDiagnostics();
-          }
-        }
-      });
-
-      this.particleVisualizer.update();
-      this.jelly.update();
+      this.diagnostics.update(
+        this.physicsWorld, this.physicsStep, this.simulationTime, time, this.session.describeRun(),
+      );
+      if (this.lastMeshStep !== this.physicsStep) {
+        if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
+        this.jelly.update();
+        this.lastMeshStep = this.physicsStep;
+      }
 
       this.controls.update();
       this.render();
@@ -254,6 +236,7 @@ export class SceneManager {
 
   dispose(): void {
     this.stop();
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
 
     this.pointerInteraction.dispose();
     this.controls.dispose();
@@ -280,13 +263,15 @@ export class SceneManager {
     });
 
     this.scene.clear();
+    this.scene.environment = null;
+    this.environmentTarget.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
 
     this.physicsWorld.clear();
     this.fixedTimestep.reset();
 
-    this.physicsRecorder.clear();
+    this.diagnostics.clear();
   }
 
   resize(width: number, height: number): void {
@@ -298,71 +283,45 @@ export class SceneManager {
     this.renderer.setSize(width, height);
   }
 
-  private printPhysicsDiagnostics(): void {
-    const records = this.physicsRecorder.getRecords();
+  setDiagnosticsEnabled(enabled: boolean): void {
+    this.diagnosticsEnabled = enabled;
+    this.diagnostics.setEnabled(enabled);
+    this.particleVisualizer.mesh.visible = enabled && this.showParticles;
+    if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
+  }
 
-    const rows = records.map((record) => {
-      const snapshot = record.snapshot;
+  setParticlesVisible(visible: boolean): void {
+    this.showParticles = visible;
+    this.particleVisualizer.mesh.visible = this.diagnosticsEnabled && visible;
+    if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
+  }
 
-      return {
-        step: record.step,
-        time: record.time,
+  exportDiagnostics(): string {
+    return this.diagnostics.toCSV();
+  }
 
-        centerX: snapshot.centerOfMass.x,
-        centerY: snapshot.centerOfMass.y,
-        centerZ: snapshot.centerOfMass.z,
+  /** Current run's recording conditions, for labelling an exported file. */
+  describeRun(): RunMetadata {
+    return this.session.describeRun();
+  }
 
-        momentumX: snapshot.linearMomentum.x,
-        momentumY: snapshot.linearMomentum.y,
-        momentumZ: snapshot.linearMomentum.z,
-
-        angularX: snapshot.angularMomentum.x,
-        angularY: snapshot.angularMomentum.y,
-        angularZ: snapshot.angularMomentum.z,
-
-        kineticEnergy: snapshot.kineticEnergy,
-
-        averageError: snapshot.averageConstraintError,
-        maxError: snapshot.maxConstraintError,
-        volumeConstraintCount: snapshot.volumeConstraintCount,
-        totalRestVolume: snapshot.totalRestVolume,
-        totalCurrentSignedVolume: snapshot.totalCurrentSignedVolume,
-        averageRelativeVolumeError: snapshot.averageRelativeVolumeError,
-        maxRelativeVolumeError: snapshot.maxRelativeVolumeError,
-        invertedTetrahedronCount: snapshot.invertedTetrahedronCount,
-      };
-    });
-
-    console.log(
-      "Physics recording completed:",
-      rows.length,
-    );
-
-    console.table(
-      rows.filter((row) => row.step % 60 === 0),
-    );
-
-    const csv = [
-      Object.keys(rows[0]).join(","),
-      ...rows.map((row) =>
-        Object.values(row).join(","),
-      ),
-    ].join("\n");
-
-    console.log("Physics Diagnostics CSV:\n" + csv);
+  setFrictionEnabled(enabled: boolean): void {
+    this.session.setFrictionEnabled(enabled);
   }
 
   private setupLights(): void {
     const ambientLight = new THREE.AmbientLight(
       0xffffff,
-      0.4
+      0.3
     );
 
     this.scene.add(ambientLight);
+    const hemisphere = new THREE.HemisphereLight(0xf1f5ff, 0xc2a9b4, 1.8);
+    this.scene.add(hemisphere);
 
     const directionalLight = new THREE.DirectionalLight(
       0xffffff,
-      2
+      2.5
     );
 
     directionalLight.position.set(-3, 8, 5);
@@ -382,14 +341,19 @@ export class SceneManager {
     directionalLight.shadow.normalBias = 0.02;
 
     this.scene.add(directionalLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffe4ef, 1.5);
+    rimLight.position.set(2, 4, -4);
+    this.scene.add(rimLight);
   }
 
   private setupGround(): void {
     const geometry = new THREE.PlaneGeometry(20, 20);
 
     const material = new THREE.MeshStandardMaterial({
-      color: 0xe0e0e0,
-      roughness: 0.8,
+      color: 0x68788c,
+      roughness: 1,
+      envMapIntensity: 0.15,
     });
 
     const ground = new THREE.Mesh(geometry, material);

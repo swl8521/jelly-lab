@@ -1,0 +1,127 @@
+import { createDemoSimulation, DEMO_FLOOR_FRICTION } from "../physics/createDemoSimulation";
+import type { MaterialPreset } from "../physics/materialPresets";
+import { PhysicsDiagnostics } from "../physics/diagnostics/PhysicsDiagnostics";
+import { createRunMetadata, type RunKind, type RunMetadata } from "../physics/diagnostics/RunMetadata";
+
+export type PlaybackSpeed = 0.25 | 0.5 | 1;
+export type ExperimentKind = "push" | "spin";
+
+/** Physics lifecycle independent of rendering, so pause/reset can be verified headlessly. */
+export class SimulationSession {
+  simulation = createDemoSimulation();
+  preset: MaterialPreset = "standard";
+  paused = false;
+  suspended = false;
+  frictionEnabled = true;
+  playbackSpeed: PlaybackSpeed = 1;
+
+  /** Identifies one run so samples from different runs never merge in a CSV. */
+  runId: string;
+  runKind: RunKind = "free";
+  manualInput = false;
+
+  private readonly sessionId = Date.now().toString(36);
+  private runSequence = 0;
+
+  constructor() {
+    this.runId = this.nextRunId();
+  }
+
+  private nextRunId(): string {
+    this.runSequence++;
+    return `${this.sessionId}-${this.runSequence}`;
+  }
+
+  /** Recorded once the user grabs the jelly, because the run is no longer unattended. */
+  markManualInput(): void {
+    this.manualInput = true;
+  }
+
+  /** Settings of the current run, copied into each diagnostic sample. */
+  describeRun(): RunMetadata {
+    return createRunMetadata({
+      runId: this.runId,
+      experiment: this.runKind,
+      manualInput: this.manualInput,
+      preset: this.preset,
+      playbackSpeed: this.playbackSpeed,
+      fixedDeltaTime: this.simulation.timestep.fixedDeltaTime,
+      solverIterations: this.simulation.world.solverIterations,
+    });
+  }
+
+  startExperiment(kind: ExperimentKind): boolean {
+    if (this.paused || this.suspended) return false;
+    if (kind !== "push" && kind !== "spin") throw new Error("Unsupported experiment");
+    this.reset();
+    this.runKind = kind;
+    const particles = this.simulation.world.getParticles();
+    const center = PhysicsDiagnostics.calculateCenterOfMass(particles);
+    for (const particle of particles) {
+      if (particle.isFixed) continue;
+      if (kind === "push") {
+        particle.velocity.set(-1.5, 0, 0);
+      } else {
+        const rx = particle.position.x - center.x;
+        const rz = particle.position.z - center.z;
+        particle.velocity.set(2 * rz, 0, -2 * rx);
+      }
+    }
+    return true;
+  }
+
+  setPlaybackSpeed(speed: PlaybackSpeed): void {
+    if (![0.25, 0.5, 1].includes(speed)) throw new Error("Unsupported playback speed");
+    if (this.playbackSpeed === speed) return;
+    this.playbackSpeed = speed;
+    this.simulation.timestep.reset();
+  }
+
+  stepOnce(onStep: (dt: number) => void = () => {}): boolean {
+    if (!this.paused || this.suspended) return false;
+    this.simulation.timestep.reset();
+    const dt = this.simulation.timestep.fixedDeltaTime;
+    this.simulation.world.step(dt);
+    onStep(dt);
+    return true;
+  }
+
+  setFrictionEnabled(enabled: boolean): void {
+    this.frictionEnabled = enabled;
+    this.simulation.world.floorFriction = enabled ? DEMO_FLOOR_FRICTION : 0;
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.simulation.timestep.reset();
+  }
+
+  setSuspended(suspended: boolean): void {
+    if (this.suspended === suspended) return;
+    this.suspended = suspended;
+    this.simulation.timestep.reset();
+  }
+
+  reset(preset: MaterialPreset = this.preset): void {
+    this.simulation.world.clear();
+    this.simulation = createDemoSimulation(preset);
+    this.setFrictionEnabled(this.frictionEnabled);
+    this.preset = preset;
+    this.runKind = "free";
+    this.manualInput = false;
+    this.runId = this.nextRunId();
+  }
+
+  advance(deltaTime: number, onStep: (dt: number) => void = () => {}): void {
+    if (this.paused || this.suspended) return;
+    if (!Number.isFinite(deltaTime) || deltaTime < 0) {
+      throw new Error("Delta time must be a finite non-negative number");
+    }
+    const frameTime = Math.min(deltaTime, this.simulation.timestep.maxFrameTime);
+    this.simulation.timestep.update(frameTime * this.playbackSpeed, (dt) => {
+      this.simulation.world.step(dt);
+      onStep(dt);
+    });
+  }
+}
