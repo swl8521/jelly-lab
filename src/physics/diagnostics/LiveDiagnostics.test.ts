@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { createDemoSimulation, DEMO_FLOOR_FRICTION } from "../createDemoSimulation";
 import { PhysicsDiagnostics } from "./PhysicsDiagnostics";
 import { LiveDiagnostics } from "./LiveDiagnostics";
+import { GrabConstraint } from "../constraints/GrabConstraint";
 import { createRunMetadata, RECORD_FORMAT_VERSION, type RunKind } from "./RunMetadata";
 import type { MaterialPreset } from "../materialPresets";
 
@@ -73,7 +74,9 @@ it("records the conditions of each sample without rewriting earlier rows", () =>
   const columns = header.split(",");
   const read = (row: string, name: string) => row.split(",")[columns.indexOf(name)];
 
-  expect(columns.slice(0, 2)).toEqual(["step", "time"]);
+  expect(columns.slice(0, 5)).toEqual(
+    ["step", "time", "floorFriction", "correctionEnabled", "grabActive"],
+  );
   expect(read(first, "formatVersion")).toBe(String(RECORD_FORMAT_VERSION));
   expect(read(first, "runId")).toBe("run-a");
   expect(read(first, "experiment")).toBe("spin");
@@ -105,4 +108,34 @@ it("drops samples of an earlier run when cleared", () => {
   expect(csv.split("\n")).toHaveLength(2);
   expect(csv).not.toContain("run-a");
   expect(csv).toContain("run-b");
+});
+
+it("records the correction and grab state that angularY must be read against", () => {
+  const { world, lattice } = createDemoSimulation();
+  const monitor = new LiveDiagnostics();
+  monitor.setEnabled(true);
+
+  // Free fall: correction on, nothing grabbing.
+  monitor.update(world, 0, 0, 0, metadata());
+
+  // Grabbing disables the correction and adds an external torque.
+  const particle = lattice.getParticle(3, 3, 3);
+  const grab = new GrabConstraint(particle, particle.position);
+  world.addConstraint(grab);
+  world.angularMomentumCorrectionEnabled = false;
+  monitor.update(world, 15, 0.25, 250, metadata({ manualInput: true }));
+
+  // Releasing restores the correction and removes the grab.
+  world.removeConstraint(grab);
+  world.angularMomentumCorrectionEnabled = true;
+  monitor.update(world, 30, 0.5, 500, metadata({ manualInput: true }));
+
+  const [header, ...rows] = monitor.toCSV().split("\n");
+  const columns = header.split(",");
+  const read = (row: string, name: string) => row.split(",")[columns.indexOf(name)];
+
+  expect(rows.map((row) => read(row, "correctionEnabled"))).toEqual(["true", "false", "true"]);
+  expect(rows.map((row) => read(row, "grabActive"))).toEqual(["false", "true", "false"]);
+  // manualInput stays true after release, so it cannot stand in for grabActive.
+  expect(rows.map((row) => read(row, "manualInput"))).toEqual(["false", "true", "true"]);
 });

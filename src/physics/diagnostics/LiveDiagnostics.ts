@@ -2,8 +2,18 @@ import type { PhysicsWorld } from "../PhysicsWorld";
 import { PhysicsDiagnostics } from "./PhysicsDiagnostics";
 import type { PhysicsRecord } from "./PhysicsRecorder";
 import type { RunMetadata } from "./RunMetadata";
+import { GrabConstraint } from "../constraints/GrabConstraint";
 
-type LiveRecord = PhysicsRecord & { floorFriction: number; metadata: RunMetadata };
+/** World state at the moment of the sample, as opposed to the run's settings. */
+interface SampledState {
+  floorFriction: number;
+  /** Angular momentum correction is off while grabbing, which changes how angularY reads. */
+  correctionEnabled: boolean;
+  /** Whether a grab was pulling the jelly at this sample, an external torque. */
+  grabActive: boolean;
+}
+
+type LiveRecord = PhysicsRecord & SampledState & { metadata: RunMetadata };
 
 /** Observes physics at most four times per second; never advances or corrects it. */
 export class LiveDiagnostics {
@@ -42,9 +52,16 @@ export class LiveDiagnostics {
   ): void {
     if (!this.enabled || nowMs - this.lastUpdate < 250) return;
     this.lastUpdate = nowMs;
-    const snapshot = PhysicsDiagnostics.capture(world.getParticles(), world.getConstraints());
+    const constraints = world.getConstraints();
+    const snapshot = PhysicsDiagnostics.capture(world.getParticles(), constraints);
     // Metadata is copied per sample so later setting changes cannot rewrite this row.
-    const record = { step, time, snapshot, floorFriction: world.floorFriction, metadata: { ...metadata } };
+    const record = {
+      step, time, snapshot,
+      floorFriction: world.floorFriction,
+      correctionEnabled: world.angularMomentumCorrectionEnabled,
+      grabActive: constraints.some((constraint) => constraint instanceof GrabConstraint),
+      metadata: { ...metadata },
+    };
     if (this.records.at(-1)?.step !== step) {
       // Bounded history: approximately the latest five minutes at 4 Hz.
       if (this.records.length === 1200) this.records.shift();
@@ -54,8 +71,10 @@ export class LiveDiagnostics {
   }
 
   toCSV(): string {
-    const rows = this.records.map(({ step, time, snapshot: s, floorFriction, metadata: m }) => ({
-      step, time, floorFriction, kineticEnergy: s.kineticEnergy,
+    const rows = this.records.map((
+      { step, time, snapshot: s, floorFriction, correctionEnabled, grabActive, metadata: m },
+    ) => ({
+      step, time, floorFriction, correctionEnabled, grabActive, kineticEnergy: s.kineticEnergy,
       angularX: s.angularMomentum.x, angularY: s.angularMomentum.y, angularZ: s.angularMomentum.z,
       centerX: s.centerOfMass.x, centerY: s.centerOfMass.y, centerZ: s.centerOfMass.z,
       averageConstraintError: s.averageConstraintError, maxConstraintError: s.maxConstraintError,

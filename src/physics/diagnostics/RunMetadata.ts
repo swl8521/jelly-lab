@@ -4,7 +4,7 @@ import { materialPresets, type MaterialPreset } from "../materialPresets";
 export type RunKind = "free" | "push" | "spin";
 
 /** Bump when columns are added or their meaning changes, so old CSV files stay readable. */
-export const RECORD_FORMAT_VERSION = 2;
+export const RECORD_FORMAT_VERSION = 3;
 
 /**
  * Settings a single sample was taken under. Captured per sample, so changing
