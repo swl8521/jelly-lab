@@ -44,6 +44,7 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 | 실험 기록 | CSV 각 행에 실행 식별자·기록 형식 버전·실험 종류·직접 조작 여부·물성·마찰·각운동량 보정 상태·잡기 여부·재생 속도·dt·솔버 반복 수 기록 |
 | 탭 전환 | 숨겨진 동안 계산 중단 및 잡기 해제, 복귀 시 누적 시간 제거 |
 | 계산 절감 | 물리 스텝이 없는 프레임의 메시 갱신 생략, 표시 좌표가 같으면 버퍼·법선·경계 계산 생략 |
+| 오류 처리 | WebGL 생성 실패 시 안내 문구 표시 |
 | 외형 | 둥근 모서리, 공유 꼭짓점 법선, 광택·약한 투과 재질, 환경 반사·조명·그림자 |
 
 ## 중요한 설계 결정
@@ -126,9 +127,9 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 
 ### 자동 검증
 
-실행 요약·A/B 비교 구현 후 실행한 결과:
+배포 설정 추가 후 실행한 결과:
 
-- `npm run test`: **24개 파일, 520개 테스트 통과**
+- `npm run test`: **25개 파일, 523개 테스트 통과**
 - `npm run build`: 통과
 - `npm run lint`: 통과
 - `git diff --check`: 통과
@@ -212,6 +213,10 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 | `src/physics/diagnostics/RunMetadata.ts` | 실행 조건 메타데이터 타입과 기록 형식 버전 |
 | `src/physics/diagnostics/measureDemoBaseline.ts` | 30초 낙하 측정과 요약 |
 | `scripts/measure-physics.mjs` | Vite 모듈 로더로 헤드리스 측정 실행 |
+| `server/static-server.mjs` | 자체 서버용 정적 파일 제공, 캐시 헤더, `/healthz` |
+| `server/scripts/deploy.sh` | 검증 통과 시에만 PM2를 갱신하는 배포 스크립트 |
+| `server/SELF_HOSTING.md` | 공개 주소·터널·캐시·점검 절차 |
+| `ecosystem.config.cjs` | PM2 프로세스 정의 |
 | `.github/workflows/ci.yml` | main push/PR의 lint·test·build |
 
 ## 다음 세션 시작 순서
@@ -232,18 +237,28 @@ CSV 메타데이터 보강과 실행 요약·A/B 비교는 구현과 자동 검�
 공개 전에 호스팅(자산 경로가 루트 절대 경로라 GitHub Pages 프로젝트 경로면 `base` 설정 필요)과
 WebGL 생성 실패 시 안내를 정해야 한다.
 
-## 배포 준비 상태 (2026-12-01 점검)
+## 배포
+
+공개 주소는 **`https://jelly.yeoul.dev`**다. 같은 사용자의 `seonghyeon` 저장소와 같은 방식으로,
+자체 서버에서 PM2가 정적 서버를 **로컬 주소에만** 띄우고 Cloudflare Tunnel이 TLS와 외부 연결을
+담당한다. 절차·점검 목록·캐시 정책은 [`server/SELF_HOSTING.md`](../server/SELF_HOSTING.md)에 있다.
 
 | 항목 | 상태 |
 | --- | --- |
-| `npm run build` 정적 출력 | `dist/`만 생성. 서버·환경변수·비밀값 없음 |
-| 라우팅 | 단일 화면, 라우터 없음. SPA 리라이트 불필요 |
-| 자산 경로 | **루트 절대 경로(`/assets/...`)**. GitHub Pages 프로젝트 경로면 `base` 설정 필요 |
+| 공개 주소 → 로컬 | `jelly.yeoul.dev` → `127.0.0.1:3200` (seonghyeon의 3000·4000과 구분) |
+| 정적 서버 | `server/static-server.mjs`. 의존성 없는 node:http, `/healthz` 제공 |
+| PM2 | `ecosystem.config.cjs`의 `jelly-lab-web` |
+| 배포 | `server/scripts/deploy.sh`: pull → `npm ci` → lint → test → build → PM2 reload → 헬스 체크 |
+| 터널 설정 예시 | `server/cloudflared.example.yml`. 대시보드 관리형이면 공개 호스트명은 Zero Trust에 있음 |
+| 자산 경로 | 루트 절대 경로(`/assets/...`)를 사이트 루트에서 제공하므로 `base` 설정 불필요 |
+| 캐시 | `/assets/*` 영구 캐시(파일명 해시), 문서 `no-cache`, `/healthz` `no-store` |
+| WebGL 실패 | 안내 문구 표시. 빈 화면이 되지 않음 |
+| 링크 미리보기 | `meta description`·OG·theme-color 추가. OG 이미지는 아직 없음 |
 | 번들 | 단일 청크 약 836 kB / gzip 약 220 kB. 500 kB 경고는 남아 있음 |
 | 터치 | `touch-action: none`과 포인터 이벤트로 동작 |
-| WebGL 실패 | **미처리.** 생성 실패 시 빈 화면이 된다 |
-| 배포 워크플로 | 없음. 현재 워크플로는 CI 검증만 함 |
-| 링크 미리보기·라이선스 | `meta description`·OG 태그 없음, LICENSE 파일 없음 |
+
+아직 하지 않은 것: 서버에 실제 배포, 터널 공개 호스트명 등록, 도메인 확인, LICENSE 파일,
+OG 이미지, 배포 자동화 워크플로(현재 CI는 검증만 한다).
 
 ## 현재 범위와 한계
 
@@ -257,7 +272,7 @@ WebGL 생성 실패 시 안내를 정해야 한다.
 - 과격한 드래그에서 최대 개별 체적 오차 약 38%를 실측했다(마찰 OFF, 기본 프리셋).
   뒤집힘 없이 회복됐지만 이 자극 범위를 보장하는 자동 검사는 없다. 상세는 물리 가이드에 있다.
 - 실행 식별자는 세션 시작 시각과 순번으로 만든다. 전역적으로 유일한 식별자는 아니다.
-- 배포는 하지 않았다. 호스팅·빌드 경로는 아직 정하지 않았다.
+- 배포 설정은 저장소에 넣었지만 **실제 서버 배포와 터널 호스트명 등록은 하지 않았다.** 호스팅·빌드 경로는 아직 정하지 않았다.
 
 ## 실행 명령
 
@@ -275,6 +290,7 @@ npm run test
 npm run lint
 npm run build
 npm run physics:measure
+npm run serve:dist
 ```
 
 개발 서버 주소는 터미널 출력을 따른다. 포트가 이미 사용 중이면 다른 포트가 선택될 수 있다.

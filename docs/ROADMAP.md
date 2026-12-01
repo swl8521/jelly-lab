@@ -49,16 +49,15 @@
 만들고, 라우터가 없어 SPA 리라이트도 필요 없다. CI는 lint·test·build를 통과하고 있다.
 아래는 **공개 주소를 내주기 전에 정해야 하는 것**이다.
 
-- [ ] 호스팅 결정. 자산 경로가 루트 절대 경로(`/assets/...`)라서 선택에 따라 설정이 갈린다.
-  - Vercel·Netlify·Cloudflare Pages 또는 사용자 사이트 루트: **추가 설정 없이 그대로 동작**
-  - GitHub Pages 프로젝트 경로(`/jelly-lab/`): `vite.config.ts`에 `base: '/jelly-lab/'` 필요
-- [ ] WebGL 생성 실패 시 안내. 지금은 `new THREE.WebGLRenderer()`가 던지면 그대로 빠져나가
-  **빈 화면**이 된다. 오류 경계나 사전 확인으로 안내 문구를 띄운다. 공개 주소에서는
-  미지원 기기·하드웨어 가속 off 환경이 실제로 들어온다.
-- [ ] 배포 방법 확정. 수동 업로드인지, GitHub Actions 배포 워크플로를 추가할지.
-  현재 워크플로는 CI 검증만 하고 배포하지 않는다.
-- [ ] 링크 미리보기용 `meta description`과 OG 태그. 지금은 제목·favicon만 있다.
-- [ ] 저장소에 라이선스 파일이 없다. 공개 배포 전에 정할지 결정한다.
+- [x] 호스팅 결정: **`seonghyeon`과 같은 자체 서버 + PM2 + Cloudflare Tunnel**,
+  공개 주소 `https://jelly.yeoul.dev` → `127.0.0.1:3200`. 사이트 루트라 `base` 설정은 불필요하다.
+- [x] 정적 서버·PM2·배포 스크립트·터널 예시·운영 문서 추가
+- [x] WebGL 생성 실패 시 안내 문구 (빈 화면 방지)
+- [x] 링크 미리보기용 `meta description`·OG·theme-color
+- [ ] **서버에서 실제 배포 실행** (`bash server/scripts/deploy.sh`)
+- [ ] Zero Trust에 `jelly` 공개 호스트명 등록과 도메인 확인
+- [ ] 공개 주소에서 낙하·잡기·리셋·진단·모바일 드래그 확인
+- [ ] OG 이미지와 LICENSE 파일 결정
 
 배포를 막지 않는 것(확인됨): 단일 청크 약 836 kB / gzip 약 220 kB는 3D 데모로서 수용 가능,
 `touch-action: none`과 포인터 이벤트로 터치 조작 동작, 반응형 분기 존재, `dist`는 gitignore 대상,

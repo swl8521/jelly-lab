@@ -7,6 +7,17 @@ React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔
 공통 작업 안내는 루트 [AGENTS.md](AGENTS.md)에 있습니다.
 추가 개발 계획은 [개발 로드맵](docs/ROADMAP.md)에 우선순위와 완료 기준으로 정리했습니다.
 
+## 배포
+
+공개 주소는 `https://jelly.yeoul.dev`입니다. 자체 서버에서 PM2로 정적 서버를
+로컬에만 띄우고 Cloudflare Tunnel이 외부 연결을 담당합니다.
+절차와 점검 목록은 [`server/SELF_HOSTING.md`](server/SELF_HOSTING.md)를 참고하세요.
+
+```sh
+npm run build
+npm run serve:dist   # http://127.0.0.1:3200 에서 빌드 결과 확인
+```
+
 ## 실행
 
 저장소의 `.nvmrc`에 지정된 Node.js를 사용합니다.
