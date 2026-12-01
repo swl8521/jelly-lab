@@ -581,6 +581,7 @@ describe("PhysicsWorld", () => {
       const world = new PhysicsWorld();
 
       const constraint: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: vi.fn(() => false),
       };
@@ -590,6 +591,12 @@ describe("PhysicsWorld", () => {
       world.step(1 / 60);
 
       expect(constraint.solve).toHaveBeenCalledTimes(5);
+      expect(constraint.beginStep).toHaveBeenCalledTimes(1);
+      expect(constraint.solve).toHaveBeenCalledWith(1 / 60);
+
+      world.step(1 / 120);
+      expect(constraint.beginStep).toHaveBeenCalledTimes(2);
+      expect(constraint.solve).toHaveBeenLastCalledWith(1 / 120);
     });
 
     it("should respect custom solver iterations", () => {
@@ -598,6 +605,7 @@ describe("PhysicsWorld", () => {
       world.solverIterations = 10;
 
       const constraint: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: vi.fn(() => false),
       };
@@ -613,11 +621,13 @@ describe("PhysicsWorld", () => {
       const world = new PhysicsWorld();
 
       const first: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: vi.fn(() => false),
       };
 
       const second: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: vi.fn(() => false),
       };
@@ -684,6 +694,7 @@ describe("PhysicsWorld", () => {
 
       for (const name of ["A", "B", "C"]) {
         const constraint: Constraint = {
+          beginStep: () => {},
           solve: () => {
             order.push(name);
           },
@@ -709,16 +720,19 @@ describe("PhysicsWorld", () => {
       world.solverIterations = 4;
 
       const first: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: () => false,
       };
 
       const second: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: () => false,
       };
 
       const third: Constraint = {
+        beginStep: vi.fn(),
         solve: vi.fn(),
         containsParticle: () => false,
       };
@@ -743,6 +757,7 @@ describe("PhysicsWorld", () => {
 
       for (const name of ["A", "B"]) {
         const constraint: Constraint = {
+          beginStep: () => {},
           solve: () => {
             order.push(name);
           },
@@ -776,6 +791,7 @@ describe("PhysicsWorld", () => {
       world.addParticle(particle);
 
       const constraint: Constraint = {
+        beginStep: () => {},
         solve: () => {
           particle.predictedPosition.y = -1;
         },

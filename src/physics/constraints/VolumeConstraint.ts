@@ -3,17 +3,17 @@ import {
   Tetrahedron,
   type VolumeGradients,
 } from "../math/Tetrahedron";
-import type { Constraint } from "./Constraint";
+import { XPBDConstraint } from "./XPBDConstraint";
 import { Vector3 } from "../math/Vector3";
 
-export class VolumeConstraint implements Constraint {
+export class VolumeConstraint extends XPBDConstraint {
   public readonly particleA: Particle;
   public readonly particleB: Particle;
   public readonly particleC: Particle;
   public readonly particleD: Particle;
 
   public readonly restVolume: number;
-  public readonly stiffness: number;
+  private lambda = 0;
 
   private static readonly EPSILON = 1e-12;
   private readonly tempVector = new Vector3();
@@ -30,8 +30,9 @@ export class VolumeConstraint implements Constraint {
     particleB: Particle,
     particleC: Particle,
     particleD: Particle,
-    stiffness: number = 1,
+    compliance: number = 0,
   ) {
+    super(compliance);
     const particles = [
       particleA,
       particleB,
@@ -45,21 +46,10 @@ export class VolumeConstraint implements Constraint {
       );
     }
 
-    if (
-      !Number.isFinite(stiffness) ||
-      stiffness < 0 ||
-      stiffness > 1
-    ) {
-      throw new Error(
-        "Stiffness must be between 0 and 1",
-      );
-    }
-
     this.particleA = particleA;
     this.particleB = particleB;
     this.particleC = particleC;
     this.particleD = particleD;
-    this.stiffness = stiffness;
 
     this.restVolume = Tetrahedron.calculateSignedVolume(
       particleA.position,
@@ -87,8 +77,12 @@ export class VolumeConstraint implements Constraint {
     );
   }
 
-  solve(): void {
-    if (this.stiffness === 0) return;
+  beginStep(): void {
+    this.lambda = 0;
+  }
+
+  solve(deltaTime: number): void {
+    const alpha = this.scaledCompliance(deltaTime);
 
     const wA = this.particleA.inverseMass;
     const wB = this.particleB.inverseMass;
@@ -110,8 +104,6 @@ export class VolumeConstraint implements Constraint {
 
     const error = volume - this.restVolume;
 
-    if (error === 0) return;
-
     const denominator =
       wA * gradients.a.lengthSquared() +
       wB * gradients.b.lengthSquared() +
@@ -125,10 +117,10 @@ export class VolumeConstraint implements Constraint {
       return;
     }
 
-    const lambda =
-      (-error * this.stiffness) / denominator;
+    const lambda = (-error - alpha * this.lambda) / (denominator + alpha);
 
     if (!Number.isFinite(lambda)) return;
+    this.lambda += lambda;
 
     a.add(
       this.tempVector.copy(gradients.a)

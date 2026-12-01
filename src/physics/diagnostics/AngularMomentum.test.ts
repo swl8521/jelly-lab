@@ -35,13 +35,13 @@ function createWorld(
   const structuralConstraints =
     LatticeConstraintBuilder.createStructuralConstraints(
       lattice,
-      1,
+      0,
     );
 
   const shearConstraints =
     LatticeConstraintBuilder.createShearConstraints(
       lattice,
-      0.8,
+      0,
     );
 
   for (const constraint of [
@@ -55,7 +55,7 @@ function createWorld(
     const bendingConstraints =
       LatticeConstraintBuilder.createBendingConstraints(
         lattice,
-        0.3,
+        0,
       );
 
     for (const constraint of bendingConstraints) {

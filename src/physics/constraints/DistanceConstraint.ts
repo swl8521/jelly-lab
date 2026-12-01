@@ -1,40 +1,30 @@
 import { Particle } from "../Particle";
 import { Vector3 } from "../math/Vector3";
-import type { Constraint } from "./Constraint";
+import { XPBDConstraint } from "./XPBDConstraint";
 
-export class DistanceConstraint implements Constraint {
+export class DistanceConstraint extends XPBDConstraint {
   public readonly particleA: Particle;
   public readonly particleB: Particle;
 
   public readonly restLength: number;
-  public readonly stiffness: number;
+  private lambda = 0;
 
   private readonly direction = new Vector3();
 
   constructor(
     particleA: Particle,
     particleB: Particle,
-    stiffness: number = 1,
+    compliance: number = 0,
   ) {
+    super(compliance);
     if (particleA === particleB) {
       throw new Error(
         "Constraint requires two different particles",
       );
     }
 
-    if (
-      !Number.isFinite(stiffness) ||
-      stiffness < 0 ||
-      stiffness > 1
-    ) {
-      throw new Error(
-        "Stiffness must be between 0 and 1",
-      );
-    }
-
     this.particleA = particleA;
     this.particleB = particleB;
-    this.stiffness = stiffness;
 
     this.restLength = this.direction
       .copy(particleB.position)
@@ -49,7 +39,12 @@ export class DistanceConstraint implements Constraint {
     );
   }
 
-  solve(): void {
+  beginStep(): void {
+    this.lambda = 0;
+  }
+
+  solve(deltaTime: number): void {
+    const alpha = this.scaledCompliance(deltaTime);
     const wA = this.particleA.inverseMass;
     const wB = this.particleB.inverseMass;
 
@@ -79,8 +74,9 @@ export class DistanceConstraint implements Constraint {
 
     this.direction.multiplyScalar(1 / distance);
 
-    const correction =
-      (error * this.stiffness) / totalInverseMass;
+    const deltaLambda = (-error - alpha * this.lambda) / (totalInverseMass + alpha);
+    this.lambda += deltaLambda;
+    const correction = -deltaLambda;
 
     const correctionA = correction * wA;
     const correctionB = correction * wB;

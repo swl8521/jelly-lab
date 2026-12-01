@@ -24,13 +24,13 @@ describe("DistanceConstraint", () => {
       expect(constraint.restLength).toBeCloseTo(5);
     });
 
-    it("should initialize with default stiffness", () => {
+    it("should initialize with default compliance", () => {
       const a = new Particle(new Vector3());
       const b = new Particle(new Vector3(1, 0, 0));
 
       const constraint = new DistanceConstraint(a, b);
 
-      expect(constraint.stiffness).toBe(1);
+      expect(constraint.compliance).toBe(0);
     });
 
     it("should preserve rest length after particles move", () => {
@@ -55,7 +55,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0.5);
       expect(b.predictedPosition.x).toBeCloseTo(1.5);
@@ -69,7 +69,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(0.5, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(-0.25);
       expect(b.predictedPosition.x).toBeCloseTo(0.75);
@@ -81,7 +81,7 @@ describe("DistanceConstraint", () => {
 
       const constraint = new DistanceConstraint(a, b);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0);
       expect(b.predictedPosition.x).toBeCloseTo(1);
@@ -95,7 +95,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 2, 2);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0.5);
       expect(a.predictedPosition.y).toBeCloseTo(0.5);
@@ -123,7 +123,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(2 / 3);
       expect(b.predictedPosition.x).toBeCloseTo(5 / 3);
@@ -137,7 +137,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0);
       expect(b.predictedPosition.x).toBeCloseTo(1);
@@ -151,7 +151,7 @@ describe("DistanceConstraint", () => {
 
       a.predictedPosition.set(-1, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0);
       expect(b.predictedPosition.x).toBeCloseTo(1);
@@ -165,43 +165,15 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0);
       expect(b.predictedPosition.x).toBeCloseTo(2);
     });
   });
 
-  describe("stiffness", () => {
-    it("should apply full correction with stiffness 1", () => {
-      const a = new Particle(new Vector3(0, 0, 0));
-      const b = new Particle(new Vector3(1, 0, 0));
-
-      const constraint = new DistanceConstraint(a, b, 1);
-
-      b.predictedPosition.set(2, 0, 0);
-
-      constraint.solve();
-
-      expect(a.predictedPosition.x).toBeCloseTo(0.5);
-      expect(b.predictedPosition.x).toBeCloseTo(1.5);
-    });
-
-    it("should apply partial correction with stiffness 0.5", () => {
-      const a = new Particle(new Vector3(0, 0, 0));
-      const b = new Particle(new Vector3(1, 0, 0));
-
-      const constraint = new DistanceConstraint(a, b, 0.5);
-
-      b.predictedPosition.set(2, 0, 0);
-
-      constraint.solve();
-
-      expect(a.predictedPosition.x).toBeCloseTo(0.25);
-      expect(b.predictedPosition.x).toBeCloseTo(1.75);
-    });
-
-    it("should not apply correction with stiffness 0", () => {
+  describe("compliance", () => {
+    it("should apply full correction with compliance 0", () => {
       const a = new Particle(new Vector3(0, 0, 0));
       const b = new Particle(new Vector3(1, 0, 0));
 
@@ -209,7 +181,35 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
+
+      expect(a.predictedPosition.x).toBeCloseTo(0.5);
+      expect(b.predictedPosition.x).toBeCloseTo(1.5);
+    });
+
+    it("should apply partial correction with nonzero compliance", () => {
+      const a = new Particle(new Vector3(0, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      const constraint = new DistanceConstraint(a, b, 2 / 3600);
+
+      b.predictedPosition.set(2, 0, 0);
+
+      constraint.solve(1 / 60);
+
+      expect(a.predictedPosition.x).toBeCloseTo(0.25);
+      expect(b.predictedPosition.x).toBeCloseTo(1.75);
+    });
+
+    it("should approach zero correction with very large compliance", () => {
+      const a = new Particle(new Vector3(0, 0, 0));
+      const b = new Particle(new Vector3(1, 0, 0));
+
+      const constraint = new DistanceConstraint(a, b, 1e6);
+
+      b.predictedPosition.set(2, 0, 0);
+
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition.x).toBeCloseTo(0);
       expect(b.predictedPosition.x).toBeCloseTo(2);
@@ -225,22 +225,22 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.copy(a.predictedPosition);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition).toEqual(new Vector3());
       expect(b.predictedPosition).toEqual(new Vector3());
     });
 
-    it("should converge toward rest length after repeated solving", () => {
+    it("should retain elastic deformation when solving repeatedly", () => {
       const a = new Particle(new Vector3(0, 0, 0));
       const b = new Particle(new Vector3(1, 0, 0));
 
-      const constraint = new DistanceConstraint(a, b, 0.5);
+      const constraint = new DistanceConstraint(a, b, 2 / 3600);
 
       b.predictedPosition.set(2, 0, 0);
 
       for (let i = 0; i < 10; i++) {
-        constraint.solve();
+        constraint.solve(1 / 60);
       }
 
       const distance = b.predictedPosition
@@ -248,7 +248,7 @@ describe("DistanceConstraint", () => {
         .sub(a.predictedPosition)
         .length();
 
-      expect(distance).toBeCloseTo(1 + 1 / 1024);
+      expect(distance).toBeCloseTo(1.5);
     });
 
     it("should only modify predicted positions", () => {
@@ -262,7 +262,7 @@ describe("DistanceConstraint", () => {
 
       b.predictedPosition.set(2, 0, 0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.position).toEqual(new Vector3(0, 0, 0));
       expect(b.position).toEqual(new Vector3(1, 0, 0));
@@ -287,15 +287,15 @@ describe("DistanceConstraint", () => {
       ).toThrow("Constraint requires two different particles");
     });
 
-    it.each([-0.1, 1.1, NaN, Infinity, -Infinity])(
-      "should reject invalid stiffness: %s",
-      (stiffness) => {
+    it.each([-0.1, -1.1, NaN, Infinity, -Infinity])(
+      "should reject invalid compliance: %s",
+      (compliance) => {
         const a = new Particle(new Vector3());
         const b = new Particle(new Vector3(1, 0, 0));
 
         expect(
-          () => new DistanceConstraint(a, b, stiffness),
-        ).toThrow("Stiffness must be between 0 and 1");
+          () => new DistanceConstraint(a, b, compliance),
+        ).toThrow("Compliance must be finite and non-negative");
       },
     );
   });

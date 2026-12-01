@@ -39,34 +39,34 @@ describe("VolumeConstraint", () => {
       expect(constraint.restVolume).toBeCloseTo(-1 / 6, 10);
     });
 
-    it("should use default stiffness of 1", () => {
+    it("should use default compliance of 0", () => {
       const { a, b, c, d } = createParticles();
       const constraint = new VolumeConstraint(a, b, c, d);
 
-      expect(constraint.stiffness).toBe(1);
+      expect(constraint.compliance).toBe(0);
     });
 
-    it.each([0, 0.5, 1])(
-      "should accept stiffness %s",
-      (stiffness) => {
+    it.each([0, 0.5, 1, 2])(
+      "should accept compliance %s",
+      (compliance) => {
         const { a, b, c, d } = createParticles();
 
         const constraint = new VolumeConstraint(
-          a, b, c, d, stiffness,
+          a, b, c, d, compliance,
         );
 
-        expect(constraint.stiffness).toBe(stiffness);
+        expect(constraint.compliance).toBe(compliance);
       },
     );
 
-    it.each([-0.1, 1.1, NaN, Infinity, -Infinity])(
-      "should reject invalid stiffness %s",
-      (stiffness) => {
+    it.each([-0.1, -1.1, NaN, Infinity, -Infinity])(
+      "should reject invalid compliance %s",
+      (compliance) => {
         const { a, b, c, d } = createParticles();
 
         expect(
-          () => new VolumeConstraint(a, b, c, d, stiffness),
-        ).toThrow("Stiffness must be between 0 and 1");
+          () => new VolumeConstraint(a, b, c, d, compliance),
+        ).toThrow("Compliance must be finite and non-negative");
       },
     );
 
@@ -137,7 +137,7 @@ describe("VolumeConstraint", () => {
 
       const constraint = new VolumeConstraint(a, b, c, d);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition).toEqual(a.position);
       expect(b.predictedPosition).toEqual(b.position);
@@ -154,7 +154,7 @@ describe("VolumeConstraint", () => {
 
       const before = calculatePredictedVolume(constraint);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       const after = calculatePredictedVolume(constraint);
 
@@ -176,7 +176,7 @@ describe("VolumeConstraint", () => {
 
       const before = calculatePredictedVolume(constraint);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       const after = calculatePredictedVolume(constraint);
 
@@ -197,7 +197,7 @@ describe("VolumeConstraint", () => {
       d.predictedPosition.z = 0.5;
 
       for (let i = 0; i < 20; i++) {
-        constraint.solve();
+        constraint.solve(1 / 60);
       }
 
       expect(
@@ -222,7 +222,7 @@ describe("VolumeConstraint", () => {
         (particle) => particle.predictedPosition.clone(),
       );
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       particles.forEach((particle, index) => {
         expect(particle.predictedPosition).toEqual(before[index]);
@@ -240,7 +240,7 @@ describe("VolumeConstraint", () => {
 
       d.predictedPosition.z = 0.5;
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(a.predictedPosition).toEqual(a.position);
       expect(b.predictedPosition).toEqual(b.position);
@@ -270,7 +270,7 @@ describe("VolumeConstraint", () => {
       const beforeB = b.predictedPosition.clone();
       const beforeC = c.predictedPosition.clone();
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       const displacementB = b.predictedPosition
         .clone()
@@ -290,18 +290,16 @@ describe("VolumeConstraint", () => {
       );
     });
     it.each([
-      [0, 0.5],
-      [0.25, 0.625],
-      [0.5, 0.75],
-      [0.75, 0.875],
-      [1, 1],
+      [0, 1],
+      [1 / 129600, 0.75],
+      [3 / 129600, 0.625],
     ])(
-      "should restore volume according to stiffness %s",
-      (stiffness, expectedZ) => {
+      "should restore volume according to compliance %s",
+      (compliance, expectedZ) => {
         const { a, b, c, d } = createParticles();
 
         const constraint = new VolumeConstraint(
-          a, b, c, d, stiffness,
+          a, b, c, d, compliance,
         );
 
         a.inverseMass = 0;
@@ -310,7 +308,7 @@ describe("VolumeConstraint", () => {
 
         d.predictedPosition.z = 0.5;
 
-        constraint.solve();
+        constraint.solve(1 / 60);
 
         expect(d.predictedPosition.z)
           .toBeCloseTo(expectedZ, 10);
@@ -328,11 +326,11 @@ describe("VolumeConstraint", () => {
       },
     );
 
-    it("should not modify predicted positions when stiffness is zero", () => {
+    it("should apply negligible correction with very large compliance", () => {
       const { a, b, c, d } = createParticles();
 
       const constraint = new VolumeConstraint(
-        a, b, c, d, 0,
+        a, b, c, d, 1e6,
       );
 
       d.predictedPosition.z = 0.5;
@@ -343,19 +341,20 @@ describe("VolumeConstraint", () => {
         (particle) => particle.predictedPosition.clone(),
       );
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       particles.forEach((particle, index) => {
-        expect(particle.predictedPosition)
-          .toEqual(before[index]);
+        expect(particle.predictedPosition.x).toBeCloseTo(before[index].x, 8);
+        expect(particle.predictedPosition.y).toBeCloseTo(before[index].y, 8);
+        expect(particle.predictedPosition.z).toBeCloseTo(before[index].z, 8);
       });
     });
 
-    it("should gradually converge with partial stiffness", () => {
+    it("should retain elastic volume error across iterations", () => {
       const { a, b, c, d } = createParticles();
 
       const constraint = new VolumeConstraint(
-        a, b, c, d, 0.5,
+        a, b, c, d, 1 / 129600,
       );
 
       a.inverseMass = 0;
@@ -365,11 +364,11 @@ describe("VolumeConstraint", () => {
       d.predictedPosition.z = 0.5;
 
       for (let i = 0; i < 10; i++) {
-        constraint.solve();
+        constraint.solve(1 / 60);
       }
 
       const expectedZ =
-        1 - 0.5 * Math.pow(0.5, 10);
+        0.75;
 
       expect(d.predictedPosition.z)
         .toBeCloseTo(expectedZ, 10);
@@ -397,7 +396,7 @@ describe("VolumeConstraint", () => {
 
       expect(before).toBeLessThan(0);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(d.predictedPosition.z).toBeCloseTo(1, 10);
 
@@ -419,7 +418,7 @@ describe("VolumeConstraint", () => {
 
       d.predictedPosition.z = 0.5;
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(d.predictedPosition.z).toBeCloseTo(1, 10);
 
@@ -443,7 +442,7 @@ describe("VolumeConstraint", () => {
         calculatePredictedVolume(constraint),
       ).toBeCloseTo(0, 10);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       expect(d.predictedPosition.z).toBeCloseTo(1, 10);
 
@@ -468,7 +467,7 @@ describe("VolumeConstraint", () => {
         (particle) => particle.predictedPosition.clone(),
       );
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       particles.forEach((particle, index) => {
         expect(particle.predictedPosition)
@@ -500,7 +499,7 @@ describe("VolumeConstraint", () => {
       }
 
       for (let i = 0; i < 20; i++) {
-        constraint.solve();
+        constraint.solve(1 / 60);
       }
 
       for (const particle of particles) {
@@ -524,7 +523,7 @@ describe("VolumeConstraint", () => {
         (particle) => particle.predictedPosition.clone(),
       );
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       particles.forEach((particle, index) => {
         expect(particle.predictedPosition)
@@ -571,7 +570,7 @@ describe("VolumeConstraint", () => {
       const before =
         calculatePredictedCenterOfMass(particles);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       const after =
         calculatePredictedCenterOfMass(particles);
@@ -598,7 +597,7 @@ describe("VolumeConstraint", () => {
       const before =
         calculatePredictedCenterOfMass(particles);
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       const after =
         calculatePredictedCenterOfMass(particles);
@@ -612,7 +611,7 @@ describe("VolumeConstraint", () => {
       const { a, b, c, d } = createParticles();
 
       const constraint = new VolumeConstraint(
-        a, b, c, d, 0.5,
+        a, b, c, d, 0,
       );
 
       const particles = [a, b, c, d];
@@ -625,7 +624,7 @@ describe("VolumeConstraint", () => {
         calculatePredictedCenterOfMass(particles);
 
       for (let i = 0; i < 100; i++) {
-        constraint.solve();
+        constraint.solve(1 / 60);
 
         const after =
           calculatePredictedCenterOfMass(particles);
@@ -661,7 +660,7 @@ describe("VolumeConstraint", () => {
         inverseMass: particle.inverseMass,
       }));
 
-      constraint.solve();
+      constraint.solve(1 / 60);
 
       particles.forEach((particle, index) => {
         expect(particle.position)

@@ -5,14 +5,13 @@ import { VolumeConstraint } from "./VolumeConstraint";
 export class LatticeConstraintBuilder {
   static createVolumeConstraints(
     lattice: ParticleLattice,
-    stiffness: number = 1,
+    compliance: number = 0,
   ): VolumeConstraint[] {
     if (
-      !Number.isFinite(stiffness) ||
-      stiffness < 0 ||
-      stiffness > 1
+      !Number.isFinite(compliance) ||
+      compliance < 0
     ) {
-      throw new Error("Stiffness must be between 0 and 1");
+      throw new Error("Compliance must be finite and non-negative");
     }
 
     const constraints: VolumeConstraint[] = [];
@@ -36,22 +35,22 @@ export class LatticeConstraintBuilder {
 
           constraints.push(
             new VolumeConstraint(
-              p000, p100, p110, p111, stiffness,
+              p000, p100, p110, p111, compliance,
             ),
             new VolumeConstraint(
-              p000, p110, p010, p111, stiffness,
+              p000, p110, p010, p111, compliance,
             ),
             new VolumeConstraint(
-              p000, p010, p011, p111, stiffness,
+              p000, p010, p011, p111, compliance,
             ),
             new VolumeConstraint(
-              p000, p011, p001, p111, stiffness,
+              p000, p011, p001, p111, compliance,
             ),
             new VolumeConstraint(
-              p000, p001, p101, p111, stiffness,
+              p000, p001, p101, p111, compliance,
             ),
             new VolumeConstraint(
-              p000, p101, p100, p111, stiffness,
+              p000, p101, p100, p111, compliance,
             ),
           );
         }
@@ -63,14 +62,13 @@ export class LatticeConstraintBuilder {
 
   static createBendingConstraints(
     lattice: ParticleLattice,
-    stiffness: number = 0.3,
+    compliance: number = 0,
   ): DistanceConstraint[] {
     if (
-      !Number.isFinite(stiffness) ||
-      stiffness < 0 ||
-      stiffness > 1
+      !Number.isFinite(compliance) ||
+      compliance < 0
     ) {
-      throw new Error("Stiffness must be between 0 and 1");
+      throw new Error("Compliance must be finite and non-negative");
     }
 
     const constraints: DistanceConstraint[] = [];
@@ -104,7 +102,7 @@ export class LatticeConstraintBuilder {
               new DistanceConstraint(
                 particle,
                 lattice.getParticle(nx, ny, nz),
-                stiffness,
+                compliance,
               ),
             );
           }
@@ -117,8 +115,12 @@ export class LatticeConstraintBuilder {
 
   static createStructuralConstraints(
     lattice: ParticleLattice,
-    stiffness: number = 1,
+    compliance: number = 0,
   ): DistanceConstraint[] {
+    if (!Number.isFinite(compliance) || compliance < 0) {
+      throw new Error("Compliance must be finite and non-negative");
+    }
+
     const constraints: DistanceConstraint[] = [];
     const resolution = lattice.resolution;
 
@@ -133,7 +135,7 @@ export class LatticeConstraintBuilder {
               new DistanceConstraint(
                 particle,
                 lattice.getParticle(x + 1, y, z),
-                stiffness,
+                compliance,
               ),
             );
           }
@@ -144,7 +146,7 @@ export class LatticeConstraintBuilder {
               new DistanceConstraint(
                 particle,
                 lattice.getParticle(x, y + 1, z),
-                stiffness,
+                compliance,
               ),
             );
           }
@@ -155,7 +157,7 @@ export class LatticeConstraintBuilder {
               new DistanceConstraint(
                 particle,
                 lattice.getParticle(x, y, z + 1),
-                stiffness,
+                compliance,
               ),
             );
           }
@@ -168,8 +170,12 @@ export class LatticeConstraintBuilder {
 
   static createShearConstraints(
     lattice: ParticleLattice,
-    stiffness: number = 1,
+    compliance: number = 0,
   ): DistanceConstraint[] {
+    if (!Number.isFinite(compliance) || compliance < 0) {
+      throw new Error("Compliance must be finite and non-negative");
+    }
+
     const constraints: DistanceConstraint[] = [];
     const resolution = lattice.resolution;
 
@@ -215,7 +221,7 @@ export class LatticeConstraintBuilder {
               new DistanceConstraint(
                 particle,
                 lattice.getParticle(nx, ny, nz),
-                stiffness,
+                compliance,
               ),
             );
           }

@@ -1,6 +1,7 @@
 import type { Particle } from "../Particle";
 
 export interface Constraint {
-  solve(): void;
+  beginStep(): void;
+  solve(deltaTime: number): void;
   containsParticle(particle: Particle): boolean;
 }

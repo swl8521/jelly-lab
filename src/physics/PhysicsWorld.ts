@@ -15,6 +15,15 @@ export class PhysicsWorld {
 
   private readonly constraints: Constraint[] = [];
   private _solverIterations: number = 5;
+  private _floorFriction: number = 0;
+  private readonly floorNormalCorrections = new Map<Particle, number>();
+
+  get floorFriction(): number { return this._floorFriction; }
+
+  set floorFriction(value: number) {
+    if (!Number.isFinite(value) || value < 0) throw new Error("Floor friction must be finite and non-negative");
+    this._floorFriction = value;
+  }
 
 
   constructor(
@@ -73,6 +82,7 @@ export class PhysicsWorld {
     }
 
     this.particles.splice(index, 1);
+    this.floorNormalCorrections.delete(particle);
 
     for (let i = this.constraints.length - 1; i >= 0; i--) {
       if (this.constraints[i].containsParticle(particle)) {
@@ -92,6 +102,7 @@ export class PhysicsWorld {
   clear(): void {
     this.constraints.length = 0;
     this.particles.length = 0;
+    this.floorNormalCorrections.clear();
   }
 
   step(deltaTime: number): void {
@@ -108,10 +119,12 @@ export class PhysicsWorld {
         ).y
         : null;
 
+    this.floorNormalCorrections.clear();
     this.predictPositions(deltaTime);
+    for (const constraint of this.constraints) constraint.beginStep();
 
     for (let i = 0; i < this.solverIterations; i++) {
-      this.solveConstraints(i % 2 !== 0);
+      this.solveConstraints(deltaTime, i % 2 !== 0);
       this.solveFloorCollision();
     }
 
@@ -123,16 +136,32 @@ export class PhysicsWorld {
         targetAngularMomentumY,
       );
     }
+    // Friction is an external torque. Apply it after correcting internal solver drift,
+    // so its change to angular momentum becomes the next step's target.
+    this.applyFloorFriction(deltaTime);
   }
 
-  private solveConstraints(reverse: boolean = false): void {
+  private applyFloorFriction(deltaTime: number): void {
+    if (!this.floorCollisionEnabled || this.floorFriction === 0) return;
+    for (const [particle, normalCorrection] of this.floorNormalCorrections) {
+      if (particle.isFixed || particle.position.y > this.floorHeight + 1e-8) continue;
+      const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
+      if (speed === 0) continue;
+      // Coulomb velocity impulse, bounded by the normal contact correction / dt.
+      const reduction = Math.min(1, this.floorFriction * normalCorrection / (deltaTime * speed));
+      particle.velocity.x *= 1 - reduction;
+      particle.velocity.z *= 1 - reduction;
+    }
+  }
+
+  private solveConstraints(deltaTime: number, reverse: boolean = false): void {
     if (reverse) {
       for (let i = this.constraints.length - 1; i >= 0; i--) {
-        this.constraints[i].solve();
+        this.constraints[i].solve(deltaTime);
       }
     } else {
       for (const constraint of this.constraints) {
-        constraint.solve();
+        constraint.solve(deltaTime);
       }
     }
   }
@@ -193,6 +222,10 @@ export class PhysicsWorld {
       }
 
       if (particle.predictedPosition.y < this.floorHeight) {
+        if (this.floorFriction > 0) {
+          const correction = this.floorHeight - particle.predictedPosition.y;
+          this.floorNormalCorrections.set(particle, (this.floorNormalCorrections.get(particle) ?? 0) + correction);
+        }
         particle.predictedPosition.y = this.floorHeight;
       }
     }

@@ -320,6 +320,7 @@ describe("PhysicsDiagnostics", () => {
 
     it("should ignore non-distance constraints", () => {
       const constraint: Constraint = {
+        beginStep: () => {},
         solve: () => { },
         containsParticle: () => false,
       };

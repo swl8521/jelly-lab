@@ -220,8 +220,8 @@ describe("LatticeConstraintBuilder", () => {
     });
   });
 
-  describe("stiffness", () => {
-    it("should use default stiffness of 1", () => {
+  describe("compliance", () => {
+    it("should use default compliance of 0", () => {
       const lattice = new ParticleLattice(4);
 
       const constraints =
@@ -230,11 +230,11 @@ describe("LatticeConstraintBuilder", () => {
         );
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(1);
+        expect(constraint.compliance).toBe(0);
       }
     });
 
-    it("should apply custom stiffness to all constraints", () => {
+    it("should apply custom compliance to all constraints", () => {
       const lattice = new ParticleLattice(4);
 
       const constraints =
@@ -244,21 +244,21 @@ describe("LatticeConstraintBuilder", () => {
         );
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(0.5);
+        expect(constraint.compliance).toBe(0.5);
       }
     });
 
-    it.each([-0.1, 1.1, NaN, Infinity, -Infinity])(
-      "should reject invalid stiffness: %s",
-      (stiffness) => {
+    it.each([-0.1, -1.1, NaN, Infinity, -Infinity])(
+      "should reject invalid compliance: %s",
+      (compliance) => {
         const lattice = new ParticleLattice(4);
 
         expect(() =>
           LatticeConstraintBuilder.createStructuralConstraints(
             lattice,
-            stiffness,
+            compliance,
           ),
-        ).toThrow("Stiffness must be between 0 and 1");
+        ).toThrow("Compliance must be finite and non-negative");
       },
     );
   });
@@ -571,8 +571,8 @@ describe("LatticeConstraintBuilder", () => {
     });
   });
 
-  describe("stiffness", () => {
-    it("should use default stiffness of 1", () => {
+  describe("compliance", () => {
+    it("should use default compliance of 0", () => {
       const lattice = new ParticleLattice(4);
 
       const constraints =
@@ -581,35 +581,35 @@ describe("LatticeConstraintBuilder", () => {
         );
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(1);
+        expect(constraint.compliance).toBe(0);
       }
     });
 
-    it("should apply custom stiffness to all shear constraints", () => {
+    it("should apply custom compliance to all shear constraints", () => {
       const lattice = new ParticleLattice(4);
 
       const constraints =
         LatticeConstraintBuilder.createShearConstraints(
           lattice,
-          0.8,
+          0.0001,
         );
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(0.8);
+        expect(constraint.compliance).toBe(0.0001);
       }
     });
 
-    it.each([-0.1, 1.1, NaN, Infinity, -Infinity])(
-      "should reject invalid stiffness: %s",
-      (stiffness) => {
+    it.each([-0.1, -1.1, NaN, Infinity, -Infinity])(
+      "should reject invalid compliance: %s",
+      (compliance) => {
         const lattice = new ParticleLattice(4);
 
         expect(() =>
           LatticeConstraintBuilder.createShearConstraints(
             lattice,
-            stiffness,
+            compliance,
           ),
-        ).toThrow("Stiffness must be between 0 and 1");
+        ).toThrow("Compliance must be finite and non-negative");
       },
     );
   });
@@ -622,13 +622,13 @@ describe("LatticeConstraintBuilder", () => {
       const structural =
         LatticeConstraintBuilder.createStructuralConstraints(
           lattice,
-          1,
+          0,
         );
 
       const shear =
         LatticeConstraintBuilder.createShearConstraints(
           lattice,
-          0.8,
+          0.0001,
         );
 
       for (const particle of lattice.getParticles()) {
@@ -659,13 +659,13 @@ describe("LatticeConstraintBuilder", () => {
       const structural =
         LatticeConstraintBuilder.createStructuralConstraints(
           lattice,
-          1,
+          0,
         );
 
       const shear =
         LatticeConstraintBuilder.createShearConstraints(
           lattice,
-          0.8,
+          0.0001,
         );
 
       const particles = lattice.getParticles();
@@ -809,30 +809,30 @@ describe("LatticeConstraintBuilder", () => {
       expect(pairs.size).toBe(constraints.length);
     });
 
-    it("should use default stiffness of 0.3", () => {
+    it("should use default compliance of 0", () => {
       const lattice = new ParticleLattice(4);
 
       const constraints =
         LatticeConstraintBuilder.createBendingConstraints(lattice);
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(0.3);
+        expect(constraint.compliance).toBe(0);
       }
     });
 
     it.each([0, 0.5, 1])(
-      "should apply custom stiffness %f",
-      (stiffness) => {
+      "should apply custom compliance %f",
+      (compliance) => {
         const lattice = new ParticleLattice(4);
 
         const constraints =
           LatticeConstraintBuilder.createBendingConstraints(
             lattice,
-            stiffness,
+            compliance,
           );
 
         for (const constraint of constraints) {
-          expect(constraint.stiffness).toBe(stiffness);
+          expect(constraint.compliance).toBe(compliance);
         }
       },
     );
@@ -872,25 +872,25 @@ describe("LatticeConstraintBuilder", () => {
 
     it.each([
       -0.1,
-      1.1,
+      -1.1,
       NaN,
       Infinity,
       -Infinity,
     ])(
-      "should reject invalid stiffness %s",
-      (stiffness) => {
+      "should reject invalid compliance %s",
+      (compliance) => {
         const lattice = new ParticleLattice(4);
 
         expect(() =>
           LatticeConstraintBuilder.createBendingConstraints(
             lattice,
-            stiffness,
+            compliance,
           ),
-        ).toThrow("Stiffness must be between 0 and 1");
+        ).toThrow("Compliance must be finite and non-negative");
       },
     );
 
-    it("should reject invalid stiffness even when no constraints are created", () => {
+    it("should reject invalid compliance even when no constraints are created", () => {
       const lattice = new ParticleLattice(2);
 
       expect(() =>
@@ -898,7 +898,7 @@ describe("LatticeConstraintBuilder", () => {
           lattice,
           -1,
         ),
-      ).toThrow("Stiffness must be between 0 and 1");
+      ).toThrow("Compliance must be finite and non-negative");
     });
 
     it("should resist bending by restoring the endpoint distance", () => {
@@ -937,7 +937,7 @@ describe("LatticeConstraintBuilder", () => {
       expect(before).toBeCloseTo(1.6, 10);
       expect(bendingConstraint.restLength).toBeCloseTo(2, 10);
 
-      bendingConstraint.solve();
+      bendingConstraint.solve(1 / 60);
 
       const after = particleC.predictedPosition
         .clone()
@@ -945,7 +945,7 @@ describe("LatticeConstraintBuilder", () => {
         .length();
 
       expect(after).toBeGreaterThan(before);
-      expect(after).toBeCloseTo(1.72, 10);
+      expect(after).toBeCloseTo(1.6 + 0.8 / (2 + 0.3 * 3600), 10);
     });
   });
 
@@ -1189,51 +1189,51 @@ describe("LatticeConstraintBuilder", () => {
     }
   });
 
-  it("should use default volume stiffness of 1", () => {
+  it("should use default volume compliance of 0", () => {
     const lattice = new ParticleLattice(4, 1);
 
     const constraints =
       LatticeConstraintBuilder.createVolumeConstraints(lattice);
 
     for (const constraint of constraints) {
-      expect(constraint.stiffness).toBe(1);
+      expect(constraint.compliance).toBe(0);
     }
   });
 
   it.each([0, 0.25, 0.5, 0.75, 1])(
-    "should apply stiffness %s to every constraint",
-    (stiffness) => {
+    "should apply compliance %s to every constraint",
+    (compliance) => {
       const lattice = new ParticleLattice(4, 1);
 
       const constraints =
         LatticeConstraintBuilder.createVolumeConstraints(
           lattice,
-          stiffness,
+          compliance,
         );
 
       for (const constraint of constraints) {
-        expect(constraint.stiffness).toBe(stiffness);
+        expect(constraint.compliance).toBe(compliance);
       }
     },
   );
 
   it.each([
     -0.1,
-    1.1,
+    -1.1,
     NaN,
     Infinity,
     -Infinity,
   ])(
-    "should reject invalid stiffness %s",
-    (stiffness) => {
+    "should reject invalid compliance %s",
+    (compliance) => {
       const lattice = new ParticleLattice(4, 1);
 
       expect(() =>
         LatticeConstraintBuilder.createVolumeConstraints(
           lattice,
-          stiffness,
+          compliance,
         ),
-      ).toThrow("Stiffness must be between 0 and 1");
+      ).toThrow("Compliance must be finite and non-negative");
     },
   );
 });
