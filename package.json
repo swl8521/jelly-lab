@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "prepare": "husky",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "physics:measure": "node scripts/measure-physics.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -1,0 +1,2204 @@
+{
+  "schemaVersion": 1,
+  "scenario": "demo-drop-30s",
+  "runs": [
+    {
+      "settings": {
+        "correctionEnabled": true,
+        "fixedDeltaTime": 0.016666666666666666,
+        "duration": 30,
+        "particleCount": 64,
+        "constraintCount": 726,
+        "solverIterations": 5,
+        "floorHeight": 0,
+        "gravity": {
+          "x": 0,
+          "y": -9.81,
+          "z": 0
+        },
+        "resolution": 4,
+        "size": 1,
+        "initialCenter": {
+          "x": 2,
+          "y": 3,
+          "z": 0
+        },
+        "particleMass": 1,
+        "stiffness": {
+          "structural": 0.1,
+          "shear": 0.05,
+          "bending": 0.01,
+          "volume": 1
+        }
+      },
+      "summary": {
+        "firstContactTime": 0.7166666666666667,
+        "minHeight": 0,
+        "maxAbsAngularMomentumY": 2.170486013142181e-13,
+        "maxRelativeVolumeError": 0.1336833136554898,
+        "maxAverageRelativeVolumeError": 0.04241197162668348,
+        "maxInvertedTetrahedronCount": 0,
+        "maxDisplacementAfter2s": 0.028034973924181722,
+        "maxAbsYawAfter2sRadians": 0.0009937942464490121,
+        "finalYawRadians": 0.0010998380431551061,
+        "maxKineticEnergyLast5s": 1.2505004601124135e-21,
+        "settledFromTime": 6.383333333333333
+      },
+      "samples": [
+        {
+          "step": 0,
+          "time": 0,
+          "yawRadians": 0,
+          "maxSpeed": 0,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2,
+            "y": 3,
+            "z": 1.3877787807814457e-17
+          },
+          "linearMomentum": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "angularMomentum": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "kineticEnergy": 0,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0,
+          "maxConstraintError": 0,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 1.0000000000000029,
+          "averageRelativeVolumeError": 0,
+          "maxRelativeVolumeError": 0,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 60,
+          "time": 1,
+          "yawRadians": 0.0018108829677800416,
+          "maxSpeed": 1.5682120087763114,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 1.999999999999999,
+            "y": 0.6855091982178806,
+            "z": -3.0427049768633196e-15
+          },
+          "linearMomentum": {
+            "x": 9.19236908814014e-13,
+            "y": 53.678001370357684,
+            "z": -5.903888489200426e-13
+          },
+          "angularMomentum": {
+            "x": -1.0195391204506554,
+            "y": -1.264266469291897e-13,
+            "z": 1.0403496214942984
+          },
+          "kineticEnergy": 28.75823096670583,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.006458632615560152,
+          "maxConstraintError": 0.024989117016479212,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 1.0003136672775197,
+          "averageRelativeVolumeError": 0.0010533356624502748,
+          "maxRelativeVolumeError": 0.0043397650621404245,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 120,
+          "time": 2,
+          "yawRadians": 0.0001060437967060941,
+          "maxSpeed": 0.19985730735216525,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.00000000000001,
+            "y": 0.4812238067931143,
+            "z": -1.0332013022917863e-14
+          },
+          "linearMomentum": {
+            "x": -6.39426012138955e-13,
+            "y": -4.93907441504005,
+            "z": -1.601149768326593e-13
+          },
+          "angularMomentum": {
+            "x": 0.49473715751959985,
+            "y": -1.268672666920878e-13,
+            "z": -0.6412757005834282
+          },
+          "kineticEnergy": 0.3476697285574757,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0064760793339338485,
+          "maxConstraintError": 0.033158129374528555,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9979734502529687,
+          "averageRelativeVolumeError": 0.002873078018015277,
+          "maxRelativeVolumeError": 0.009711997963790919,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 180,
+          "time": 3,
+          "yawRadians": 0.00008274942698700164,
+          "maxSpeed": 0.025676598557833528,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000000155,
+            "y": 0.48515771768077504,
+            "z": -2.7238628019787825e-14
+          },
+          "linearMomentum": {
+            "x": 9.99197252715689e-13,
+            "y": 0.03251807724578337,
+            "z": -1.3888924732530228e-12
+          },
+          "angularMomentum": {
+            "x": -0.2754295817727925,
+            "y": -1.2664869153411473e-13,
+            "z": 0.33766623543287055
+          },
+          "kineticEnergy": 0.007248775098112035,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.005074742225572759,
+          "maxConstraintError": 0.022560798052736808,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982156023279882,
+          "averageRelativeVolumeError": 0.002627304696490605,
+          "maxRelativeVolumeError": 0.007478315431042292,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 240,
+          "time": 4,
+          "yawRadians": 0.0001224456134535763,
+          "maxSpeed": 0.002354546252646025,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000064,
+            "y": 0.48538956519490317,
+            "z": -5.5528498466017595e-14
+          },
+          "linearMomentum": {
+            "x": 3.490540755740623e-12,
+            "y": 0.010323243691908734,
+            "z": -1.9717567422555815e-12
+          },
+          "angularMomentum": {
+            "x": -0.0240694946588191,
+            "y": -1.2661318391296583e-13,
+            "z": 0.027170759459468955
+          },
+          "kineticEnergy": 0.00005130697201350845,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999905430288002,
+          "maxConstraintError": 0.02221586112037588,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982179549485016,
+          "averageRelativeVolumeError": 0.0026381226310067097,
+          "maxRelativeVolumeError": 0.00745719148147679,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 300,
+          "time": 5,
+          "yawRadians": 0.00016259289794834714,
+          "maxSpeed": 0.0008850202376652559,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000108,
+            "y": 0.48538759923797403,
+            "z": -7.924043365914457e-14
+          },
+          "linearMomentum": {
+            "x": 5.329067265594234e-13,
+            "y": -0.001140995131982958,
+            "z": -1.2873038138933035e-12
+          },
+          "angularMomentum": {
+            "x": 0.00905148555179781,
+            "y": -1.2660781711221203e-13,
+            "z": -0.011895684593689882
+          },
+          "kineticEnergy": 0.000008529400211194623,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049987835019276216,
+          "maxConstraintError": 0.022217021103963175,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982239003796644,
+          "averageRelativeVolumeError": 0.002625539292841937,
+          "maxRelativeVolumeError": 0.00743441921025751,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 360,
+          "time": 6,
+          "yawRadians": 0.000200393789589101,
+          "maxSpeed": 0.00008607718423321577,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000001035,
+            "y": 0.48538653687974126,
+            "z": -1.030980856242536e-13
+          },
+          "linearMomentum": {
+            "x": -8.5265109317674e-13,
+            "y": -0.00013526906846306197,
+            "z": -7.427390001863224e-13
+          },
+          "angularMomentum": {
+            "x": 0.0009065618989579074,
+            "y": -1.266052997302928e-13,
+            "z": -0.0011191684787993708
+          },
+          "kineticEnergy": 7.92392208652852e-8,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998911000506323,
+          "maxConstraintError": 0.02221762656022852,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982246476517723,
+          "averageRelativeVolumeError": 0.0026239386978686293,
+          "maxRelativeVolumeError": 0.00743168919880158,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 420,
+          "time": 7,
+          "yawRadians": 0.00023779198094470215,
+          "maxSpeed": 0.000030513383329758327,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000000577,
+            "y": 0.4853868088996879,
+            "z": -1.0279450901595766e-13
+          },
+          "linearMomentum": {
+            "x": -2.5046632960202837e-12,
+            "y": 0.00005279314964856674,
+            "z": 5.212498150935965e-13
+          },
+          "angularMomentum": {
+            "x": -0.00030177417594387247,
+            "y": -1.2660621452587582e-13,
+            "z": 0.0004114279577567038
+          },
+          "kineticEnergy": 9.945618370961208e-9,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998875797965339,
+          "maxConstraintError": 0.022217037716960375,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244753530912,
+          "averageRelativeVolumeError": 0.0026243303226873,
+          "maxRelativeVolumeError": 0.007432364191226893,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 480,
+          "time": 8,
+          "yawRadians": 0.000275260613016544,
+          "maxSpeed": 0.0000033621758847738564,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000043,
+            "y": 0.4853868509969719,
+            "z": -1.0284134654980903e-13
+          },
+          "linearMomentum": {
+            "x": -1.1457502715274447e-12,
+            "y": 0.000005785675928349221,
+            "z": -3.064222663042189e-13
+          },
+          "angularMomentum": {
+            "x": -0.00003130630187823563,
+            "y": -1.2660365267472685e-13,
+            "z": 0.00004703599161289627
+          },
+          "kineticEnergy": 1.2190205879846416e-10,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998870246823368,
+          "maxConstraintError": 0.022216947556242483,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244490060219,
+          "averageRelativeVolumeError": 0.0026243902131525792,
+          "maxRelativeVolumeError": 0.00743246728499006,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 540,
+          "time": 9,
+          "yawRadians": 0.0003127440223466065,
+          "maxSpeed": 0.0000010367938645780646,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000000355,
+            "y": 0.48538684167520674,
+            "z": -9.042246118529107e-14
+          },
+          "linearMomentum": {
+            "x": 7.593924107772367e-13,
+            "y": -0.0000017868342205851206,
+            "z": 8.976146945342887e-13
+          },
+          "angularMomentum": {
+            "x": 0.000011060289187929626,
+            "y": -1.2660420647545568e-13,
+            "z": -0.000013252918689937002
+          },
+          "kineticEnergy": 1.138665966119742e-11,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871494344504,
+          "maxConstraintError": 0.022216960549088838,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244549385874,
+          "averageRelativeVolumeError": 0.0026243770984953375,
+          "maxRelativeVolumeError": 0.0074324448647476475,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 600,
+          "time": 10,
+          "yawRadians": 0.00035022512532656414,
+          "maxSpeed": 1.2916740140720734e-7,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000000653,
+            "y": 0.48538684008118277,
+            "z": -8.50795128792825e-14
+          },
+          "linearMomentum": {
+            "x": 4.822808878263986e-12,
+            "y": -2.2272077515594901e-7,
+            "z": 4.762855860846339e-13
+          },
+          "angularMomentum": {
+            "x": 0.0000012664743510579892,
+            "y": -1.2660286498371674e-13,
+            "z": -0.0000017515811608806173
+          },
+          "kineticEnergy": 1.7846903805310239e-13,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049988717087157165,
+          "maxConstraintError": 0.022216964710585096,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244559045048,
+          "averageRelativeVolumeError": 0.0026243748598307934,
+          "maxRelativeVolumeError": 0.007432440998461356,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 660,
+          "time": 11,
+          "yawRadians": 0.0003877056845477493,
+          "maxSpeed": 3.511353973426535e-8,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000095,
+            "y": 0.48538684039104957,
+            "z": -8.230048587076766e-14
+          },
+          "linearMomentum": {
+            "x": 3.383959717224072e-12,
+            "y": 6.036430022504646e-8,
+            "z": -1.3988686528169968e-13
+          },
+          "angularMomentum": {
+            "x": -3.994740922970247e-7,
+            "y": -1.2660308917116944e-13,
+            "z": 4.2534089889503266e-7
+          },
+          "kineticEnergy": 1.3011332009184283e-14,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871667871038,
+          "maxConstraintError": 0.02221696488690128,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556910783,
+          "averageRelativeVolumeError": 0.0026243752991043797,
+          "maxRelativeVolumeError": 0.00743244173751914,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 720,
+          "time": 12,
+          "yawRadians": 0.0004251863188656077,
+          "maxSpeed": 4.930537578081911e-9,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000152,
+            "y": 0.48538684045035,
+            "z": -8.459725975296095e-14
+          },
+          "linearMomentum": {
+            "x": 5.875300279350613e-12,
+            "y": 8.46760661588064e-9,
+            "z": 2.7477899750200704e-13
+          },
+          "angularMomentum": {
+            "x": -5.8248960491951265e-8,
+            "y": -1.265996409070722e-13,
+            "z": 5.771590079311672e-8
+          },
+          "kineticEnergy": 2.568834228667978e-16,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871660016203,
+          "maxConstraintError": 0.022216964874007483,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556514457,
+          "averageRelativeVolumeError": 0.0026243753829813536,
+          "maxRelativeVolumeError": 0.0074324418795608,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 780,
+          "time": 13,
+          "yawRadians": 0.0004626669730670008,
+          "maxSpeed": 1.1836045060706135e-9,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000283,
+            "y": 0.48538684044009667,
+            "z": -8.400398432417688e-14
+          },
+          "linearMomentum": {
+            "x": 8.086864532545464e-12,
+            "y": -2.030622336945953e-9,
+            "z": -3.0308985573060387e-13
+          },
+          "angularMomentum": {
+            "x": 1.182711695471778e-8,
+            "y": -1.265995928741933e-13,
+            "z": -1.5726464957562624e-8
+          },
+          "kineticEnergy": 1.4800943785491818e-17,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661375446,
+          "maxConstraintError": 0.02221696487754865,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556582633,
+          "averageRelativeVolumeError": 0.002624375368484216,
+          "maxRelativeVolumeError": 0.0074324418549826165,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 840,
+          "time": 14,
+          "yawRadians": 0.0005001476248418916,
+          "maxSpeed": 1.9187956717434003e-10,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000004268,
+            "y": 0.4853868404379044,
+            "z": -9.425099589677188e-14
+          },
+          "linearMomentum": {
+            "x": 9.325873470378786e-12,
+            "y": -3.192546227381854e-10,
+            "z": -4.3298636635195724e-13
+          },
+          "angularMomentum": {
+            "x": 2.1699545276660678e-9,
+            "y": -1.2659870341965022e-13,
+            "z": -2.198681457369748e-9
+          },
+          "kineticEnergy": 3.669509766158429e-19,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661662849,
+          "maxConstraintError": 0.022216964874534506,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556598199,
+          "averageRelativeVolumeError": 0.002624375365368251,
+          "maxRelativeVolumeError": 0.007432441849779435,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 900,
+          "time": 15,
+          "yawRadians": 0.0005376282758927626,
+          "maxSpeed": 4.494513967581862e-11,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000605,
+            "y": 0.485386840438241,
+            "z": -1.1262865640127018e-13
+          },
+          "linearMomentum": {
+            "x": 1.0125233904113298e-11,
+            "y": 6.818878794945249e-11,
+            "z": -2.0583537587055833e-12
+          },
+          "angularMomentum": {
+            "x": -3.162424357943954e-10,
+            "y": -1.2659457715316404e-13,
+            "z": 5.959207824121502e-10
+          },
+          "kineticEnergy": 1.8385363353248912e-20,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661617032,
+          "maxConstraintError": 0.022216964872872946,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556596365,
+          "averageRelativeVolumeError": 0.0026243753658383015,
+          "maxRelativeVolumeError": 0.007432441850604244,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 960,
+          "time": 16,
+          "yawRadians": 0.0005751089270219644,
+          "maxSpeed": 1.421086358594487e-11,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000722,
+            "y": 0.48538684043832137,
+            "z": -1.38670325222634e-13
+          },
+          "linearMomentum": {
+            "x": 5.742073540112517e-12,
+            "y": 1.1567413693569506e-11,
+            "z": -1.4571670989453676e-12
+          },
+          "angularMomentum": {
+            "x": -5.720370802246714e-11,
+            "y": -1.265964730273817e-13,
+            "z": 1.0350054339757945e-10
+          },
+          "kineticEnergy": 1.744215650955137e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661606252,
+          "maxConstraintError": 0.02221696487269209,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595862,
+          "averageRelativeVolumeError": 0.002624375365951669,
+          "maxRelativeVolumeError": 0.007432441850801102,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1020,
+          "time": 17,
+          "yawRadians": 0.0006125895781747642,
+          "maxSpeed": 9.427469447559978e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000824,
+            "y": 0.48538684043831093,
+            "z": -1.5044042400713664e-13
+          },
+          "linearMomentum": {
+            "x": 8.819611689834552e-12,
+            "y": -1.8984813721090177e-12,
+            "z": -8.16006232040329e-14
+          },
+          "angularMomentum": {
+            "x": 1.3150414770532815e-11,
+            "y": -1.2659745604003156e-13,
+            "z": -1.7431945261429408e-11
+          },
+          "kineticEnergy": 1.2728164032847143e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661607567,
+          "maxConstraintError": 0.022216964872740275,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595926,
+          "averageRelativeVolumeError": 0.002624375365936541,
+          "maxRelativeVolumeError": 0.007432441850777074,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1080,
+          "time": 18,
+          "yawRadians": 0.0006500702293267216,
+          "maxSpeed": 8.630621790731692e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000009615,
+            "y": 0.485386840438308,
+            "z": -1.5819810739170492e-13
+          },
+          "linearMomentum": {
+            "x": 1.0431655448745445e-11,
+            "y": -6.361577931102147e-13,
+            "z": -1.6869839418220999e-12
+          },
+          "angularMomentum": {
+            "x": 1.5021123980206942e-12,
+            "y": -1.2659748768103356e-13,
+            "z": -4.308793327038719e-12
+          },
+          "kineticEnergy": 1.253266017784831e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608026,
+          "maxConstraintError": 0.022216964872760703,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595946,
+          "averageRelativeVolumeError": 0.0026243753659321864,
+          "maxRelativeVolumeError": 0.007432441850766395,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1140,
+          "time": 19,
+          "yawRadians": 0.0006875508804809016,
+          "maxSpeed": 8.552756270707375e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000011044,
+            "y": 0.48538684043830804,
+            "z": -1.8093512799133293e-13
+          },
+          "linearMomentum": {
+            "x": 7.274181311554134e-12,
+            "y": -4.296563105299356e-13,
+            "z": -1.3239401936888137e-12
+          },
+          "angularMomentum": {
+            "x": -6.444998456898937e-13,
+            "y": -1.2659501903013497e-13,
+            "z": 3.893921527892448e-13
+          },
+          "kineticEnergy": 1.248992013070594e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608075,
+          "maxConstraintError": 0.02221696487276159,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595942,
+          "averageRelativeVolumeError": 0.0026243753659327953,
+          "maxRelativeVolumeError": 0.007432441850770049,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1200,
+          "time": 20,
+          "yawRadians": 0.00072503153163448,
+          "maxSpeed": 8.57393738987192e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001257,
+            "y": 0.48538684043830793,
+            "z": -2.0385776400289046e-13
+          },
+          "linearMomentum": {
+            "x": 1.1644018882368866e-11,
+            "y": -2.498001805406602e-13,
+            "z": -1.898480342116954e-12
+          },
+          "angularMomentum": {
+            "x": -2.5492127425305007e-13,
+            "y": -1.2659726448703012e-13,
+            "z": -3.9506665400590236e-13
+          },
+          "kineticEnergy": 1.2501794722947735e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049988716616080385,
+          "maxConstraintError": 0.022216964872759815,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224455659594,
+          "averageRelativeVolumeError": 0.0026243753659331986,
+          "maxRelativeVolumeError": 0.0074324418507678005,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1260,
+          "time": 21,
+          "yawRadians": 0.0007625121827859049,
+          "maxSpeed": 8.532874915171049e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001387,
+            "y": 0.4853868404383084,
+            "z": -2.4388130404062736e-13
+          },
+          "linearMomentum": {
+            "x": 8.526512772369995e-12,
+            "y": 8.992806499463768e-14,
+            "z": -2.9759527353455362e-12
+          },
+          "angularMomentum": {
+            "x": -1.9630652597933299e-13,
+            "y": -1.2659803873508704e-13,
+            "z": -1.6854748674767104e-13
+          },
+          "kineticEnergy": 1.2492575304976434e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661607989,
+          "maxConstraintError": 0.02221696487276159,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595943,
+          "averageRelativeVolumeError": 0.002624375365932935,
+          "maxRelativeVolumeError": 0.007432441850766255,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1320,
+          "time": 22,
+          "yawRadians": 0.0007999928339386883,
+          "maxSpeed": 8.550698625949455e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001542,
+            "y": 0.48538684043830826,
+            "z": -2.8805603735637675e-13
+          },
+          "linearMomentum": {
+            "x": 8.313350232856903e-12,
+            "y": 2.8976820942716586e-13,
+            "z": -2.5379694099296013e-12
+          },
+          "angularMomentum": {
+            "x": 3.300628353524654e-14,
+            "y": -1.2660049928001155e-13,
+            "z": 4.711301606463168e-13
+          },
+          "kineticEnergy": 1.2501049118952263e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608002,
+          "maxConstraintError": 0.022216964872761147,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595942,
+          "averageRelativeVolumeError": 0.0026243753659328344,
+          "maxRelativeVolumeError": 0.0074324418507675195,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1380,
+          "time": 23,
+          "yawRadians": 0.0008374734850923863,
+          "maxSpeed": 8.500501429592469e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001629,
+            "y": 0.48538684043830815,
+            "z": -3.3091411555385974e-13
+          },
+          "linearMomentum": {
+            "x": 3.4505731944163044e-12,
+            "y": -1.432187701766452e-13,
+            "z": -2.4447113585696436e-12
+          },
+          "angularMomentum": {
+            "x": -4.4696388554699524e-13,
+            "y": -1.2660220601157867e-13,
+            "z": 4.5352765044622824e-13
+          },
+          "kineticEnergy": 1.2478441705577193e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.00499887166160796,
+          "maxConstraintError": 0.022216964872761036,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595945,
+          "averageRelativeVolumeError": 0.0026243753659331123,
+          "maxRelativeVolumeError": 0.007432441850769065,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1440,
+          "time": 24,
+          "yawRadians": 0.0008749541362435004,
+          "maxSpeed": 8.489135702860691e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.00000000000167,
+            "y": 0.48538684043830826,
+            "z": -3.653986835328027e-13
+          },
+          "linearMomentum": {
+            "x": 2.6778582301633432e-12,
+            "y": -2.831068712794149e-13,
+            "z": -2.5129893715467445e-12
+          },
+          "angularMomentum": {
+            "x": 2.909695697663617e-14,
+            "y": -1.266050648625093e-13,
+            "z": 2.9668013546485133e-15
+          },
+          "kineticEnergy": 1.2492044559486291e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608058,
+          "maxConstraintError": 0.022216964872763034,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595943,
+          "averageRelativeVolumeError": 0.002624375365932873,
+          "maxRelativeVolumeError": 0.0074324418507675195,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1500,
+          "time": 25,
+          "yawRadians": 0.0009124347873962381,
+          "maxSpeed": 8.449172318015027e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001684,
+            "y": 0.4853868404383079,
+            "z": -3.9136228979774756e-13
+          },
+          "linearMomentum": {
+            "x": -1.465495510588697e-13,
+            "y": -2.2648549702353193e-13,
+            "z": -1.4438449901619404e-12
+          },
+          "angularMomentum": {
+            "x": -4.643821334262879e-13,
+            "y": -1.2660772894358337e-13,
+            "z": -9.764053590202628e-14
+          },
+          "kineticEnergy": 1.2496072766053885e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608097,
+          "maxConstraintError": 0.02221696487276059,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595943,
+          "averageRelativeVolumeError": 0.0026243753659330547,
+          "maxRelativeVolumeError": 0.0074324418507675195,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1560,
+          "time": 26,
+          "yawRadians": 0.000949915438547077,
+          "maxSpeed": 8.480747625745022e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000017217,
+            "y": 0.48538684043830826,
+            "z": -4.163024092118661e-13
+          },
+          "linearMomentum": {
+            "x": 5.7553964154607616e-12,
+            "y": -3.3306690738754696e-13,
+            "z": -1.7269523247683775e-12
+          },
+          "angularMomentum": {
+            "x": -1.7062954834369946e-13,
+            "y": -1.2660688261560281e-13,
+            "z": 7.931517164131607e-14
+          },
+          "kineticEnergy": 1.2485548844040529e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661607965,
+          "maxConstraintError": 0.02221696487276137,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595942,
+          "averageRelativeVolumeError": 0.0026243753659331353,
+          "maxRelativeVolumeError": 0.0074324418507678005,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1620,
+          "time": 27,
+          "yawRadians": 0.0009873960896977427,
+          "maxSpeed": 8.462936543178142e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000018114,
+            "y": 0.4853868404383085,
+            "z": -4.4603730431358457e-13
+          },
+          "linearMomentum": {
+            "x": 4.0367708811146524e-12,
+            "y": -1.2989609388114332e-13,
+            "z": -1.57540703606704e-12
+          },
+          "angularMomentum": {
+            "x": -2.015895846538766e-13,
+            "y": -1.2660734728007413e-13,
+            "z": 5.006636349749089e-14
+          },
+          "kineticEnergy": 1.247489221211937e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661607904,
+          "maxConstraintError": 0.022216964872762368,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595946,
+          "averageRelativeVolumeError": 0.002624375365933118,
+          "maxRelativeVolumeError": 0.007432441850768644,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1680,
+          "time": 28,
+          "yawRadians": 0.0010248767408502072,
+          "maxSpeed": 8.44426662549182e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000018368,
+            "y": 0.4853868404383081,
+            "z": -4.609854165060767e-13
+          },
+          "linearMomentum": {
+            "x": 3.5971247936008406e-13,
+            "y": -1.6653345369377348e-14,
+            "z": -1.348929504541344e-13
+          },
+          "angularMomentum": {
+            "x": -1.704653400768828e-13,
+            "y": -1.2660988755294717e-13,
+            "z": -5.371294078916308e-13
+          },
+          "kineticEnergy": 1.2476037195858076e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608037,
+          "maxConstraintError": 0.02221696487276259,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595943,
+          "averageRelativeVolumeError": 0.002624375365932973,
+          "maxRelativeVolumeError": 0.00743244185077033,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1740,
+          "time": 29,
+          "yawRadians": 0.001062357392002522,
+          "maxSpeed": 8.438388697275733e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000018656,
+            "y": 0.48538684043830826,
+            "z": -4.640125089716562e-13
+          },
+          "linearMomentum": {
+            "x": 1.5321077689005183e-12,
+            "y": 2.3314683517128287e-14,
+            "z": 1.8818117044147467e-13
+          },
+          "angularMomentum": {
+            "x": -2.547283412233753e-13,
+            "y": -1.2660807034833811e-13,
+            "z": -3.659022152920851e-13
+          },
+          "kineticEnergy": 1.247554345766157e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049988716616080195,
+          "maxConstraintError": 0.022216964872762368,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595938,
+          "averageRelativeVolumeError": 0.0026243753659326886,
+          "maxRelativeVolumeError": 0.007432441850769768,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1800,
+          "time": 30,
+          "yawRadians": 0.0010998380431551061,
+          "maxSpeed": 8.451126842787602e-12,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000001878,
+            "y": 0.48538684043830804,
+            "z": -4.505892187145477e-13
+          },
+          "linearMomentum": {
+            "x": 1.1723956368239427e-12,
+            "y": 2.9976021664879227e-14,
+            "z": 1.1507456280050862e-12
+          },
+          "angularMomentum": {
+            "x": -2.365237957753734e-13,
+            "y": -1.266066094342449e-13,
+            "z": 8.730570433118746e-14
+          },
+          "kineticEnergy": 1.2478825964939052e-21,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998871661608047,
+          "maxConstraintError": 0.0222169648727627,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244556595946,
+          "averageRelativeVolumeError": 0.002624375365933055,
+          "maxRelativeVolumeError": 0.0074324418507678005,
+          "invertedTetrahedronCount": 0
+        }
+      ]
+    },
+    {
+      "settings": {
+        "correctionEnabled": false,
+        "fixedDeltaTime": 0.016666666666666666,
+        "duration": 30,
+        "particleCount": 64,
+        "constraintCount": 726,
+        "solverIterations": 5,
+        "floorHeight": 0,
+        "gravity": {
+          "x": 0,
+          "y": -9.81,
+          "z": 0
+        },
+        "resolution": 4,
+        "size": 1,
+        "initialCenter": {
+          "x": 2,
+          "y": 3,
+          "z": 0
+        },
+        "particleMass": 1,
+        "stiffness": {
+          "structural": 0.1,
+          "shear": 0.05,
+          "bending": 0.01,
+          "volume": 1
+        }
+      },
+      "summary": {
+        "firstContactTime": 0.7166666666666667,
+        "minHeight": 0,
+        "maxAbsAngularMomentumY": 1.4719445042272732,
+        "maxRelativeVolumeError": 0.13368212881163952,
+        "maxAverageRelativeVolumeError": 0.04241178148013521,
+        "maxInvertedTetrahedronCount": 0,
+        "maxDisplacementAfter2s": 0.9239104240337946,
+        "maxAbsYawAfter2sRadians": 1.3845987064895018,
+        "finalYawRadians": 1.4034184544059052,
+        "maxKineticEnergyLast5s": 0.05950934839557582,
+        "settledFromTime": null
+      },
+      "samples": [
+        {
+          "step": 0,
+          "time": 0,
+          "yawRadians": 0,
+          "maxSpeed": 0,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2,
+            "y": 3,
+            "z": 1.3877787807814457e-17
+          },
+          "linearMomentum": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "angularMomentum": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "kineticEnergy": 0,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0,
+          "maxConstraintError": 0,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 1.0000000000000029,
+          "averageRelativeVolumeError": 0,
+          "maxRelativeVolumeError": 0,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 60,
+          "time": 1,
+          "yawRadians": 0.004963892573607906,
+          "maxSpeed": 1.5704429917076232,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000000027,
+            "y": 0.6855091862793079,
+            "z": -1.1622647289044608e-15
+          },
+          "linearMomentum": {
+            "x": 1.7985612998927536e-12,
+            "y": 53.67799737525321,
+            "z": 2.76445533131664e-13
+          },
+          "angularMomentum": {
+            "x": -1.0210319586767966,
+            "y": -0.22694126412310373,
+            "z": 1.038024044108109
+          },
+          "kineticEnergy": 28.759739513340158,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.006458529833785393,
+          "maxConstraintError": 0.024988674425239665,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 1.0003129222042468,
+          "averageRelativeVolumeError": 0.0010527505377755076,
+          "maxRelativeVolumeError": 0.004337548656813013,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 120,
+          "time": 2,
+          "yawRadians": 0.01881974791640349,
+          "maxSpeed": 0.19998284544097694,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000054,
+            "y": 0.48122340693628535,
+            "z": 1.8093165854438098e-15
+          },
+          "linearMomentum": {
+            "x": 4.742872761198669e-12,
+            "y": -4.938603264181088,
+            "z": 4.4630965589931293e-13
+          },
+          "angularMomentum": {
+            "x": 0.4917502500897649,
+            "y": -0.32755650563138394,
+            "z": -0.6446428939546747
+          },
+          "kineticEnergy": 0.3505816036565803,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.006476444991540542,
+          "maxConstraintError": 0.03315064817590663,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9979712370729382,
+          "averageRelativeVolumeError": 0.0028736366923481195,
+          "maxRelativeVolumeError": 0.009691796787513885,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 180,
+          "time": 3,
+          "yawRadians": 0.0378556619965239,
+          "maxSpeed": 0.0365044803363465,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000001354,
+            "y": 0.48515761348908976,
+            "z": 1.0753550827580227e-14
+          },
+          "linearMomentum": {
+            "x": 4.689582056016661e-12,
+            "y": 0.03249302343803495,
+            "z": 3.980149543281186e-13
+          },
+          "angularMomentum": {
+            "x": -0.28292087002361466,
+            "y": -0.3676878510496561,
+            "z": 0.331099263562904
+          },
+          "kineticEnergy": 0.01095233823882034,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.005074806416254016,
+          "maxConstraintError": 0.022594742024601322,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982146957039235,
+          "averageRelativeVolumeError": 0.002627492765218467,
+          "maxRelativeVolumeError": 0.00747813000051169,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 240,
+          "time": 4,
+          "yawRadians": 0.059219116701840734,
+          "maxSpeed": 0.017883563605024237,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000243,
+            "y": 0.48538937791097,
+            "z": 1.428891727162096e-14
+          },
+          "linearMomentum": {
+            "x": 7.980283101005625e-12,
+            "y": 0.010308835397088156,
+            "z": 1.6153745008296028e-13
+          },
+          "angularMomentum": {
+            "x": -0.022808420866287323,
+            "y": -0.40897373693638994,
+            "z": 0.02835063593089201
+          },
+          "kineticEnergy": 0.00464560488215677,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999971654989286,
+          "maxConstraintError": 0.022214904440159167,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998217985853634,
+          "averageRelativeVolumeError": 0.00263810064171496,
+          "maxRelativeVolumeError": 0.007457215202934463,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 300,
+          "time": 5,
+          "yawRadians": 0.0828330144686872,
+          "maxSpeed": 0.01855777333945764,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000003606,
+            "y": 0.485387389444414,
+            "z": 1.6471199404399783e-14
+          },
+          "linearMomentum": {
+            "x": 7.487344078072056e-12,
+            "y": -0.0011390215728235287,
+            "z": 1.224020884649235e-13
+          },
+          "angularMomentum": {
+            "x": 0.01008613227862968,
+            "y": -0.44995198799954844,
+            "z": -0.010943574380208229
+          },
+          "kineticEnergy": 0.005569254758009947,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049988610405249595,
+          "maxConstraintError": 0.02221458045824609,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982239554365655,
+          "averageRelativeVolumeError": 0.002625535910560675,
+          "maxRelativeVolumeError": 0.00743449456455809,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 360,
+          "time": 6,
+          "yawRadians": 0.10869295571991473,
+          "maxSpeed": 0.019432323606375857,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000422,
+            "y": 0.48538629341609535,
+            "z": 2.3684179617511347e-14
+          },
+          "linearMomentum": {
+            "x": 1.199040866595169e-13,
+            "y": -0.00013670526272990813,
+            "z": 6.369904603786836e-13
+          },
+          "angularMomentum": {
+            "x": 0.0008102395669164885,
+            "y": -0.49087321934369565,
+            "z": -0.00121898910341938
+          },
+          "kineticEnergy": 0.006618318061916533,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049990029114267195,
+          "maxConstraintError": 0.022217506791645136,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982246370435203,
+          "averageRelativeVolumeError": 0.0026239545210499943,
+          "maxRelativeVolumeError": 0.007431761211114615,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 420,
+          "time": 7,
+          "yawRadians": 0.13680095285028773,
+          "maxSpeed": 0.021004860761574685,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.00000000000042,
+            "y": 0.48538652205115335,
+            "z": 3.4501915213702716e-14
+          },
+          "linearMomentum": {
+            "x": -2.2648549702353193e-13,
+            "y": 0.000049744851671196244,
+            "z": 6.245004513516506e-13
+          },
+          "angularMomentum": {
+            "x": -0.00047993716868637275,
+            "y": -0.5318025105431398,
+            "z": 0.00023087720645520275
+          },
+          "kineticEnergy": 0.0077679284588108004,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998984277150676,
+          "maxConstraintError": 0.022217425914820343,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244500192698,
+          "averageRelativeVolumeError": 0.0026243493995675086,
+          "maxRelativeVolumeError": 0.0074324400286669865,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 480,
+          "time": 8,
+          "yawRadians": 0.16715743956694773,
+          "maxSpeed": 0.022619173176444587,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000401,
+            "y": 0.4853865177920601,
+            "z": 3.9891701053562656e-14
+          },
+          "linearMomentum": {
+            "x": -3.597122599785507e-13,
+            "y": 0.000002659700912843732,
+            "z": 5.062616992290714e-13
+          },
+          "angularMomentum": {
+            "x": -0.00014439008010830832,
+            "y": -0.5727320896155913,
+            "z": -0.00007612044695557915
+          },
+          "kineticEnergy": 0.009009629774340711,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004998996121210181,
+          "maxConstraintError": 0.022217367941668287,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224420677704,
+          "averageRelativeVolumeError": 0.002624411603827228,
+          "maxRelativeVolumeError": 0.007432554468820621,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 540,
+          "time": 9,
+          "yawRadians": 0.19976225106492315,
+          "maxSpeed": 0.02423487408212786,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.00000000000039,
+            "y": 0.48538645911828304,
+            "z": 4.6226911187829955e-14
+          },
+          "linearMomentum": {
+            "x": -1.2390088954816747e-12,
+            "y": -0.000005047439642913432,
+            "z": 1.815214645262131e-13
+          },
+          "angularMomentum": {
+            "x": -0.0000951826048415632,
+            "y": -0.6136593179402627,
+            "z": -0.0001380750240662313
+          },
+          "kineticEnergy": 0.010343285764374486,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999016002909364,
+          "maxConstraintError": 0.022217422500733996,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244229220362,
+          "averageRelativeVolumeError": 0.0026244016288078154,
+          "maxRelativeVolumeError": 0.007432545289828461,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 600,
+          "time": 10,
+          "yawRadians": 0.23461524751050822,
+          "maxSpeed": 0.02585115309322712,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000404,
+            "y": 0.48538640475827993,
+            "z": 4.4835662960096556e-14
+          },
+          "linearMomentum": {
+            "x": -2.7977620220553945e-13,
+            "y": -0.0000037046755663183717,
+            "z": -7.198408535913359e-13
+          },
+          "angularMomentum": {
+            "x": -0.00010975681181930094,
+            "y": -0.6545841310609695,
+            "z": -0.0001416237322142619
+          },
+          "kineticEnergy": 0.011768869745843522,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999036152936971,
+          "maxConstraintError": 0.022217488021917142,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244195173345,
+          "averageRelativeVolumeError": 0.0026244027972168143,
+          "maxRelativeVolumeError": 0.007432555370599866,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 660,
+          "time": 11,
+          "yawRadians": 0.27171629262836006,
+          "maxSpeed": 0.02746728645070225,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000004157,
+            "y": 0.485386348875082,
+            "z": 4.77343858884538e-14
+          },
+          "linearMomentum": {
+            "x": 7.860379014346108e-13,
+            "y": -0.0000036433661587675914,
+            "z": 5.77871084317394e-13
+          },
+          "angularMomentum": {
+            "x": -0.00011327941292711176,
+            "y": -0.6955062923545683,
+            "z": -0.00015307305087847167
+          },
+          "kineticEnergy": 0.013286356183678903,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999057338812352,
+          "maxConstraintError": 0.022217555551972468,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244146127687,
+          "averageRelativeVolumeError": 0.0026244068408068245,
+          "maxRelativeVolumeError": 0.0074325708753150655,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 720,
+          "time": 12,
+          "yawRadians": 0.31106523065347297,
+          "maxSpeed": 0.029083281660660956,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000453,
+            "y": 0.48538628933559386,
+            "z": 5.919223444728061e-14
+          },
+          "linearMomentum": {
+            "x": 3.730349362740526e-12,
+            "y": -0.000003913076526140813,
+            "z": 1.1454309722935818e-12
+          },
+          "angularMomentum": {
+            "x": -0.0001130289931312485,
+            "y": -0.7364254525432802,
+            "z": -0.00016695976184489397
+          },
+          "kineticEnergy": 0.014895712945610928,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999079844211427,
+          "maxConstraintError": 0.022217627123490624,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244095937679,
+          "averageRelativeVolumeError": 0.0026244107478624206,
+          "maxRelativeVolumeError": 0.007432586674021128,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 780,
+          "time": 13,
+          "yawRadians": 0.35266188568503,
+          "maxSpeed": 0.030699146194070194,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000005005,
+            "y": 0.48538622632332606,
+            "z": 7.289308046054543e-14
+          },
+          "linearMomentum": {
+            "x": 2.5446311724408588e-12,
+            "y": -0.0000041412310081145876,
+            "z": 9.924006061368118e-13
+          },
+          "angularMomentum": {
+            "x": -0.00011179064202260745,
+            "y": -0.7773412461829854,
+            "z": -0.00018109645158176542
+          },
+          "kineticEnergy": 0.016596904127364868,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999103644649951,
+          "maxConstraintError": 0.022217702851272336,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982244043348796,
+          "averageRelativeVolumeError": 0.0026244147764031807,
+          "maxRelativeVolumeError": 0.0074326032020052965,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 840,
+          "time": 14,
+          "yawRadians": 0.39650606132916777,
+          "maxSpeed": 0.03231486329418283,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000006004,
+            "y": 0.48538615991651357,
+            "z": 9.372017051312298e-14
+          },
+          "linearMomentum": {
+            "x": 6.648015471455437e-12,
+            "y": -0.0000043572448116258045,
+            "z": 1.5525081220602033e-12
+          },
+          "angularMomentum": {
+            "x": -0.0001092234316639705,
+            "y": -0.8182532905422155,
+            "z": -0.00019558861269046608
+          },
+          "kineticEnergy": 0.018389889760095805,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999128729351705,
+          "maxConstraintError": 0.022217782656380747,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224398786498,
+          "averageRelativeVolumeError": 0.002624419034654826,
+          "maxRelativeVolumeError": 0.007432620643471443,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 900,
+          "time": 15,
+          "yawRadians": 0.4425975395615874,
+          "maxSpeed": 0.03393041602748235,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000006866,
+            "y": 0.48538609011122036,
+            "z": 1.1365734742252442e-13
+          },
+          "linearMomentum": {
+            "x": 3.2374103398069565e-12,
+            "y": -0.000004574472770579874,
+            "z": 8.901213099932193e-13
+          },
+          "angularMomentum": {
+            "x": -0.00010510574259144437,
+            "y": -0.8591611822424076,
+            "z": -0.0002104257796741553
+          },
+          "kineticEnergy": 0.020274625456188775,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049991550984377735,
+          "maxConstraintError": 0.022217866541801135,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224392952379,
+          "averageRelativeVolumeError": 0.002624423514648282,
+          "maxRelativeVolumeError": 0.007432638984537765,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 960,
+          "time": 16,
+          "yawRadians": 0.4909360795739231,
+          "maxSpeed": 0.035545787680204555,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000007057,
+            "y": 0.48538601690651634,
+            "z": 1.3134979215401188e-13
+          },
+          "linearMomentum": {
+            "x": 5.861977570020827e-13,
+            "y": -0.000004792014112187104,
+            "z": 1.4596657216259246e-12
+          },
+          "angularMomentum": {
+            "x": -0.0000993316796391126,
+            "y": -0.9000644972953069,
+            "z": -0.000225501704570176
+          },
+          "kineticEnergy": 0.022251062182217573,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999182751590901,
+          "maxConstraintError": 0.022217954511825955,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243868343558,
+          "averageRelativeVolumeError": 0.002624428212408619,
+          "maxRelativeVolumeError": 0.0074326582180704375,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1020,
+          "time": 17,
+          "yawRadians": 0.5415214166491287,
+          "maxSpeed": 0.03716096073214121,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000725,
+            "y": 0.4853859403045613,
+            "z": 1.411613881341367e-13
+          },
+          "linearMomentum": {
+            "x": 2.517985819849855e-12,
+            "y": -0.000005009379551168536,
+            "z": -1.6112111644872584e-13
+          },
+          "angularMomentum": {
+            "x": -0.00009179527739596426,
+            "y": -0.9409627912532055,
+            "z": -0.0002406921538825775
+          },
+          "kineticEnergy": 0.02431914603628075,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999211688036637,
+          "maxConstraintError": 0.02221804656454085,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243804324706,
+          "averageRelativeVolumeError": 0.0026244331280455726,
+          "maxRelativeVolumeError": 0.007432678343954662,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1080,
+          "time": 18,
+          "yawRadians": 0.594353261039346,
+          "maxSpeed": 0.038775916812994735,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000007647,
+            "y": 0.48538586030763753,
+            "z": 1.4820956961703047e-13
+          },
+          "linearMomentum": {
+            "x": 2.504663143554353e-12,
+            "y": -0.000005226583732476087,
+            "z": 1.1486644968528026e-12
+          },
+          "angularMomentum": {
+            "x": -0.00008239198623553054,
+            "y": -0.9818555992527043,
+            "z": -0.0002558542410392717
+          },
+          "kineticEnergy": 0.0264788180215985,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999241906936608,
+          "maxConstraintError": 0.022218142697058574,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243737468471,
+          "averageRelativeVolumeError": 0.002624438261556884,
+          "maxRelativeVolumeError": 0.00743269936184534,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1140,
+          "time": 19,
+          "yawRadians": 0.6494312968453965,
+          "maxSpeed": 0.04039063674423383,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.00000000000083,
+            "y": 0.4853857769181198,
+            "z": 1.643025993036673e-13
+          },
+          "linearMomentum": {
+            "x": 4.489741911584133e-12,
+            "y": -0.000005443630219925666,
+            "z": 3.5677016896329405e-13
+          },
+          "angularMomentum": {
+            "x": -0.0000710256578395174,
+            "y": -1.0227424360437607,
+            "z": -0.0002708231385442558
+          },
+          "kineticEnergy": 0.028730013820162832,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999273407392501,
+          "maxConstraintError": 0.02221824290645491,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243667776888,
+          "averageRelativeVolumeError": 0.0026244436127821394,
+          "maxRelativeVolumeError": 0.007432721271113677,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1200,
+          "time": 20,
+          "yawRadians": 0.7067551808981167,
+          "maxSpeed": 0.04200510054463999,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000009095,
+            "y": 0.48538569013859073,
+            "z": 1.8196728845953913e-13
+          },
+          "linearMomentum": {
+            "x": 4.036770917537069e-12,
+            "y": -0.000005660504528437471,
+            "z": 1.074584865534689e-12
+          },
+          "angularMomentum": {
+            "x": -0.00005761163137251628,
+            "y": -1.0636227960328015,
+            "z": -0.0002854114591389692
+          },
+          "kineticEnergy": 0.03107266356782852,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999306188427892,
+          "maxConstraintError": 0.022218347189634446,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243595252134,
+          "averageRelativeVolumeError": 0.0026244491815508825,
+          "maxRelativeVolumeError": 0.007432744071067368,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1260,
+          "time": 21,
+          "yawRadians": 0.7663245416423858,
+          "maxSpeed": 0.04361928743230743,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000009526,
+            "y": 0.48538559997184955,
+            "z": 1.964574336543734e-13
+          },
+          "linearMomentum": {
+            "x": 3.9968028886505635e-14,
+            "y": -0.000005877193924863633,
+            "z": 9.360429098492773e-13
+          },
+          "angularMomentum": {
+            "x": -0.000042079929463073335,
+            "y": -1.1044961533348636,
+            "z": -0.00029940909847499253
+          },
+          "kineticEnergy": 0.033506691630765716,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999340248985466,
+          "maxConstraintError": 0.0222184555432291,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243519896542,
+          "averageRelativeVolumeError": 0.0026244549676840393,
+          "maxRelativeVolumeError": 0.007432767760986988,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1320,
+          "time": 22,
+          "yawRadians": 0.8281389780237417,
+          "maxSpeed": 0.045233175825516156,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000919,
+            "y": 0.4853855064209185,
+            "z": 2.0465747152531577e-13
+          },
+          "linearMomentum": {
+            "x": -3.983480212355062e-12,
+            "y": -0.000006093682132224387,
+            "z": 6.834671717470542e-13
+          },
+          "angularMomentum": {
+            "x": -0.00002437891658125537,
+            "y": -1.1453619618219346,
+            "z": -0.0003125834149294397
+          },
+          "kineticEnergy": 0.036032016382631434,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999375587923443,
+          "maxConstraintError": 0.022218567963607105,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224344171265,
+          "averageRelativeVolumeError": 0.00262446097098823,
+          "maxRelativeVolumeError": 0.0074327923400702095,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1380,
+          "time": 23,
+          "yawRadians": 0.8921980583781829,
+          "maxSpeed": 0.046846743345808545,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000009086,
+            "y": 0.48538540948904907,
+            "z": 2.0878090922771264e-13
+          },
+          "linearMomentum": {
+            "x": 1.878497357665765e-12,
+            "y": -0.000006309955298267056,
+            "z": 2.28650431921551e-13
+          },
+          "angularMomentum": {
+            "x": -0.000004479242778958337,
+            "y": -1.1862196551782538,
+            "z": -0.0003246798787244279
+          },
+          "kineticEnergy": 0.038648549983122865,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999412204013847,
+          "maxConstraintError": 0.02221868444686037,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243360703156,
+          "averageRelativeVolumeError": 0.0026244671912546438,
+          "maxRelativeVolumeError": 0.007432817807464825,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1440,
+          "time": 24,
+          "yawRadians": 0.958501319324845,
+          "maxSpeed": 0.048459966819066794,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000009024,
+            "y": 0.48538530917973094,
+            "z": 2.0227916563975157e-13
+          },
+          "linearMomentum": {
+            "x": -1.532107773982716e-12,
+            "y": -0.00000652599669637155,
+            "z": -4.030109579389318e-13
+          },
+          "angularMomentum": {
+            "x": 0.000017621980293054847,
+            "y": -1.2270686469574004,
+            "z": -0.0003354232761744909
+          },
+          "kineticEnergy": 0.04135619815769309,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999450095938369,
+          "maxConstraintError": 0.022218804988797913,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243276870972,
+          "averageRelativeVolumeError": 0.0026244736282601006,
+          "maxRelativeVolumeError": 0.007432844162263262,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1500,
+          "time": 25,
+          "yawRadians": 1.027048264662192,
+          "maxSpeed": 0.05007282227944803,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000008322,
+            "y": 0.48538520549670083,
+            "z": 1.9668815187667832e-13
+          },
+          "linearMomentum": {
+            "x": -9.379164112033322e-12,
+            "y": -0.000006741791881426096,
+            "z": -7.93809462606987e-15
+          },
+          "angularMomentum": {
+            "x": 0.000041896828705483176,
+            "y": -1.2679083306503256,
+            "z": -0.0003445195284832135
+          },
+          "kineticEnergy": 0.04415485997911718,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999489262285243,
+          "maxConstraintError": 0.022218929584924996,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243190219248,
+          "averageRelativeVolumeError": 0.0026244802817646557,
+          "maxRelativeVolumeError": 0.007432871403480528,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1560,
+          "time": 26,
+          "yawRadians": 1.0978383642676515,
+          "maxSpeed": 0.051685284971026556,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000006843,
+            "y": 0.48538509844394934,
+            "z": 2.0861437577401887e-13
+          },
+          "linearMomentum": {
+            "x": -1.0045297926808416e-11,
+            "y": -0.000006957322674638888,
+            "z": 9.084399898995343e-13
+          },
+          "angularMomentum": {
+            "x": 0.00006828209958646952,
+            "y": -1.3087380797454107,
+            "z": -0.0003516582327118892
+          },
+          "kineticEnergy": 0.04704442764974201,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.0049995297015474295,
+          "maxConstraintError": 0.022219058230452338,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243100751276,
+          "averageRelativeVolumeError": 0.002624487151513046,
+          "maxRelativeVolumeError": 0.007432899530074723,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1620,
+          "time": 27,
+          "yawRadians": 1.1708710530014366,
+          "maxSpeed": 0.05329732935127066,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.000000000000535,
+            "y": 0.4853849880257306,
+            "z": 2.164362439271983e-13
+          },
+          "linearMomentum": {
+            "x": -1.3202772208842362e-11,
+            "y": -0.000007172573175395769,
+            "z": 3.469169396197458e-13
+          },
+          "angularMomentum": {
+            "x": 0.00009667483477434138,
+            "y": -1.3495572478120272,
+            "z": -0.0003565159610450924
+          },
+          "kineticEnergy": 0.05002478628665176,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999571412117579,
+          "maxConstraintError": 0.022219190920253484,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982243008470643,
+          "averageRelativeVolumeError": 0.002624494237232034,
+          "maxRelativeVolumeError": 0.007432928540925819,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1680,
+          "time": 28,
+          "yawRadians": 1.2461457296140246,
+          "maxSpeed": 0.054908929093583296,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000003353,
+            "y": 0.48538487424656795,
+            "z": 2.1379426007328561e-13
+          },
+          "linearMomentum": {
+            "x": -1.177724584522366e-11,
+            "y": -0.00000738752564455325,
+            "z": -1.0709558240229455e-12
+          },
+          "angularMomentum": {
+            "x": 0.00012692792940295627,
+            "y": -1.39036516856332,
+            "z": -0.0003587604239608279
+          },
+          "kineticEnergy": 0.05309581370675757,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999614392287269,
+          "maxConstraintError": 0.02221932764890011,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982242913381102,
+          "averageRelativeVolumeError": 0.0026245015386319823,
+          "maxRelativeVolumeError": 0.00743295843485857,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1740,
+          "time": 29,
+          "yawRadians": 1.3236617556582173,
+          "maxSpeed": 0.056520057090506365,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 2.0000000000001275,
+            "y": 0.485384757111264,
+            "z": 1.9583119847954578e-13
+          },
+          "linearMomentum": {
+            "x": -1.3415935029570392e-11,
+            "y": -0.000007602161600228641,
+            "z": -1.038391594931909e-12
+          },
+          "angularMomentum": {
+            "x": 0.0001588459594430939,
+            "y": -1.4311611559439756,
+            "z": -0.00035805552526831097
+          },
+          "kineticEnergy": 0.056257380215109586,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.004999658640242243,
+          "maxConstraintError": 0.022219468410622167,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.9982242815486682,
+          "averageRelativeVolumeError": 0.0026245090554043544,
+          "maxRelativeVolumeError": 0.0074329892105985266,
+          "invertedTetrahedronCount": 0
+        },
+        {
+          "step": 1800,
+          "time": 30,
+          "yawRadians": 1.4034184544059052,
+          "maxSpeed": 0.05813068545833871,
+          "particleCount": 64,
+          "dynamicParticleCount": 64,
+          "totalMass": 64,
+          "centerOfMass": {
+            "x": 1.9999999999999174,
+            "y": 0.48538463662490633,
+            "z": 1.8020654413142267e-13
+          },
+          "linearMomentum": {
+            "x": -1.1191048088221578e-11,
+            "y": -0.00000781646303016359,
+            "z": -6.853961842523404e-13
+          },
+          "angularMomentum": {
+            "x": 0.00019218137816416972,
+            "y": -1.4719445042272732,
+            "z": -0.00035406736236007555
+          },
+          "kineticEnergy": 0.05950934839557582,
+          "distanceConstraintCount": 564,
+          "averageConstraintError": 0.00499970415406051,
+          "maxConstraintError": 0.022219613199300214,
+          "volumeConstraintCount": 162,
+          "totalRestVolume": 1.0000000000000029,
+          "totalCurrentSignedVolume": 0.998224271479162,
+          "averageRelativeVolumeError": 0.0026245167872240454,
+          "maxRelativeVolumeError": 0.007433020866825994,
+          "invertedTetrahedronCount": 0
+        }
+      ]
+    }
+  ]
+}

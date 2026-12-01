@@ -1,0 +1,53 @@
+import { materialPresets, type MaterialPreset } from "../materialPresets";
+
+/** Free fall unless a repeatable experiment seeded the run. */
+export type RunKind = "free" | "push" | "spin";
+
+/** Bump when columns are added or their meaning changes, so old CSV files stay readable. */
+export const RECORD_FORMAT_VERSION = 2;
+
+/**
+ * Settings a single sample was taken under. Captured per sample, so changing
+ * friction or playback speed mid-recording never rewrites earlier rows.
+ */
+export interface RunMetadata {
+  formatVersion: number;
+  runId: string;
+  experiment: RunKind;
+  /** Whether the user had grabbed the jelly at or before this sample. */
+  manualInput: boolean;
+  preset: MaterialPreset;
+  complianceStructural: number;
+  complianceShear: number;
+  complianceBending: number;
+  complianceVolume: number;
+  playbackSpeed: number;
+  fixedDeltaTime: number;
+  solverIterations: number;
+}
+
+export function createRunMetadata(values: {
+  runId: string;
+  experiment: RunKind;
+  manualInput: boolean;
+  preset: MaterialPreset;
+  playbackSpeed: number;
+  fixedDeltaTime: number;
+  solverIterations: number;
+}): RunMetadata {
+  const material = materialPresets[values.preset];
+  return {
+    formatVersion: RECORD_FORMAT_VERSION,
+    runId: values.runId,
+    experiment: values.experiment,
+    manualInput: values.manualInput,
+    preset: values.preset,
+    complianceStructural: material.structural,
+    complianceShear: material.shear,
+    complianceBending: material.bending,
+    complianceVolume: material.volume,
+    playbackSpeed: values.playbackSpeed,
+    fixedDeltaTime: values.fixedDeltaTime,
+    solverIterations: values.solverIterations,
+  };
+}
