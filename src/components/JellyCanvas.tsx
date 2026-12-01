@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import type { PhysicsRecord } from "../physics/diagnostics/PhysicsRecorder";
 import type { MaterialPreset } from "../physics/materialPresets";
@@ -27,6 +27,7 @@ interface JellyCanvasProps {
 const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function JellyCanvas({ onDiagnostics }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const managerRef = useRef<SceneManager | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   useImperativeHandle(ref, () => ({
     setPaused: (paused) => managerRef.current?.setPaused(paused),
@@ -47,8 +48,17 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
 
     if (!container) return;
 
-    const sceneManager = new SceneManager(container, onDiagnostics);
+    // WebGL을 만들 수 없는 환경에서도 빈 화면 대신 안내를 보여준다.
+    let sceneManager: SceneManager;
+    try {
+      sceneManager = new SceneManager(container, onDiagnostics);
+    } catch (error) {
+      console.error("WebGL 초기화 실패", error);
+      setUnavailable(true);
+      return;
+    }
     managerRef.current = sceneManager;
+    setUnavailable(false);
 
     sceneManager.start();
 
@@ -73,7 +83,17 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
       ref={containerRef}
       className="jelly-canvas"
       aria-label="마우스로 잡고 움직이는 젤리 시뮬레이션"
-    />
+    >
+      {unavailable && (
+        <div className="canvas-fallback" role="alert">
+          <h2>젤리를 그릴 수 없어요</h2>
+          <p>
+            이 브라우저에서 WebGL을 시작하지 못했어요.
+            최신 브라우저에서 열거나, 설정에서 하드웨어 가속을 켠 뒤 새로 고쳐 주세요.
+          </p>
+        </div>
+      )}
+    </div>
   );
 });
 
