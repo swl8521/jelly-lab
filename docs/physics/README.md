@@ -106,6 +106,23 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
   재개 시 이전 프레임 시각과 누적 시간을 초기화해 정지 시간이 물리에 반영되지 않게 한다.
 - 각 프리셋에 대해 30초 낙하, 2초 당기기와 놓은 뒤 30초 안정성을 검사한다.
 
+### 자동 검사 범위를 넘은 실측 (2026-12-01)
+
+사용자가 밀기 낙하 중 젤리를 빠르게 들어 끌어당긴 실제 조작의 CSV에서 다음을 관측했다.
+자동 테스트의 자극 범위(2초 당기기)보다 과격한 조작이다.
+
+| 항목 | 값 |
+| --- | --- |
+| 최대 개별 체적 오차 | 약 **0.38 (38%)** |
+| 최대 제약 오차 | 약 0.38 |
+| 뒤집힌 사면체 | 0 |
+| 조건 | 기본 프리셋, 마찰 OFF, 0.25배, 잡기 중 |
+
+문서의 기준값(마찰 포함 최대 체적 오차 13.3%)은 낙하 측정값이다. 과격한 드래그에서는
+그보다 훨씬 큰 순간 오차가 나올 수 있다. 위 구간에서 뒤집힘이 없고 이후 오차가
+회복됐으므로 발산은 아니지만, **이 범위를 보장하는 자동 검사는 아직 없다.**
+드래그 강도의 안정성 한계를 정하려면 별도 측정이 필요하다.
+
 수동 UI 확인 순서: 일시정지 중 카메라 이동 → 처음으로 → 프리셋 변경 → 계속하기 →
 반복 리셋 → 각 프리셋에서 잡기와 놓기. 정지 상태가 유지되는지, 재개 때 튀지 않는지,
 리셋 뒤 이전 잡기가 남지 않는지 확인한다.
@@ -147,13 +164,24 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
   이는 매 스텝을 측정하는 헤드리스 기준값과 다르며, 충돌 순간의 최댓값을 놓칠 수 있다.
   리셋이나 프리셋 변경 시 기록을 비운다.
 - CSV 각 행은 측정 시점의 조건을 함께 담는다. 기록 형식 버전, 실행 식별자, 실험 종류,
-  직접 조작 여부, 프리셋과 구조·전단·굽힘·체적 compliance, 마찰 계수, 재생 속도,
-  고정 dt, 솔버 반복 수를 열로 기록한다. 기록 중 마찰이나 재생 속도를 바꿔도 이전 행은 바뀌지 않는다.
-- 열 순서: `step,time,floorFriction,kineticEnergy,angularX,angularY,angularZ,centerX,centerY,centerZ,`
+  직접 조작 여부, 프리셋과 구조·전단·굽힘·체적 compliance, 마찰 계수, 각운동량 보정 상태,
+  잡기 여부, 재생 속도, 고정 dt, 솔버 반복 수를 열로 기록한다.
+  기록 중 마찰이나 재생 속도를 바꿔도 이전 행은 바뀌지 않는다.
+- 열 순서(`formatVersion` 3): `step,time,floorFriction,correctionEnabled,grabActive,`
+  `kineticEnergy,angularX,angularY,angularZ,centerX,centerY,centerZ,`
   `averageConstraintError,maxConstraintError,averageRelativeVolumeError,maxRelativeVolumeError,`
   `invertedTetrahedronCount,formatVersion,runId,experiment,manualInput,preset,`
   `complianceStructural,complianceShear,complianceBending,complianceVolume,playbackSpeed,`
   `fixedDeltaTime,solverIterations`. 새 열을 추가하거나 의미를 바꾸면 `formatVersion`을 올린다.
+  버전 2는 `correctionEnabled`·`grabActive`가 없는 27개 열이었다.
+- `floorFriction`·`correctionEnabled`·`grabActive`는 그 샘플 시점의 월드 상태이고,
+  `formatVersion` 이후의 열은 실행 단위의 설정이다.
+- **`angularY`는 `correctionEnabled`와 `grabActive`를 함께 봐야 해석된다.**
+  마찰 0이고 잡지 않는 구간에서는 Y축 각운동량이 보존되므로 값이 그대로 고정된다.
+  잡는 동안에는 보정이 꺼지고 잡기가 외부 토크를 주므로 값이 변한다.
+  `manualInput`은 "한 번이라도 잡았는지"라서 놓은 뒤에도 참으로 남는다. 이 둘을 혼동하지 않는다.
+- 실행 식별자는 저장 회차가 아니라 실행 단위다. 같은 실행을 여러 번 저장하면 앞부분 행이
+  그대로 겹치므로, 여러 파일을 합칠 때는 `(runId, step)` 기준으로 중복을 제거한다.
 - 실행 식별자는 `<세션 base36 시각>-<실행 순번>`이다. 리셋·프리셋 변경·실험 시작마다 새로 발급되므로
   한 CSV 안에 서로 다른 실행의 행이 섞이지 않는다.
 - 자동 콘솔 대량 출력은 제거했다. CSV는 사용자가 ‘기록 CSV 저장’을 눌렀을 때만 다운로드한다.
