@@ -6,6 +6,13 @@ export type RunKind = "free" | "push" | "spin";
 /** Bump when columns are added or their meaning changes, so old CSV files stay readable. */
 export const RECORD_FORMAT_VERSION = 3;
 
+/** Korean labels for the UI; the CSV keeps the plain identifiers. */
+export const runKindLabels: Record<RunKind, string> = {
+  free: "자유 낙하",
+  push: "밀기 낙하",
+  spin: "회전 낙하",
+};
+
 /**
  * Settings a single sample was taken under. Captured per sample, so changing
  * friction or playback speed mid-recording never rewrites earlier rows.

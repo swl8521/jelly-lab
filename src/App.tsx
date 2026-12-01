@@ -1,8 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
+import type { RunSummary } from "./physics/diagnostics/RunSummaryAccumulator";
+import { runKindLabels } from "./physics/diagnostics/RunMetadata";
 import "./App.css";
 
 function App() {
@@ -14,6 +16,19 @@ function App() {
   const [diagnostic, setDiagnostic] = useState<PhysicsRecord | null>(null);
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
+  const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [slots, setSlots] = useState<{ A: RunSummary | null; B: RunSummary | null }>({ A: null, B: null });
+
+  // The diagnostic record arrives at most 4 Hz, so this refresh costs nothing extra.
+  useEffect(() => {
+    setSummary(canvasRef.current?.getRunSummary() ?? null);
+  }, [diagnostic]);
+
+  function saveSlot(slot: "A" | "B") {
+    if (!summary) return;
+    // Summaries are detached copies, so a later reset cannot change a saved slot.
+    setSlots((current) => ({ ...current, [slot]: summary }));
+  }
 
   function toggleDiagnostics(enabled: boolean) {
     canvasRef.current?.setDiagnosticsEnabled(enabled);
@@ -147,6 +162,62 @@ function App() {
           ) : <p className="lab-help">측정을 준비하고 있어요.</p>}
           <p className="lab-help">초당 최대 4회 갱신 · 최근 1,200개 기록<br />체적 오차는 사면체별 오차예요.<br />CSV에는 실험 종류·물성·마찰·재생 속도가 행마다 기록돼요.</p>
           <button type="button" className="export-button" disabled={!diagnostic} onClick={downloadDiagnostics}>기록 CSV 저장</button>
+          <section className="summary-panel" aria-labelledby="summary-title">
+            <h3 id="summary-title">실행 요약</h3>
+            <p className="lab-help">
+              아래 최댓값은 <strong>모든 물리 스텝</strong>을 집계한 값이에요.
+              위 수치와 CSV는 초당 최대 4회 표본이라 충돌 순간의 최댓값을 놓칠 수 있어요.
+            </p>
+            {summary ? (
+              <>
+                <p className="summary-range">
+                  집계 구간 {summary.fromTime.toFixed(2)}–{summary.toTime.toFixed(2)} s
+                  ({summary.stepCount.toLocaleString()} 스텝) · 진단을 켠 뒤부터 집계해요.
+                </p>
+                <dl className="diagnostic-values">
+                  <div><dt>최대 체적 오차</dt><dd>{(summary.maxRelativeVolumeError * 100).toFixed(2)}%</dd></div>
+                  <div><dt>최대 평균 체적 오차</dt><dd>{(summary.maxAverageRelativeVolumeError * 100).toFixed(2)}%</dd></div>
+                  <div><dt>최대 뒤집힘</dt><dd>{summary.maxInvertedTetrahedronCount}</dd></div>
+                  <div><dt>최대 운동에너지</dt><dd>{summary.maxKineticEnergy.toExponential(2)}</dd></div>
+                  <div><dt>최근 5초 최대 운동에너지</dt><dd>{summary.recentMaxKineticEnergy.toExponential(2)}</dd></div>
+                  <div><dt>정지 시작</dt><dd>{summary.settledFromTime === null ? "아직 움직여요" : `${summary.settledFromTime.toFixed(2)} s`}</dd></div>
+                </dl>
+                <div className="lab-actions">
+                  <button type="button" onClick={() => saveSlot("A")}>A에 저장</button>
+                  <button type="button" onClick={() => saveSlot("B")}>B에 저장</button>
+                  <button type="button" disabled={!slots.A && !slots.B} onClick={() => setSlots({ A: null, B: null })}>비교 비우기</button>
+                </div>
+              </>
+            ) : <p className="lab-help">집계를 시작하고 있어요.</p>}
+            {(slots.A || slots.B) && (
+              <table className="comparison-table">
+                <caption>비교 슬롯</caption>
+                <thead>
+                  <tr><th scope="col">항목</th><th scope="col">A</th><th scope="col">B</th></tr>
+                </thead>
+                <tbody>
+                  {([
+                    ["실험", (run: RunSummary) => runKindLabels[run.metadata.experiment]],
+                    ["탄성", (run: RunSummary) => materialPresets[run.metadata.preset].label],
+                    ["마찰", (run: RunSummary) => `${run.floorFriction > 0 ? run.floorFriction : "없음"}${run.frictionChanged ? " (변경됨)" : ""}`],
+                    ["재생 속도", (run: RunSummary) => `${run.metadata.playbackSpeed}배`],
+                    ["직접 조작", (run: RunSummary) => (run.grabbed ? "있음" : "없음")],
+                    ["집계 구간", (run: RunSummary) => `${run.fromTime.toFixed(1)}–${run.toTime.toFixed(1)} s`],
+                    ["최대 체적 오차", (run: RunSummary) => `${(run.maxRelativeVolumeError * 100).toFixed(2)}%`],
+                    ["최대 뒤집힘", (run: RunSummary) => `${run.maxInvertedTetrahedronCount}`],
+                    ["최근 5초 운동에너지", (run: RunSummary) => run.recentMaxKineticEnergy.toExponential(2)],
+                    ["정지 시작", (run: RunSummary) => (run.settledFromTime === null ? "미정지" : `${run.settledFromTime.toFixed(2)} s`)],
+                  ] as const).map(([label, read]) => (
+                    <tr key={label}>
+                      <th scope="row">{label}</th>
+                      <td>{slots.A ? read(slots.A) : "—"}</td>
+                      <td>{slots.B ? read(slots.B) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
         </section>
       )}
     </main>

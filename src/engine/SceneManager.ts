@@ -9,6 +9,7 @@ import type { MaterialPreset } from "../physics/materialPresets";
 import type { PhysicsRecord } from "../physics/diagnostics/PhysicsRecorder";
 import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
+import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
@@ -29,6 +30,8 @@ export class SceneManager {
   private get lattice() { return this.session.simulation.lattice; }
 
   private readonly diagnostics: LiveDiagnostics;
+  // Aggregates every physics step, so it only runs while diagnostics are on.
+  private readonly runSummary = new RunSummaryAccumulator();
   private diagnosticsEnabled = false;
   private showParticles = true;
 
@@ -167,6 +170,11 @@ export class SceneManager {
   private readonly onPhysicsStep = (dt: number): void => {
     this.physicsStep++;
     this.simulationTime += dt;
+    if (this.diagnosticsEnabled) {
+      this.runSummary.recordStep(
+        this.physicsWorld, this.physicsStep, this.simulationTime, this.session.describeRun(),
+      );
+    }
   };
 
   startExperiment(kind: ExperimentKind): void {
@@ -196,6 +204,7 @@ export class SceneManager {
     this.previousTime = null;
     this.fixedTimestep.reset();
     this.diagnostics.clear();
+    this.runSummary.reset();
     this.physicsStep = 0;
     this.simulationTime = 0;
     this.lastMeshStep = -1;
@@ -272,6 +281,7 @@ export class SceneManager {
     this.fixedTimestep.reset();
 
     this.diagnostics.clear();
+    this.runSummary.reset();
   }
 
   resize(width: number, height: number): void {
@@ -286,6 +296,8 @@ export class SceneManager {
   setDiagnosticsEnabled(enabled: boolean): void {
     this.diagnosticsEnabled = enabled;
     this.diagnostics.setEnabled(enabled);
+    // Aggregation covers only what it saw, so a restart must not look like whole-run coverage.
+    this.runSummary.reset();
     this.particleVisualizer.mesh.visible = enabled && this.showParticles;
     if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
   }
@@ -303,6 +315,11 @@ export class SceneManager {
   /** Current run's recording conditions, for labelling an exported file. */
   describeRun(): RunMetadata {
     return this.session.describeRun();
+  }
+
+  /** Exact per-step maxima of the aggregated range, or null if nothing was aggregated. */
+  getRunSummary(): RunSummary | null {
+    return this.runSummary.summarize();
   }
 
   setFrictionEnabled(enabled: boolean): void {

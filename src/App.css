@@ -72,6 +72,16 @@
 .diagnostic-values dd { margin: 0; }
 .export-button { width: 100%; margin-top: 14px; padding: 10px; background: white; border: 1px solid #d7cbd3; border-radius: 8px; color: inherit; cursor: pointer; }
 .export-button:disabled { opacity: 0.5; cursor: default; }
+.summary-panel { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e7e1e5; }
+.summary-panel h3 { margin: 0; font-size: 14px; }
+.summary-range { margin: 10px 0 0; font-size: 11px; color: #766b73; font-variant-numeric: tabular-nums; }
+.summary-panel .lab-actions { margin-top: 12px; gap: 6px; }
+.summary-panel .lab-actions button { flex: 1; padding: 7px 4px; font-size: 11px; }
+.comparison-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.comparison-table caption { margin-bottom: 6px; color: #766b73; font-size: 11px; text-align: left; }
+.comparison-table th, .comparison-table td { padding: 5px 4px; border-bottom: 1px solid #f1edf0; text-align: right; }
+.comparison-table thead th { color: #766b73; font-weight: 500; }
+.comparison-table th[scope="row"] { color: #766b73; font-weight: 400; text-align: left; }
 
 @media (min-width: 601px) and (max-width: 950px) {
   .lab-panel { width: 300px; padding: 18px; }
