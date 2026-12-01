@@ -1,0 +1,10 @@
+# /etc/cloudflared/config.yml 예시
+# 실제 터널 ID와 인증 파일 경로로 바꾼 뒤 사용한다.
+# 대시보드 관리형 터널을 쓰는 경우 공개 호스트명은 Zero Trust 대시보드에서 설정한다.
+tunnel: YOUR_TUNNEL_ID
+credentials-file: /etc/cloudflared/YOUR_TUNNEL_ID.json
+
+ingress:
+  - hostname: jelly.yeoul.dev
+    service: http://127.0.0.1:3200
+  - service: http_status:404
