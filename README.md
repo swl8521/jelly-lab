@@ -1,75 +1,54 @@
-# React + TypeScript + Vite
+# Jelly Lab
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔버로 격자 입자의 거리와 체적을 계산하고,
+격자 바인딩으로 표면 메시를 변형합니다.
 
-Currently, two official plugins are available:
+다른 세션에서 이어서 작업하려면 먼저 [개발 현황과 인수인계](docs/DEVELOPMENT_STATUS.md)를 확인하세요.
+공통 작업 안내는 루트 [AGENTS.md](AGENTS.md)에 있습니다.
+추가 개발 계획은 [개발 로드맵](docs/ROADMAP.md)에 우선순위와 완료 기준으로 정리했습니다.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 실행
 
-## React Compiler
+저장소의 `.nvmrc`에 지정된 Node.js를 사용합니다.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+npm ci
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+터미널에 표시된 주소로 접속합니다.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## 조작
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- 젤리를 드래그해 당기고, 버튼을 놓아 해제합니다.
+- 빈 공간 드래그로 카메라를 회전하고 휠로 확대·축소합니다.
+- 부드러움 / 기본 / 단단함 프리셋을 선택할 수 있습니다. 변경 시 처음 위치로 돌아갑니다.
+- ‘일시정지’ 중에도 카메라를 움직일 수 있습니다. ‘처음으로’는 카메라와 일시정지 상태를 유지합니다.
+- 재생 속도는 0.25배 / 0.5배 / 1배 중 선택합니다. 일시정지 중 ‘한 스텝’을 누르면 1/60초씩 진행합니다.
+- ‘밀기 낙하’와 ‘회전 낙하’는 선택한 프리셋을 처음 위치로 되돌리고, 정해진 초기 속도로 실험을 시작합니다.
+  일시정지 중에는 비활성화되며, 재생 속도·마찰·카메라는 유지합니다.
+- 다른 탭으로 이동하면 계산과 잡기가 중단됩니다. 돌아오면 숨겨진 시간의 물리를 건너뛰고 이전 실행 상태로 이어집니다.
+- ‘바닥 마찰’을 켜면 접촉 중 미끄러짐과 회전이 줄어듭니다. 설정은 리셋 후에도 유지됩니다.
+- ‘진단 보기’에서 체적 오차, 뒤집힌 사면체 수, 운동에너지와 Y축 각운동량을 확인할 수 있습니다.
+  입자 표시를 끄거나 기록을 CSV로 저장할 수 있습니다. 리셋 시 이전 기록은 비워집니다.
 
+## 검증
+
+```sh
+npm run test
+npm run lint
+npm run build
+npm run physics:measure
 ```
+
+측정 명령은 브라우저 없이 기본 젤리를 30초 낙하시키고 각운동량 보정 ON/OFF를 비교합니다.
+기본 출력은 `docs/physics/current-measurement.json`입니다.
+
+측정 조건, 이전 PBD/XPBD 기준값, 마찰과 잡기 구현 설명은 [물리 실험 가이드](docs/physics/README.md)를 참고하세요.
+현재 접촉은 수평 바닥만 지원하며, 자기 충돌과 젤리 사이 충돌은 지원하지 않습니다.
+
+## 브라우저 확인
+
+진단 표시와 CSV 저장, 표면의 서로 다른 위치에서 잡기, 마찰 ON/OFF의 차이를 확인합니다.
+일시정지 상태에서 프리셋을 바꾸거나 리셋한 뒤, 재개 시 움직임이 갑자기 튀지 않는지도 확인합니다.
+재질·조명의 최종 인상과 프레임 속도는 실행 환경에서 직접 확인합니다.
