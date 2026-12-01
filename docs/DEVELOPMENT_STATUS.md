@@ -25,6 +25,9 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
   pre-push 훅이 `build`를 실행한다.
 - PR은 만들지 않았고 배포도 하지 않았다. 호스팅·빌드 경로는 아직 정하지 않았다.
 - 커밋 범위에 `dist/`나 측정 재실행 출력(`docs/physics/current-measurement.json`)은 포함하지 않는다.
+- 리뷰·전달용 압축 파일도 버전 관리에서 제외한다(`.gitignore`의 `*.zip` 등). 필요하면 저장소 밖에서 주고받는다.
+  `f06d304`에 커밋된 `jelly-lab-interaction-review.zip`은 추적에서 빼고 파일도 지웠다.
+  사용자 판단에 따라 히스토리는 재작성하지 않았으므로, 그 커밋 시점에는 파일이 남아 있다.
 
 ## 구현 완료 사항
 
