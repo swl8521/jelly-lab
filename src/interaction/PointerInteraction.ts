@@ -1,19 +1,18 @@
 import * as THREE from "three";
-import type { Particle } from "../physics/Particle";
+import type { VertexBinding } from "../physics/deformation/LatticeDeformer";
 import type { PhysicsWorld } from "../physics/PhysicsWorld";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
 
 export class PointerInteraction {
+  private enabled = true;
   private readonly camera: THREE.Camera;
   private readonly domElement: HTMLElement;
   private readonly mesh: THREE.Mesh;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private readonly particles: readonly Particle[];
 
-  private selectedParticle: Particle | null = null;
   private activePointerId: number | null = null;
   private readonly dragPlane = new THREE.Plane();
   private readonly planeNormal = new THREE.Vector3();
@@ -22,6 +21,7 @@ export class PointerInteraction {
   private readonly dragTarget = new THREE.Vector3();
 
   private readonly physicsWorld: PhysicsWorld;
+  private readonly getBinding: (intersection: THREE.Intersection) => VertexBinding | null;
   private grabConstraint: GrabConstraint | null = null;
   private readonly physicsTarget = new Vector3();
 
@@ -33,21 +33,21 @@ export class PointerInteraction {
     camera: THREE.Camera,
     domElement: HTMLElement,
     mesh: THREE.Mesh,
-    particles: readonly Particle[],
+    privateBinding: (intersection: THREE.Intersection) => VertexBinding | null,
     physicsWorld: PhysicsWorld,
     onGrabStateChange: (isGrabbing: boolean) => void,
   ) {
     this.camera = camera;
     this.domElement = domElement;
     this.mesh = mesh;
-    this.particles = particles;
+    this.getBinding = privateBinding;
     this.physicsWorld = physicsWorld;
     this.onGrabStateChange = onGrabStateChange;
 
     this.domElement.addEventListener(
       "pointerdown",
       this.onPointerDown,
-      true,
+      { capture: true },
     );
 
     this.domElement.addEventListener(
@@ -71,31 +71,6 @@ export class PointerInteraction {
     );
   }
 
-  private findNearestParticle(
-    point: THREE.Vector3,
-  ): Particle | null {
-    let nearestParticle: Particle | null = null;
-    let minDistanceSquared = Infinity;
-
-    for (const particle of this.particles) {
-      if (particle.isFixed) continue;
-
-      const dx = particle.position.x - point.x;
-      const dy = particle.position.y - point.y;
-      const dz = particle.position.z - point.z;
-
-      const distanceSquared =
-        dx * dx + dy * dy + dz * dz;
-
-      if (distanceSquared < minDistanceSquared) {
-        minDistanceSquared = distanceSquared;
-        nearestParticle = particle;
-      }
-    }
-
-    return nearestParticle;
-  }
-
   private updatePointer(event: PointerEvent): void {
     const rect = this.domElement.getBoundingClientRect();
 
@@ -109,6 +84,7 @@ export class PointerInteraction {
   private readonly onPointerDown = (
     event: PointerEvent,
   ): void => {
+    if (!this.enabled) return;
     if (event.button !== 0) return;
     if (this.activePointerId !== null) return;
 
@@ -128,13 +104,9 @@ export class PointerInteraction {
 
     const intersection = intersections[0];
 
-    const particle = this.findNearestParticle(
-      intersection.point,
-    );
+    const binding = this.getBinding(intersection);
+    if (!binding || !binding.particles.some((particle, i) => !particle.isFixed && binding.weights[i] > 0)) return;
 
-    if (!particle) return;
-
-    this.selectedParticle = particle;
     this.activePointerId = event.pointerId;
 
     // 카메라 방향을 평면의 법선으로 사용
@@ -146,30 +118,18 @@ export class PointerInteraction {
       intersection.point,
     );
 
-    // 클릭 위치와 Particle 위치 사이의 차이 저장
+    this.physicsTarget.set(0, 0, 0);
+    binding.particles.forEach((particle, i) => {
+      this.physicsTarget.x += binding.weights[i] * particle.position.x;
+      this.physicsTarget.y += binding.weights[i] * particle.position.y;
+      this.physicsTarget.z += binding.weights[i] * particle.position.z;
+    });
     this.grabOffset.set(
-      particle.position.x - intersection.point.x,
-      particle.position.y - intersection.point.y,
-      particle.position.z - intersection.point.z,
+      this.physicsTarget.x - intersection.point.x,
+      this.physicsTarget.y - intersection.point.y,
+      this.physicsTarget.z - intersection.point.z,
     );
-
-    this.dragTarget.set(
-      particle.position.x,
-      particle.position.y,
-      particle.position.z,
-    );
-
-    this.physicsTarget.set(
-      this.dragTarget.x,
-      this.dragTarget.y,
-      this.dragTarget.z,
-    );
-
-    this.grabConstraint = new GrabConstraint(
-      particle,
-      this.physicsTarget,
-      0.5,
-    );
+    this.grabConstraint = new GrabConstraint(binding, this.physicsTarget);
 
     this.physicsWorld.addConstraint(
       this.grabConstraint,
@@ -184,7 +144,8 @@ export class PointerInteraction {
   private readonly onPointerMove = (
     event: PointerEvent,
   ): void => {
-    if (!this.selectedParticle) return;
+    if (!this.enabled) return;
+    if (!this.grabConstraint) return;
     if (event.pointerId !== this.activePointerId) return;
 
     this.updatePointer(event);
@@ -227,7 +188,6 @@ export class PointerInteraction {
       this.grabConstraint = null;
     }
 
-    this.selectedParticle = null;
     this.activePointerId = null;
 
     if (wasGrabbing) {
@@ -253,11 +213,24 @@ export class PointerInteraction {
     }
   };
 
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) this.cancelGrab();
+  }
+
+  private cancelGrab(): void {
+    const pointerId = this.activePointerId;
+    this.releaseGrab();
+    if (pointerId !== null && this.domElement.hasPointerCapture(pointerId)) {
+      this.domElement.releasePointerCapture(pointerId);
+    }
+  }
+
   dispose(): void {
     this.domElement.removeEventListener(
       "pointerdown",
       this.onPointerDown,
-      true,
+      { capture: true },
     );
 
     this.domElement.removeEventListener(
@@ -280,15 +253,6 @@ export class PointerInteraction {
       this.onPointerUp,
     );
 
-    const pointerId = this.activePointerId;
-
-    this.releaseGrab();
-
-    if (
-      pointerId !== null &&
-      this.domElement.hasPointerCapture(pointerId)
-    ) {
-      this.domElement.releasePointerCapture(pointerId);
-    }
+    this.cancelGrab();
   }
 }
