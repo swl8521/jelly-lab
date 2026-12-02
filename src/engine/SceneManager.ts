@@ -7,8 +7,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
-import { DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
 import { ParticleColorField } from "../objects/ParticleColorField";
+import { PieceVisualizer } from "../objects/PieceVisualizer";
+import { JellyGrowth } from "../physics/JellyGrowth";
+import { JellyPieces } from "../physics/JellyPieces";
+import { DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
 import { TONE_MAPPING_EXPOSURE } from "../objects/colorPreview";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
@@ -33,6 +36,9 @@ export class SceneManager {
     // keep working.
     this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
+    this.growth.clear();
+    this.pieces.clear();
+    this.pieceVisualizer.update(this.pieces.pieces);
 
     // The scene holds only what the room says it holds, so the lab's own
     // jelly goes before it can appear for a moment.
@@ -64,6 +70,8 @@ export class SceneManager {
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
+    // Morsels sit still until they are eaten, so they need no interpolation.
+    this.pieceVisualizer.update(snapshot.pieces);
   }
 
   /**
@@ -154,6 +162,10 @@ export class SceneManager {
   private jellies: Jelly[] = [];
   private colorField = new ParticleColorField();
   private colorMixingEnabled = true;
+  /** The lab grows its own jellies; the room is grown on the server. */
+  private readonly growth = new JellyGrowth();
+  private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
+  private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
   private readonly pickPointer = new THREE.Vector2();
   private readonly controls: OrbitControls;
@@ -260,6 +272,11 @@ export class SceneManager {
     this.setupGround();
     this.setupWalls();
 
+    this.pieceVisualizer = new PieceVisualizer(this.pieces.radius);
+    this.scene.add(this.pieceVisualizer.mesh);
+    this.pieces.refill();
+    this.pieceVisualizer.update(this.pieces.pieces);
+
     this.setupJellies();
     // Elastic to begin with, so nothing sticks or mixes until clay is chosen.
     this.setShapeRelaxationEnabled(this.session.shapeRelaxationEnabled);
@@ -294,6 +311,9 @@ export class SceneManager {
     });
 
     // Every jelly starts its own colour; bonds are what spread them.
+    this.growth.clear();
+    this.bodies.forEach((body) => this.growth.add(body.bodyId, body));
+
     this.colorField = new ParticleColorField(
       this.jellies.map((jelly, index) => ({
         particles: this.bodies[index].lattice.getParticles(),
@@ -409,6 +429,7 @@ export class SceneManager {
     const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));
     this.scene.add(jelly.mesh);
     this.jellies.push(jelly);
+    this.growth.add(body.bodyId, body);
     this.colorField.assign(body.lattice.getParticles(), jelly.appearanceColor);
 
     const visualizer = new ParticleVisualizer(body.lattice.getParticles());
@@ -431,7 +452,10 @@ export class SceneManager {
     if (!body) return false;
 
     const particles = body.lattice.getParticles();
+    const removedId = body.bodyId;
     if (!this.session.removeJelly(index)) return false;
+
+    this.growth.forget(removedId);
 
     this.colorField.forget(particles);
     this.jellies.splice(index, 1).forEach((jelly) => jelly.dispose());
@@ -477,6 +501,21 @@ export class SceneManager {
     this.simulationTime += dt;
     // Mixing follows the physics step, not the frame rate, so it is the same
     // at any playback speed.
+    if (!this.sharedBuffer) {
+      this.growth.advance(this.physicsWorld, dt, DEMO_BODY_COLLISION_RADIUS);
+
+      const fed = this.pieces.collect(
+        this.physicsWorld,
+        this.bodies.map((body) => body.bodyId),
+      );
+
+      for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
+      if (fed.length > 0) {
+        this.pieces.refill();
+        this.pieceVisualizer.update(this.pieces.pieces);
+      }
+    }
+
     if (this.colorMixingEnabled) {
       this.colorField.diffuse(this.physicsWorld.getBonds(), dt);
       // Through each jelly as well, or colour that crossed a seam would stay
@@ -619,6 +658,7 @@ export class SceneManager {
 
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
+    this.pieceVisualizer.dispose();
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {

@@ -165,8 +165,17 @@ describe("who owns which jelly", () => {
 });
 
 describe("pushing a jelly with the keyboard", () => {
+  /** Same morsels in the same places, so two rooms can be compared. */
+  function steadyRandom() {
+    let seed = 1;
+    return () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+  }
+
   function roomWithJelly() {
-    const world = new SharedWorld();
+    const world = new SharedWorld({ random: steadyRandom() });
     world.addJelly("mine");
     for (let i = 0; i < 60 * 6; i++) world.advance(1 / 60);
     return world;
@@ -412,4 +421,90 @@ describe("running the view between snapshots", () => {
     // Matched by id: the new jelly has no earlier frame to come from.
     expect(sampled?.[1].positions).toEqual(after.bodies[1].positions);
   });
+});
+
+describe("growing on the morsels in the room", () => {
+  /** The floor is 5 wide either way here, so 0.7 and 0.5 mean x=2, z=0. */
+  const ON_THE_FIRST_JELLY = [0.7, 0.5];
+  const IN_THE_FAR_CORNER = [0, 0];
+
+  function placing(values: readonly number[]): () => number {
+    let i = 0;
+    return () => values[i++ % values.length];
+  }
+
+  function widthOf(world: SharedWorld): number {
+    const body = world.snapshot().bodies[0];
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = 0; i < body.positions.length; i += 3) {
+      low = Math.min(low, body.positions[i]);
+      high = Math.max(high, body.positions[i]);
+    }
+    return high - low;
+  }
+
+  it("puts morsels out for people to find, and says where in the snapshot", () => {
+    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+    const snapshot = world.snapshot();
+
+    expect(snapshot.version).toBe(3);
+    expect(snapshot.pieces.length).toBeGreaterThan(0);
+    expect(snapshot.pieces[0].y).toBeGreaterThan(0);
+    expect(isSharedSnapshot(snapshot)).toBe(true);
+    // A reader that trusts the list would draw a morsel at nowhere.
+    expect(isSharedSnapshot({ ...snapshot, pieces: [{ id: 1, x: NaN, y: 0, z: 0 }] })).toBe(false);
+    expect(isSharedSnapshot({ ...snapshot, pieces: [{ x: 0, y: 0, z: 0 }] })).toBe(false);
+  });
+
+  it("hands a copy of the morsels out rather than the room's own list", () => {
+    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+
+    const first = world.snapshot();
+    first.pieces[0].x = 999;
+
+    expect(world.snapshot().pieces[0].x).not.toBe(999);
+  });
+
+  it("grows the jelly that lands on them, and puts more out", () => {
+    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    world.addJelly("mine");
+
+    const before = widthOf(world);
+    const count = world.snapshot().pieces.length;
+    const ids = world.snapshot().pieces.map((piece) => piece.id);
+
+    for (let i = 0; i < 60 * 4; i++) world.advance(1 / 60);
+
+    expect(widthOf(world)).toBeGreaterThan(before * 1.05);
+    // The floor is kept stocked, with morsels that were not the eaten ones.
+    expect(world.snapshot().pieces).toHaveLength(count);
+    expect(world.snapshot().pieces.some((piece) => ids.includes(piece.id))).toBe(false);
+  }, 20000);
+
+  it("leaves the morsels alone when nothing is near them", () => {
+    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+    world.addJelly("mine");
+
+    const before = widthOf(world);
+    const ids = world.snapshot().pieces.map((piece) => piece.id);
+
+    for (let i = 0; i < 60 * 4; i++) world.advance(1 / 60);
+
+    expect(widthOf(world)).toBeCloseTo(before, 1);
+    expect(world.snapshot().pieces.map((piece) => piece.id)).toEqual(ids);
+  }, 20000);
+
+  it("scatters a fresh floor on reset", () => {
+    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    world.addJelly("mine");
+    for (let i = 0; i < 60 * 2; i++) world.advance(1 / 60);
+
+    const before = world.snapshot().pieces.map((piece) => piece.id);
+    world.reset();
+    const after = world.snapshot().pieces;
+
+    expect(after).toHaveLength(before.length);
+    expect(after.some((piece) => before.includes(piece.id))).toBe(false);
+  }, 20000);
 });

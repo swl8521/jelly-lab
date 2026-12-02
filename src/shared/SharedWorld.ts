@@ -1,5 +1,9 @@
 import { SimulationSession } from "../engine/SimulationSession";
-import { DEMO_WALL_HALF_EXTENT, MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
+import {
+  DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT, MAX_DEMO_JELLY_COUNT,
+} from "../physics/createDemoSimulation";
+import { JellyGrowth } from "../physics/JellyGrowth";
+import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
 import type { Particle } from "../physics/Particle";
@@ -14,13 +18,15 @@ export interface SharedBodySnapshot {
 }
 
 export interface SharedSnapshot {
-  version: 2;
+  version: 3;
   epoch: number;
   sequence: number;
   step: number;
   simulationTime: number;
   stepMs: number;
   bodies: SharedBodySnapshot[];
+  /** Morsels on the floor; touching one makes a jelly bigger. */
+  pieces: JellyPiece[];
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
 }
@@ -44,6 +50,8 @@ export class SharedWorld {
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<string, { bodyId: string; constraint: GrabConstraint }>();
   private readonly colorByBody = new Map<string, number>();
+  private readonly growth = new JellyGrowth();
+  private readonly pieces: JellyPieces;
   private readonly ownerNumbers = new Map<string, number>();
   private nextOwnerNumber = 1;
   private epoch = 0;
@@ -51,7 +59,16 @@ export class SharedWorld {
   private step = 0;
   private stepMs = 0;
 
-  constructor() {
+  /**
+   * `random` is for tests: where the morsels land decides which jelly grows,
+   * so two rooms only behave alike if they scatter them alike.
+   */
+  constructor(options: { random?: () => number } = {}) {
+    this.pieces = new JellyPieces({
+      extent: DEMO_WALL_HALF_EXTENT - 2,
+      random: options.random,
+    });
+
     // The room is elastic jelly: they bump into each other and do not stick.
     // The factory leaves bonding on, and unlike the lab there is no material
     // choice here to turn it off, so it is set once up front.
@@ -59,6 +76,7 @@ export class SharedWorld {
     this.session.setShapeRelaxationEnabled(false);
     // The room belongs to whoever is in it: it starts with nothing of its own.
     this.session.removeJelly(0);
+    this.pieces.refill();
   }
 
   /** The number other clients see for this token, assigned on first sight. */
@@ -94,6 +112,7 @@ export class SharedWorld {
     // shows the jelly in that client's colour.
     this.ownerNumber(token);
     this.ownerByBody.set(added.bodyId, token);
+    this.growth.add(added.bodyId, added);
     return added.bodyId;
   }
 
@@ -112,6 +131,7 @@ export class SharedWorld {
 
       this.ownerByBody.delete(bodyId);
       this.colorByBody.delete(bodyId);
+      this.growth.forget(bodyId);
       removed++;
     }
 
@@ -223,6 +243,9 @@ export class SharedWorld {
   reset(): void {
     this.grabs.clear();
     this.colorByBody.clear();
+    this.growth.clear();
+    this.pieces.clear();
+    this.pieces.refill();
     // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
@@ -233,10 +256,20 @@ export class SharedWorld {
   }
 
   advance(seconds: number): void {
-    this.session.advance(seconds, () => {
+    this.session.advance(seconds, (dt) => {
       this.step++;
+      this.growth.advance(this.session.simulation.world, dt, DEMO_BODY_COLLISION_RADIUS);
     });
     this.stepMs = this.session.lastStepMs;
+
+    const world = this.session.simulation.world;
+    const fed = this.pieces.collect(
+      world,
+      this.session.simulation.bodies.map((body) => body.bodyId),
+    );
+
+    for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
+    if (fed.length > 0) this.pieces.refill();
   }
 
   snapshot(you?: number): SharedSnapshot {
@@ -254,13 +287,14 @@ export class SharedWorld {
     });
 
     const snapshot: SharedSnapshot = {
-      version: 2,
+      version: 3,
       epoch: this.epoch,
       sequence: ++this.sequence,
       step: this.step,
       simulationTime: this.step / 60,
       stepMs: this.stepMs,
       bodies,
+      pieces: this.pieces.pieces.map((piece) => ({ ...piece })),
     };
 
     if (you !== undefined) snapshot.you = you;
@@ -280,17 +314,27 @@ function isBody(value: unknown): value is SharedBodySnapshot {
     && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
 }
 
+function isPiece(value: unknown): value is JellyPiece {
+  if (!value || typeof value !== "object") return false;
+  const piece = value as JellyPiece;
+
+  return Number.isSafeInteger(piece.id) && piece.id > 0
+    && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
+}
+
 export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
   if (!value || typeof value !== "object") return false;
   const snapshot = value as SharedSnapshot;
 
-  return snapshot.version === 2
+  return snapshot.version === 3
     && [snapshot.epoch, snapshot.sequence, snapshot.step]
       .every((n) => Number.isSafeInteger(n) && n >= 0)
     && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
     && Array.isArray(snapshot.bodies)
     && snapshot.bodies.length <= MAX_DEMO_JELLY_COUNT
     && snapshot.bodies.every(isBody)
+    && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
+    && snapshot.pieces.every(isPiece)
     && (snapshot.you === undefined
       || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
 }
