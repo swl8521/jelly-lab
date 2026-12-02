@@ -54,3 +54,60 @@ export function toneMappedPreview(
 
   return `#${mapped.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** Smallest albedo whose tone mapped result reaches `target`, by bisection. */
+function inverseAces(target: number, exposure: number): number {
+  if (target <= 0) return 0;
+
+  let low = 0;
+  let high = 1;
+
+  // A closed form exists but is easy to get wrong at the roll-off; bisection
+  // runs once per colour, never per frame.
+  for (let i = 0; i < 60; i++) {
+    const middle = (low + high) / 2;
+    if (acesFilmic(middle * exposure) < target) low = middle;
+    else high = middle;
+  }
+
+  return high;
+}
+
+/**
+ * The material colour that reaches the screen as `color`.
+ *
+ * The inverse of {@link toneMappedPreview}: the renderer lightens and
+ * desaturates, so the material is given something deeper to start from and
+ * the drawn jelly matches the colour that was chosen.
+ *
+ * Bright colours can run out of room. Tone mapping rolls the top off, so some
+ * of them cannot be reached even with a fully white channel; those clamp and
+ * land a few levels short. The same approximation as the preview applies:
+ * reflections and transmission are not modelled.
+ */
+export function inverseToneMapped(
+  color: number,
+  exposure: number = TONE_MAPPING_EXPOSURE,
+): number {
+  const channels = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+
+  const corrected = channels.map((channel) => {
+    const wanted = srgbToLinear(channel / 255);
+    const albedo = inverseAces(wanted, exposure);
+    return Math.round(Math.min(1, Math.max(0, linearToSrgb(albedo))) * 255);
+  });
+
+  return (corrected[0] << 16) | (corrected[1] << 8) | corrected[2];
+}
+
+/** A slightly deeper version of a colour, for the inner glow. */
+export function deriveAttenuation(color: number): number {
+  const channels = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+
+  const deeper = channels.map((channel) => {
+    const linear = srgbToLinear(channel / 255) * 0.82;
+    return Math.round(linearToSrgb(linear) * 255);
+  });
+
+  return (deeper[0] << 16) | (deeper[1] << 8) | deeper[2];
+}

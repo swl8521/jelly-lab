@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { Jelly, jellyAppearances } from "./Jelly";
 import { ParticleColorField } from "./ParticleColorField";
+import { inverseToneMapped } from "./colorPreview";
 import { ParticleLattice } from "../physics/ParticleLattice";
 import { BondConstraint, defaultBondSettings } from "../physics/constraints/BondConstraint";
 
@@ -35,11 +36,12 @@ describe("jelly surface colours", () => {
     }
   });
 
-  it("should start every vertex at the jelly's own colour", () => {
+  it("should start every vertex at the jelly's compensated colour", () => {
     const { jelly } = createJelly();
 
     try {
-      const expected = new THREE.Color(jellyAppearances[0].color);
+      // Deeper than the palette entry, so the renderer draws the palette colour.
+      const expected = new THREE.Color(inverseToneMapped(jellyAppearances[0].color));
       const colors = jelly.mesh.geometry.getAttribute("color");
 
       for (let i = 0; i < colors.count; i++) {
@@ -58,7 +60,7 @@ describe("jelly surface colours", () => {
     try {
       jelly.updateColors(field, lattice.getParticles());
 
-      const expected = new THREE.Color(jellyAppearances[0].attenuationColor);
+      const expected = new THREE.Color(inverseToneMapped(jellyAppearances[0].attenuationColor));
       const glow = jelly.mesh.material.attenuationColor;
 
       expect(glow.r).toBeCloseTo(expected.r, 9);
@@ -102,7 +104,7 @@ describe("jelly surface colours", () => {
         return bond;
       });
 
-      const before = new THREE.Color(jellyAppearances[0].color);
+      const before = new THREE.Color(inverseToneMapped(jellyAppearances[0].color));
 
       for (let i = 0; i < 300; i++) mixing.diffuse(bonds, DELTA_TIME);
       expect(jelly.updateColors(mixing, mine)).toBe(true);
@@ -112,7 +114,7 @@ describe("jelly surface colours", () => {
       expect(colors.getX(0)).toBeLessThan(before.r);
 
       // The glow moved with the surface instead of contradicting it.
-      const base = new THREE.Color(jellyAppearances[0].attenuationColor);
+      const base = new THREE.Color(inverseToneMapped(jellyAppearances[0].attenuationColor));
       expect(jelly.mesh.material.attenuationColor.b).toBeGreaterThan(base.b);
     } finally {
       jelly.dispose();

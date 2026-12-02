@@ -172,3 +172,20 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.color-custom {
+  position: relative;
+  overflow: hidden;
+  background: conic-gradient(#ea86ad, #f0d58c, #a8d8a0, #7fc8d8, #b9a3df, #ea86ad);
+}
+
+.color-custom input {
+  position: absolute;
+  inset: -25%;
+  width: 150%;
+  height: 150%;
+  padding: 0;
+  border: none;
+  opacity: 0;
+  cursor: pointer;
+}

@@ -8,6 +8,7 @@ import {
   type VertexBinding,
 } from "../physics/deformation/LatticeDeformer";
 import type { ParticleColorField, Rgb } from "./ParticleColorField";
+import { inverseToneMapped } from "./colorPreview";
 
 /** Surface and inner-glow colors of one jelly. */
 export interface JellyAppearance {
@@ -91,8 +92,12 @@ export class Jelly {
 
     // The jelly's colour lives in the vertices, so mixing can show a gradient
     // across a merged seam. A white base leaves the vertex colour as it is.
-    this.baseColor = new THREE.Color(appearance.color);
-    this.attenuationBase = new THREE.Color(appearance.attenuationColor);
+    //
+    // The material is given a deeper colour than the one that was chosen: the
+    // renderer lightens and desaturates, so compensating here is what makes
+    // the drawn jelly match the swatch.
+    this.baseColor = new THREE.Color(inverseToneMapped(appearance.color));
+    this.attenuationBase = new THREE.Color(inverseToneMapped(appearance.attenuationColor));
 
     const colors = new Float32Array(positions.count * 3);
     for (let i = 0; i < positions.count; i++) {
@@ -167,8 +172,8 @@ export class Jelly {
 
   /** Repaints the jelly in another colour, discarding whatever it had mixed. */
   setAppearance(appearance: JellyAppearance): void {
-    this.baseColor.set(appearance.color);
-    this.attenuationBase.set(appearance.attenuationColor);
+    this.baseColor.set(inverseToneMapped(appearance.color));
+    this.attenuationBase.set(inverseToneMapped(appearance.attenuationColor));
     this.mesh.material.attenuationColor.copy(this.attenuationBase);
     // Force the next repaint: the field's version has not changed by itself.
     this.lastColorVersion = -1;
