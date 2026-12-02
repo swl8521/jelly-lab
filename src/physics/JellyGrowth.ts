@@ -11,6 +11,8 @@ interface Growing {
   /** Applied so far, so each step only has to apply the difference. */
   applied: number;
   wanted: number;
+  /** How many morsels it has taken, for telling the eater how it is going. */
+  fed: number;
 }
 
 /**
@@ -44,7 +46,7 @@ export class JellyGrowth {
   /** Starts tracking a jelly at its built size. */
   add(bodyId: string, body: JellyBody): void {
     if (this.growing.has(bodyId)) return;
-    this.growing.set(bodyId, { body, applied: 1, wanted: 1 });
+    this.growing.set(bodyId, { body, applied: 1, wanted: 1, fed: 0 });
   }
 
   forget(bodyId: string): void {
@@ -58,6 +60,30 @@ export class JellyGrowth {
   /** Edge length relative to the size the jelly was built at. */
   scaleOf(bodyId: string): number {
     return this.growing.get(bodyId)?.applied ?? 1;
+  }
+
+  /** Morsels taken so far. */
+  fedCountOf(bodyId: string): number {
+    return this.growing.get(bodyId)?.fed ?? 0;
+  }
+
+  /**
+   * How many morsels of this size make a jelly full.
+   *
+   * Volume goes as the cube of the edge, so each one widens the jelly by far
+   * less than it adds: a count is the only honest way to say how far along
+   * eating is, because the width barely moves per bite.
+   */
+  piecesToFull(volumeFraction: number): number {
+    if (!Number.isFinite(volumeFraction) || volumeFraction <= 0) {
+      throw new Error("Volume fraction must be finite and positive");
+    }
+    return Math.ceil(Math.log(this.maxScale) / (Math.log(1 + volumeFraction) / 3));
+  }
+
+  /** The widest a jelly here may get, measured along one edge. */
+  get limit(): number {
+    return this.maxScale;
   }
 
   isFull(bodyId: string): boolean {
@@ -77,6 +103,7 @@ export class JellyGrowth {
 
     const wanted = state.wanted * Math.cbrt(1 + volumeFraction);
     state.wanted = Math.min(this.maxScale, wanted);
+    state.fed++;
 
     return true;
   }

@@ -448,7 +448,7 @@ describe("growing on the morsels in the room", () => {
     const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
     const snapshot = world.snapshot();
 
-    expect(snapshot.version).toBe(3);
+    expect(snapshot.version).toBe(4);
     expect(snapshot.pieces.length).toBeGreaterThan(0);
     expect(snapshot.pieces[0].y).toBeGreaterThan(0);
     expect(isSharedSnapshot(snapshot)).toBe(true);
@@ -465,6 +465,30 @@ describe("growing on the morsels in the room", () => {
 
     expect(world.snapshot().pieces[0].x).not.toBe(999);
   });
+
+  it("says how big a jelly is and how far along eating is", () => {
+    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    world.addJelly("mine");
+
+    const fresh = world.snapshot();
+    expect(fresh.bodies[0].scale).toBe(1);
+    expect(fresh.bodies[0].fed).toBe(0);
+    // A morsel adds 12% of a jelly's volume, and the limit is eight times it.
+    expect(fresh.piecesToFull).toBe(19);
+    expect(fresh.scaleLimit).toBe(2);
+
+    for (let i = 0; i < 60 * 4; i++) world.advance(1 / 60);
+
+    const after = world.snapshot();
+    expect(after.bodies[0].fed).toBeGreaterThan(0);
+    expect(after.bodies[0].scale).toBeGreaterThan(1);
+    expect(isSharedSnapshot(after)).toBe(true);
+    // A readout a viewer would draw as a bar past its own end.
+    expect(isSharedSnapshot({ ...after, piecesToFull: 0 })).toBe(false);
+    expect(isSharedSnapshot({
+      ...after, bodies: [{ ...after.bodies[0], scale: NaN }],
+    })).toBe(false);
+  }, 20000);
 
   it("grows the jelly that lands on them, and puts more out", () => {
     const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });

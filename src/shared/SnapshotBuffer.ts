@@ -49,6 +49,10 @@ export class SnapshotBuffer {
         positions: body.positions.map(
           (position, index) => start.positions[index] * (1 - alpha) + position * alpha,
         ),
+        // Size is a readout rather than something drawn, so the latest value
+        // is what to show. Sliding it between frames would only lag it.
+        scale: body.scale,
+        fed: body.fed,
       };
     });
   }

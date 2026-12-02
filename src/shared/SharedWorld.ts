@@ -15,10 +15,14 @@ export interface SharedBodySnapshot {
   /** Chosen colour, or null to let the viewer use the owner's own. */
   color: number | null;
   positions: number[];
+  /** Edge length relative to the size it was built at. */
+  scale: number;
+  /** Morsels this jelly has eaten. */
+  fed: number;
 }
 
 export interface SharedSnapshot {
-  version: 3;
+  version: 4;
   epoch: number;
   sequence: number;
   step: number;
@@ -27,6 +31,10 @@ export interface SharedSnapshot {
   bodies: SharedBodySnapshot[];
   /** Morsels on the floor; touching one makes a jelly bigger. */
   pieces: JellyPiece[];
+  /** How many morsels take a jelly from its built size to the limit. */
+  piecesToFull: number;
+  /** The widest a jelly in this room may get, along one edge. */
+  scaleLimit: number;
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
 }
@@ -283,11 +291,13 @@ export class SharedWorld {
         positions: body.lattice.getParticles().flatMap(
           (particle) => [particle.position.x, particle.position.y, particle.position.z],
         ),
+        scale: this.growth.scaleOf(body.bodyId),
+        fed: this.growth.fedCountOf(body.bodyId),
       };
     });
 
     const snapshot: SharedSnapshot = {
-      version: 3,
+      version: 4,
       epoch: this.epoch,
       sequence: ++this.sequence,
       step: this.step,
@@ -295,6 +305,8 @@ export class SharedWorld {
       stepMs: this.stepMs,
       bodies,
       pieces: this.pieces.pieces.map((piece) => ({ ...piece })),
+      piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
+      scaleLimit: this.growth.limit,
     };
 
     if (you !== undefined) snapshot.you = you;
@@ -311,7 +323,9 @@ function isBody(value: unknown): value is SharedBodySnapshot {
     && (body.color === null
       || (Number.isSafeInteger(body.color) && body.color >= 0 && body.color <= 0xffffff))
     && Array.isArray(body.positions) && body.positions.length === 192
-    && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
+    && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000)
+    && Number.isFinite(body.scale) && body.scale >= 1 && body.scale <= 16
+    && Number.isSafeInteger(body.fed) && body.fed >= 0;
 }
 
 function isPiece(value: unknown): value is JellyPiece {
@@ -326,7 +340,7 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
   if (!value || typeof value !== "object") return false;
   const snapshot = value as SharedSnapshot;
 
-  return snapshot.version === 3
+  return snapshot.version === 4
     && [snapshot.epoch, snapshot.sequence, snapshot.step]
       .every((n) => Number.isSafeInteger(n) && n >= 0)
     && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
@@ -335,6 +349,8 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
     && snapshot.bodies.every(isBody)
     && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
     && snapshot.pieces.every(isPiece)
+    && Number.isSafeInteger(snapshot.piecesToFull) && snapshot.piecesToFull > 0
+    && Number.isFinite(snapshot.scaleLimit) && snapshot.scaleLimit >= 1
     && (snapshot.you === undefined
       || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
 }

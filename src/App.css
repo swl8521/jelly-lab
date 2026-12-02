@@ -260,6 +260,28 @@
   right: 12px;
 }
 
+.growth {
+  display: grid;
+  gap: 0.3rem;
+}
+
+/* A bar because the number barely moves per morsel: one bite is about 1.04x
+   along an edge, which reads as nothing happening. */
+.growth-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(104, 120, 140, 0.18);
+}
+
+.growth-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #3fa96b;
+  transition: width 0.2s ease-out;
+}
+
 .connection-dot {
   width: 0.55rem;
   height: 0.55rem;

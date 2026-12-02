@@ -252,6 +252,32 @@ export default function SharedViewer() {
           내 젤리 색상
         </p>
       )}
+      {myBody && snapshot && (
+        <div className="growth">
+          <p className="lab-help">
+            내 젤리 크기 {myBody.scale.toFixed(2)}배 / 최대 {snapshot.scaleLimit}배
+          </p>
+          <div
+            className="growth-bar"
+            role="progressbar"
+            aria-label="내 젤리가 자란 정도"
+            aria-valuemin={0}
+            aria-valuemax={snapshot.piecesToFull}
+            aria-valuenow={Math.min(myBody.fed, snapshot.piecesToFull)}
+          >
+            <span
+              style={{
+                width: `${Math.min(100, (myBody.fed / snapshot.piecesToFull) * 100)}%`,
+              }}
+            />
+          </div>
+          <p className="lab-help">
+            {myBody.fed >= snapshot.piecesToFull
+              ? "다 자랐어요. 더 먹어도 커지지 않아요."
+              : `먹은 조각 ${myBody.fed} / ${snapshot.piecesToFull}`}
+          </p>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       <p className="lab-help">
         내 젤리는 드래그나 방향키(WASD)로 움직여요. 빈 공간을 끌면 화면이 돌고,

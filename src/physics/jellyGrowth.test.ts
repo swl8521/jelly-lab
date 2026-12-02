@@ -140,10 +140,33 @@ describe("growing a jelly", () => {
     expect(sim.world.isBodySleeping(sim.bodyId)).toBe(false);
   }, 20000);
 
+  it("counts the morsels and says how many make it full", () => {
+    const sim = createDemoSimulation("standard", 1);
+    const growth = new JellyGrowth();
+    growth.add(sim.bodyId, sim.bodies[0]);
+
+    expect(growth.fedCountOf(sim.bodyId)).toBe(0);
+    // Each morsel adds a twelfth of the volume and the limit is eight times.
+    expect(growth.piecesToFull(0.12)).toBe(19);
+    // One that doubles the volume gets there in three.
+    expect(growth.piecesToFull(1)).toBe(3);
+    expect(() => growth.piecesToFull(0)).toThrow("Volume fraction");
+    expect(growth.limit).toBe(MAX_JELLY_SCALE);
+
+    for (let i = 0; i < 19; i++) growth.addVolume(sim.bodyId, 0.12);
+
+    expect(growth.fedCountOf(sim.bodyId)).toBe(19);
+    expect(growth.isFull(sim.bodyId)).toBe(true);
+    // A refused bite is not a bite.
+    growth.addVolume(sim.bodyId, 0.12);
+    expect(growth.fedCountOf(sim.bodyId)).toBe(19);
+  });
+
   it("ignores a jelly it was never given", () => {
     const growth = new JellyGrowth();
 
     expect(growth.addVolume("nobody", 1)).toBe(false);
     expect(growth.scaleOf("nobody")).toBe(1);
+    expect(growth.fedCountOf("nobody")).toBe(0);
   });
 });
