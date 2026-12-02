@@ -258,7 +258,11 @@ function App() {
             <p className="lab-help">
               {bondState.count === 0
                 ? "닿으면 약하게 붙고, 붙어 있는 동안 점점 단단해져요."
-                : `${bondState.count}곳이 붙었어요. 굳기 ${Math.round(bondState.maturity * 100)}%${bondState.maturity >= 1 ? " — 완전히 하나예요." : ""}`}
+                : `${bondState.count}곳이 붙었어요. 굳기 ${Math.round(bondState.maturity * 100)}%${
+                  bondState.maturity >= 1
+                    ? " — 완전히 하나예요. 당겨서는 떨어지지 않아요."
+                    : " — 아직 당기면 떨어져요."
+                }`}
             </p>
           </fieldset>
         )}

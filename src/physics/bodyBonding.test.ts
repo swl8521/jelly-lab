@@ -89,6 +89,16 @@ describe("bond settings", () => {
       .toThrow("initialCompliance");
     expect(() => new BondConstraint(a, b, { ...base, initialBreakStretch: 0.5 }))
       .toThrow("initialBreakStretch");
+    expect(() => new BondConstraint(a, b, { ...base, maturedBreakStretch: 1.2 }))
+      .toThrow("maturedBreakStretch");
+  });
+
+  it("should accept an unbreakable matured bond", () => {
+    const a = new Particle(new Vector3(0, 0, 0));
+    const b = new Particle(new Vector3(1, 0, 0));
+
+    expect(() => new BondConstraint(a, b, defaultBondSettings)).not.toThrow();
+    expect(defaultBondSettings.maturedBreakStretch).toBe(Infinity);
   });
 
   it("should enable bonding in the demo", () => {
@@ -174,7 +184,7 @@ describe("bond lifecycle", () => {
     expect(world.bondCount).toBe(0);
   });
 
-  it("should hold a matured bond where a fresh one would break", () => {
+  it("should never break once fully matured", () => {
     const settings = { ...defaultBondSettings, maturitySeconds: 0.5 };
     const { world, left, right } = createTouchingPair(settings);
 
@@ -183,13 +193,56 @@ describe("bond lifecycle", () => {
 
     const bond = world.getBonds()[0];
     expect(bond.maturity).toBe(1);
+    // The lattice's own constraints cannot break either, so an interface that
+    // matches the bulk must not be the weak point.
+    expect(bond.breakStretch).toBe(Infinity);
 
-    // Between the fresh and matured thresholds: a new bond would be gone.
-    const stretch = (settings.initialBreakStretch + settings.maturedBreakStretch) / 2;
-    right.position.x = left.position.x + bond.restLength * stretch;
+    right.position.x = left.position.x + bond.restLength * 50;
     right.predictedPosition.copy(right.position);
 
     expect(bond.isBroken()).toBe(false);
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+  });
+
+  it("should raise the break threshold smoothly while maturing", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 1 };
+    const { world } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    expect(bond.breakStretch).toBe(settings.initialBreakStretch);
+
+    const thresholds: number[] = [];
+    for (let i = 0; i < 50; i++) {
+      world.step(DELTA_TIME);
+      thresholds.push(bond.breakStretch);
+    }
+
+    // Never a jump straight to unbreakable: it grows step by step.
+    for (let i = 1; i < thresholds.length; i++) {
+      expect(thresholds[i]).toBeGreaterThan(thresholds[i - 1]);
+      expect(Number.isFinite(thresholds[i])).toBe(true);
+    }
+    expect(thresholds.at(-1)).toBeGreaterThan(settings.initialBreakStretch * 2);
+  });
+
+  it("should still honour a finite matured threshold when configured", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 0.5, maturedBreakStretch: 2.5 };
+    const { world, left, right } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+    for (let i = 0; i < 40; i++) world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    expect(bond.breakStretch).toBeCloseTo(2.5, 9);
+
+    right.position.x = left.position.x + bond.restLength * 3;
+    right.predictedPosition.copy(right.position);
+
+    expect(bond.isBroken()).toBe(true);
   });
 
   it("should release every bond on request, and bond again on a new contact", () => {
@@ -273,6 +326,47 @@ describe("bonded bodies and the angular momentum correction", () => {
 
     expect(PhysicsDiagnostics.calculateAngularMomentum(all).y).toBeCloseTo(target, 6);
   }, 15000);
+
+  it("should survive a hard pull on a merged pair without blowing up", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+
+    for (const particle of bodies[1].lattice.getParticles()) {
+      particle.position.x += 1.21;
+      particle.predictedPosition.x += 1.21;
+    }
+
+    for (let i = 0; i < 60 * 4; i++) world.step(DELTA_TIME);
+
+    const matured = [...world.getBonds()];
+    expect(matured.length).toBeGreaterThan(0);
+    // Not exactly 1: bonds form as the surfaces settle, so the newest ones are
+    // still maturing. The pair is merged for the purpose of this test.
+    expect(world.bondMaturity).toBeGreaterThan(0.9);
+
+    // A matured bond cannot break, so the pull has to go somewhere. Drag one
+    // jelly away hard for two seconds, then let the pair settle.
+    for (let i = 0; i < 60 * 2; i++) {
+      for (const particle of bodies[0].lattice.getParticles()) {
+        particle.velocity.set(8, 2, 0);
+      }
+      world.step(DELTA_TIME);
+    }
+    for (let i = 0; i < 60 * 3; i++) world.step(DELTA_TIME);
+
+    // Every bond that had matured is still there. The count itself grows,
+    // because the pull deforms the jellies and brings more surface into contact.
+    const live = new Set(world.getBonds());
+    for (const bond of matured) expect(live.has(bond)).toBe(true);
+
+    for (const particle of world.getParticles()) {
+      expect(Number.isFinite(particle.position.x)).toBe(true);
+      expect(Number.isFinite(particle.position.y)).toBe(true);
+      expect(Number.isFinite(particle.position.z)).toBe(true);
+    }
+
+    const snapshot = PhysicsDiagnostics.capture(world.getParticles(), world.getConstraints());
+    expect(snapshot.invertedTetrahedronCount).toBe(0);
+  }, 20000);
 
   it("should exclude the whole component while one of its bodies is grabbed", () => {
     const { world } = createTouchingPair();

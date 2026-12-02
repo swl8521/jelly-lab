@@ -32,7 +32,9 @@ export function bondSettingsFor(material: MaterialSettings): BondSettings {
     maturedCompliance: material.structural,
     maturitySeconds: DEMO_BOND_MATURITY_SECONDS,
     initialBreakStretch: 1.5,
-    maturedBreakStretch: 2.5,
+    // A fully matured bond does not break: the lattice it matches cannot
+    // either. Releasing a merged pair is an explicit action.
+    maturedBreakStretch: Infinity,
   };
 }
 

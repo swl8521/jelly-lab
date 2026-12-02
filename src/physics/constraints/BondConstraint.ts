@@ -25,7 +25,16 @@ export interface BondSettings {
   maturitySeconds: number;
   /** A fresh bond breaks past this multiple of its rest length. */
   initialBreakStretch: number;
-  /** A matured bond holds further, like a healed interface. */
+  /**
+   * Threshold of a fully matured bond, where `Infinity` means it cannot break.
+   *
+   * Infinity is the consistent choice here. A healed gelatin interface gives
+   * way by tearing, but that is the bulk tearing, and the lattice's own
+   * distance constraints never break: this model has no fracture. An interface
+   * declared as stiff as the bulk must therefore be as unbreakable as the bulk,
+   * or it is not really merged. Releasing a merged pair is an explicit action,
+   * not something a pull can do.
+   */
   maturedBreakStretch: number;
 }
 
@@ -34,28 +43,30 @@ export const defaultBondSettings: BondSettings = {
   maturedCompliance: 0.001,
   maturitySeconds: 3,
   initialBreakStretch: 1.5,
-  maturedBreakStretch: 2.5,
+  maturedBreakStretch: Infinity,
 };
 
 export function validateBondSettings(settings: BondSettings): void {
-  const positive: (keyof BondSettings)[] = ["maturitySeconds"];
   const nonNegative: (keyof BondSettings)[] = ["initialCompliance", "maturedCompliance"];
-  const atLeastOne: (keyof BondSettings)[] = ["initialBreakStretch", "maturedBreakStretch"];
 
   for (const key of nonNegative) {
     if (!Number.isFinite(settings[key]) || settings[key] < 0) {
       throw new Error(`Bond ${key} must be finite and non-negative`);
     }
   }
-  for (const key of positive) {
-    if (!Number.isFinite(settings[key]) || settings[key] <= 0) {
-      throw new Error(`Bond ${key} must be finite and positive`);
-    }
+
+  if (!Number.isFinite(settings.maturitySeconds) || settings.maturitySeconds <= 0) {
+    throw new Error("Bond maturitySeconds must be finite and positive");
   }
-  for (const key of atLeastOne) {
-    if (!Number.isFinite(settings[key]) || settings[key] < 1) {
-      throw new Error(`Bond ${key} must be at least 1`);
-    }
+
+  if (!Number.isFinite(settings.initialBreakStretch) || settings.initialBreakStretch < 1) {
+    throw new Error("Bond initialBreakStretch must be finite and at least 1");
+  }
+
+  // Infinity is allowed and means a matured bond never breaks.
+  if (Number.isNaN(settings.maturedBreakStretch)
+    || settings.maturedBreakStretch < settings.initialBreakStretch) {
+    throw new Error("Bond maturedBreakStretch must be at least initialBreakStretch");
   }
 }
 
@@ -102,11 +113,17 @@ export class BondConstraint extends DistanceConstraint {
   }
 
   get breakStretch(): number {
-    return mix(
-      this.settings.initialBreakStretch,
-      this.settings.maturedBreakStretch,
-      this.maturity,
-    );
+    const { initialBreakStretch, maturedBreakStretch } = this.settings;
+
+    if (Number.isFinite(maturedBreakStretch)) {
+      return mix(initialBreakStretch, maturedBreakStretch, this.maturity);
+    }
+
+    // Growing without bound keeps the approach to "unbreakable" continuous,
+    // rather than jumping there at the last moment. Mixing with Infinity
+    // directly would be NaN at maturity zero.
+    const maturity = this.maturity;
+    return maturity >= 1 ? Infinity : initialBreakStretch / (1 - maturity);
   }
 
   /** Current length over rest length. */
