@@ -4,7 +4,7 @@ module.exports = {
   apps: [
     {
       name: "jelly-lab-web",
-      script: "server/static-server.mjs",
+      script: "server/start.mjs",
       cwd: __dirname,
       exec_mode: "fork",
       instances: 1,

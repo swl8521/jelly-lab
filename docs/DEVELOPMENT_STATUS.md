@@ -216,7 +216,8 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 | `src/physics/diagnostics/RunMetadata.ts` | 실행 조건 메타데이터 타입과 기록 형식 버전 |
 | `src/physics/diagnostics/measureDemoBaseline.ts` | 30초 낙하 측정과 요약 |
 | `scripts/measure-physics.mjs` | Vite 모듈 로더로 헤드리스 측정 실행 |
-| `server/static-server.mjs` | 자체 서버용 정적 파일 제공, 캐시 헤더, `/healthz` |
+| `server/static-server.mjs` | 자체 서버용 정적 파일 제공, 캐시 헤더, `/healthz` (부수효과 없는 모듈) |
+| `server/start.mjs` | PM2가 실행하는 진입점. 여기서만 `listen`한다 |
 | `server/scripts/deploy.sh` | 검증 통과 시에만 PM2를 갱신하는 배포 스크립트 |
 | `server/SELF_HOSTING.md` | 공개 주소·터널·캐시·점검 절차 |
 | `ecosystem.config.cjs` | PM2 프로세스 정의 |
@@ -249,7 +250,7 @@ WebGL 생성 실패 시 안내를 정해야 한다.
 | 항목 | 상태 |
 | --- | --- |
 | 공개 주소 → 로컬 | `jelly.yeoul.dev` → `127.0.0.1:3200` (seonghyeon의 3000·4000과 구분) |
-| 정적 서버 | `server/static-server.mjs`. 의존성 없는 node:http, `/healthz` 제공 |
+| 정적 서버 | `server/static-server.mjs`(모듈) + `server/start.mjs`(진입점). 의존성 없는 node:http, `/healthz` 제공 |
 | PM2 | `ecosystem.config.cjs`의 `jelly-lab-web` |
 | 배포 | `server/scripts/deploy.sh`: pull → `npm ci` → lint → test → build → PM2 reload → 헬스 체크 |
 | 터널 설정 예시 | `server/cloudflared.example.yml`. 대시보드 관리형이면 공개 호스트명은 Zero Trust에 있음 |

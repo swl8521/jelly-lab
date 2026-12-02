@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "physics:measure": "node scripts/measure-physics.mjs",
-    "serve:dist": "node server/static-server.mjs"
+    "serve:dist": "node server/start.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

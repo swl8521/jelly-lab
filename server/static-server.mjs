@@ -107,13 +107,3 @@ export function createStaticServer(root) {
     createReadStream(file.filePath).pipe(response);
   });
 }
-
-// PM2가 이 파일을 직접 실행한다. 로컬 주소에만 바인딩한다.
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("static-server.mjs")) {
-  const root = resolve(process.env.STATIC_ROOT ?? "dist");
-  const port = Number(process.env.PORT ?? 3200);
-  const host = process.env.HOST ?? "127.0.0.1";
-  createStaticServer(root).listen(port, host, () => {
-    console.log(`jelly-lab static server: http://${host}:${port} (${root})`);
-  });
-}
