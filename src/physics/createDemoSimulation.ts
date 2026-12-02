@@ -52,8 +52,18 @@ export function bondSettingsFor(material: MaterialSettings): BondSettings {
 export const DEMO_JELLY_CENTERS: readonly Vector3[] = [
   new Vector3(2, 3, 0),
   new Vector3(-0.4, 3, 0),
+  new Vector3(2, 3, 2.6),
+  new Vector3(-0.4, 3, 2.6),
+  new Vector3(2, 3, -2.6),
+  new Vector3(-0.4, 3, -2.6),
+  new Vector3(4.6, 3, 0),
+  new Vector3(-3, 3, 0),
 ];
 
+/**
+ * Capped by what the renderer can carry rather than the physics: a jelly is a
+ * transmissive material, which costs an extra pass each.
+ */
 export const MAX_DEMO_JELLY_COUNT = DEMO_JELLY_CENTERS.length;
 
 export interface JellyConstraints {
@@ -75,7 +85,7 @@ export function demoBodyId(index: number): string {
   return index === 0 ? DEMO_BODY_ID : `${DEMO_BODY_ID}-${index + 1}`;
 }
 
-function addJellyBody(
+export function addJellyBody(
   world: PhysicsWorld,
   bodyId: string,
   center: Vector3,

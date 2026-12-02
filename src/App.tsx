@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
 import { jellyAppearances } from "./objects/Jelly";
-import { toneMappedPreview } from "./objects/colorPreview";
+import { deriveAttenuation } from "./objects/colorPreview";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import type { RunSummary } from "./physics/diagnostics/RunSummaryAccumulator";
 import { runKindLabels } from "./physics/diagnostics/RunMetadata";
 import "./App.css";
+
+function hexOf(color: number): string {
+  return `#${color.toString(16).padStart(6, "0")}`;
+}
 
 function App() {
   const canvasRef = useRef<JellyCanvasHandle>(null);
@@ -101,7 +105,7 @@ function App() {
                   type="button"
                   role="menuitem"
                   className="color-swatch"
-                  style={{ background: toneMappedPreview(appearance.color) }}
+                  style={{ background: hexOf(appearance.color) }}
                   onClick={() => {
                     canvasRef.current?.setJellyColor(colorMenu.jelly, appearance);
                     setColorMenu(null);
@@ -110,8 +114,37 @@ function App() {
                   <span className="visually-hidden">{appearance.label}</span>
                 </button>
               ))}
+              <label className="color-swatch color-custom" title="직접 고르기">
+                <input
+                  type="color"
+                  value={hexOf(jellyAppearances[0].color)}
+                  onChange={(event) => {
+                    const picked = Number.parseInt(event.target.value.slice(1), 16);
+                    canvasRef.current?.setJellyColor(colorMenu.jelly, {
+                      label: "직접",
+                      color: picked,
+                      attenuationColor: deriveAttenuation(picked),
+                    });
+                  }}
+                />
+                <span className="visually-hidden">직접 고르기</span>
+              </label>
             </div>
-            <p className="lab-help">섞인 색은 지워지고 고른 색으로 돌아가요.</p>
+            {jellyCount > 1 && (
+              <div className="lab-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canvasRef.current?.removeJelly(colorMenu.jelly)) {
+                      setJellyCount(canvasRef.current.getJellyCount());
+                    }
+                    setColorMenu(null);
+                  }}
+                >
+                  이 젤리 지우기
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -171,23 +204,24 @@ function App() {
             ? "눌린 모양을 기억해요. 젤리끼리 붙어 하나로 뭉치고 색도 섞여요."
             : "눌러도 원래 모양으로 돌아와요. 서로 부딪히지만 붙지는 않아요."}
         </p>
-        <div className="playback-controls">
-          <label htmlFor="jelly-count">젤리 수</label>
-          <select id="jelly-count" value={jellyCount} onChange={(event) => {
-            const count = Number(event.target.value);
-            canvasRef.current?.setJellyCount(count);
-            setJellyCount(count);
-          }}>
-            {Array.from({ length: MAX_DEMO_JELLY_COUNT }, (_, i) => i + 1).map((count) => (
-              <option key={count} value={count}>{count}개</option>
-            ))}
-          </select>
+        <div className="lab-actions">
+          <button
+            type="button"
+            disabled={jellyCount >= MAX_DEMO_JELLY_COUNT}
+            onClick={() => {
+              if (canvasRef.current?.addJelly()) {
+                setJellyCount(canvasRef.current.getJellyCount());
+              }
+            }}
+          >
+            젤리 추가 ({jellyCount}/{MAX_DEMO_JELLY_COUNT})
+          </button>
         </div>
         <p className="lab-help">
           {jellyCount < 2
-            ? "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."
+            ? "추가하면 새 젤리가 빈 자리에 떨어져요. 우클릭하면 색을 바꾸거나 지울 수 있어요."
             : clayMode
-              ? "하나를 끌어다 붙이면 뭉치고 색도 섞여요."
+              ? "하나를 끌어다 붙이면 뭉치고 색도 섞여요. 우클릭하면 색을 바꾸거나 지울 수 있어요."
               : "서로 부딪히지만 붙지는 않아요. 찰흙으로 바꾸면 붙어요."}
         </p>
         <div className="lab-actions">

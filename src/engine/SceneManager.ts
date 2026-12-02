@@ -154,6 +154,33 @@ export class SceneManager {
       })),
     );
 
+    this.attachPointer();
+
+    this.particleVisualizers = this.bodies.map((body) => {
+      const visualizer = new ParticleVisualizer(body.lattice.getParticles());
+      visualizer.mesh.visible = this.diagnosticsEnabled && this.showParticles;
+      this.scene.add(visualizer.mesh);
+      return visualizer;
+    });
+
+    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+  }
+
+  /** Repaints only the jellies whose colours actually moved. */
+  private repaintJellies(): void {
+    this.jellies.forEach((jelly, index) => {
+      jelly.updateColors(this.colorField, this.bodies[index].lattice.getParticles());
+    });
+  }
+
+  setColorMixingEnabled(enabled: boolean): void {
+    this.colorMixingEnabled = enabled;
+  }
+
+  /** Rebuilt whenever the set of jelly meshes changes. */
+  private attachPointer(): void {
+    this.pointerInteraction?.dispose();
+
     this.pointerInteraction = new PointerInteraction(
       this.camera,
       this.renderer.domElement,
@@ -178,25 +205,49 @@ export class SceneManager {
       },
     );
 
-    this.particleVisualizers = this.bodies.map((body) => {
-      const visualizer = new ParticleVisualizer(body.lattice.getParticles());
-      visualizer.mesh.visible = this.diagnosticsEnabled && this.showParticles;
-      this.scene.add(visualizer.mesh);
-      return visualizer;
-    });
-
     this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
   }
 
-  /** Repaints only the jellies whose colours actually moved. */
-  private repaintJellies(): void {
-    this.jellies.forEach((jelly, index) => {
-      jelly.updateColors(this.colorField, this.bodies[index].lattice.getParticles());
-    });
+  /** Drops another jelly in, leaving the ones already there alone. */
+  addJelly(): boolean {
+    const index = this.bodies.length;
+    if (!this.session.addJelly()) return false;
+
+    const body = this.bodies[index];
+    const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));
+    this.scene.add(jelly.mesh);
+    this.jellies.push(jelly);
+    this.colorField.assign(body.lattice.getParticles(), jelly.appearanceColor);
+
+    const visualizer = new ParticleVisualizer(body.lattice.getParticles());
+    visualizer.mesh.visible = this.particlesVisible;
+    this.scene.add(visualizer.mesh);
+    this.particleVisualizers.push(visualizer);
+
+    this.attachPointer();
+    jelly.update();
+    this.repaintJellies();
+    this.render();
+
+    return true;
   }
 
-  setColorMixingEnabled(enabled: boolean): void {
-    this.colorMixingEnabled = enabled;
+  /** Takes one jelly out, leaving the rest as they are. */
+  removeJelly(index: number): boolean {
+    const body = this.bodies[index];
+    if (!body) return false;
+
+    const particles = body.lattice.getParticles();
+    if (!this.session.removeJelly(index)) return false;
+
+    this.colorField.forget(particles);
+    this.jellies.splice(index, 1).forEach((jelly) => jelly.dispose());
+    this.particleVisualizers.splice(index, 1).forEach((one) => one.dispose());
+
+    this.attachPointer();
+    this.render();
+
+    return true;
   }
 
   private get particlesVisible(): boolean {

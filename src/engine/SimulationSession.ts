@@ -1,5 +1,6 @@
 import {
-  createDemoSimulation, DEMO_FLOOR_FRICTION, MAX_DEMO_JELLY_COUNT,
+  addJellyBody, bondSettingsFor, createDemoSimulation, DEMO_FLOOR_FRICTION,
+  DEMO_JELLY_CENTERS, demoBodyId, MAX_DEMO_JELLY_COUNT,
 } from "../physics/createDemoSimulation";
 import {
   clampMaterial, materialOf, matchingPreset,
@@ -169,6 +170,55 @@ export class SimulationSession {
    * Restarts with a preset, or with explicit compliance values. Passing only a preset
    * returns to that preset's values, which is how the user leaves a custom material.
    */
+  /**
+   * Drops another jelly in without disturbing the ones already there.
+   * Returns false when the scene is full.
+   */
+  addJelly(): boolean {
+    if (this.jellyCount >= MAX_DEMO_JELLY_COUNT) return false;
+
+    const world = this.simulation.world;
+    // Reuse the first free slot, so a jelly removed from the middle leaves a
+    // place for the next one rather than stacking them all at the end.
+    const index = DEMO_JELLY_CENTERS.findIndex(
+      (_, slot) => world.getBodyParticles(demoBodyId(slot)).length === 0,
+    );
+
+    if (index === -1) return false;
+
+    this.simulation.bodies.push(
+      addJellyBody(world, demoBodyId(index), DEMO_JELLY_CENTERS[index], this.material),
+    );
+    this.jellyCount = this.simulation.bodies.length;
+    this.refreshWorldFromBodies();
+
+    return true;
+  }
+
+  /** Takes one jelly out, leaving the rest as they are. */
+  removeJelly(index: number): boolean {
+    if (this.simulation.bodies.length <= 1) return false;
+
+    const [removed] = this.simulation.bodies.splice(index, 1);
+    if (!removed) return false;
+
+    this.simulation.world.removeBody(removed.bodyId);
+    this.jellyCount = this.simulation.bodies.length;
+    this.refreshWorldFromBodies();
+
+    return true;
+  }
+
+  /** Settings that depend on which bodies exist right now. */
+  private refreshWorldFromBodies(): void {
+    const world = this.simulation.world;
+
+    world.bondSettings = bondSettingsFor(this.material);
+    world.setRelaxationLinks(
+      this.simulation.bodies.flatMap((body) => body.constraints.structural),
+    );
+  }
+
   /** Changes how many jellies the world holds and restarts, like a preset change does. */
   setJellyCount(count: number): void {
     if (!Number.isInteger(count) || count < 1 || count > MAX_DEMO_JELLY_COUNT) {

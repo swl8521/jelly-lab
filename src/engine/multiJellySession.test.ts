@@ -58,6 +58,98 @@ describe("SimulationSession with several jellies", () => {
     expect(session.jellyCount).toBe(1);
   });
 
+  it("should add a jelly without disturbing the ones already there", () => {
+    const session = new SimulationSession();
+
+    for (let i = 0; i < 120; i++) session.advance(1 / 60);
+
+    const existing = session.simulation.bodies[0].lattice.getParticles();
+    const before = existing.map((particle) => ({ ...particle.position }));
+
+    expect(session.addJelly()).toBe(true);
+    expect(session.jellyCount).toBe(2);
+    expect(session.simulation.bodies).toHaveLength(2);
+
+    // The point of adding rather than restarting: nothing already in the
+    // scene moves.
+    existing.forEach((particle, i) => {
+      expect(particle.position.x).toBe(before[i].x);
+      expect(particle.position.y).toBe(before[i].y);
+      expect(particle.position.z).toBe(before[i].z);
+    });
+
+    expect(session.describeRun().jellyCount).toBe(2);
+  }, 15000);
+
+  it("should stop adding once the scene is full", () => {
+    const session = new SimulationSession();
+
+    while (session.jellyCount < MAX_DEMO_JELLY_COUNT) {
+      expect(session.addJelly()).toBe(true);
+    }
+
+    expect(session.addJelly()).toBe(false);
+    expect(session.jellyCount).toBe(MAX_DEMO_JELLY_COUNT);
+  });
+
+  it("should remove one jelly and leave the others", () => {
+    const session = new SimulationSession();
+
+    session.addJelly();
+    session.addJelly();
+
+    const kept = session.simulation.bodies[2].bodyId;
+    const removed = session.simulation.bodies[1].bodyId;
+    const world = session.simulation.world;
+
+    expect(session.removeJelly(1)).toBe(true);
+
+    expect(session.jellyCount).toBe(2);
+    expect(world.getBodyParticles(removed)).toHaveLength(0);
+    expect(world.getBodyParticles(kept)).toHaveLength(64);
+    expect(world.particleCount).toBe(128);
+    // Its constraints went with it.
+    expect(world.constraintCount).toBe(726 * 2);
+  });
+
+  it("should refuse to remove the last jelly", () => {
+    const session = new SimulationSession();
+
+    expect(session.removeJelly(0)).toBe(false);
+    expect(session.jellyCount).toBe(1);
+  });
+
+  it("should reuse the place a removed jelly left", () => {
+    const session = new SimulationSession();
+
+    session.addJelly();
+    session.addJelly();
+
+    const freed = session.simulation.bodies[1].bodyId;
+    session.removeJelly(1);
+    session.addJelly();
+
+    const ids = session.simulation.bodies.map((body) => body.bodyId);
+
+    expect(ids).toContain(freed);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("should keep clay flowing through a jelly added later", () => {
+    const session = new SimulationSession();
+
+    session.setShapeRelaxationEnabled(true);
+    session.addJelly();
+
+    const link = session.simulation.bodies[1].constraints.structural[0];
+    const original = link.restLength;
+
+    for (let i = 0; i < 300; i++) session.advance(1 / 60);
+
+    // The new jelly joined the relaxation links, so it forgets its shape too.
+    expect(link.restLength).not.toBeCloseTo(original, 6);
+  }, 15000);
+
   it("should spin each jelly about its own center, not the scene's", () => {
     const session = new SimulationSession();
 

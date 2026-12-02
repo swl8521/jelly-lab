@@ -29,6 +29,9 @@ export interface JellyCanvasHandle {
   getBondState(): { count: number; maturity: number };
   setPlaybackSpeed(speed: PlaybackSpeed): void;
   setJellyCount(count: number): void;
+  addJelly(): boolean;
+  removeJelly(index: number): boolean;
+  getJellyCount(): number;
   stepOnce(): void;
   startExperiment(kind: ExperimentKind): void;
 }
@@ -74,6 +77,9 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     getBondState: () => managerRef.current?.getBondState() ?? { count: 0, maturity: 0 },
     setPlaybackSpeed: (speed) => managerRef.current?.setPlaybackSpeed(speed),
     setJellyCount: (count) => managerRef.current?.setJellyCount(count),
+    addJelly: () => managerRef.current?.addJelly() ?? false,
+    removeJelly: (index) => managerRef.current?.removeJelly(index) ?? false,
+    getJellyCount: () => managerRef.current?.getJellyCount() ?? 0,
     stepOnce: () => managerRef.current?.stepOnce(),
     startExperiment: (kind) => managerRef.current?.startExperiment(kind),
   }), []);

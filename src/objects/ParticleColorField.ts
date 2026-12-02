@@ -69,6 +69,11 @@ export class ParticleColorField {
     this._version++;
   }
 
+  /** Drops particles that are no longer in the scene. */
+  forget(particles: readonly Particle[]): void {
+    for (const particle of particles) this.colors.delete(particle);
+  }
+
   colorOf(particle: Particle): Rgb | undefined {
     return this.colors.get(particle);
   }
