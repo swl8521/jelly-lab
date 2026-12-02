@@ -6,9 +6,24 @@ import { JellyColorMenu } from "./JellyColorMenu";
 import { hexOf } from "../objects/colorPreview";
 import "../App.css";
 
+/**
+ * How the connection is doing, carried alongside the words.
+ *
+ * The badge takes its colour from this rather than from matching the message,
+ * so rewording a message cannot quietly turn the light the wrong colour.
+ * Waiting covers anything that recovers on its own; broken is for what will
+ * not come back without help.
+ */
+type ConnectionTone = "live" | "waiting" | "broken";
+
+interface Connection {
+  tone: ConnectionTone;
+  text: string;
+}
+
 export default function SharedViewer() {
   const container = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("연결 중");
+  const [status, setStatus] = useState<Connection>({ tone: "waiting", text: "연결 중" });
   const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
   const [you, setYou] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -20,7 +35,7 @@ export default function SharedViewer() {
     let manager: SceneManager;
     try { manager = new SceneManager(container.current); }
     catch {
-      const timer = window.setTimeout(() => setStatus("WebGL 초기화 실패"), 0);
+      const timer = window.setTimeout(() => setStatus({ tone: "broken", text: "WebGL 초기화 실패" }), 0);
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
@@ -78,7 +93,7 @@ export default function SharedViewer() {
       events.onmessage = (event) => {
         try {
           const data: unknown = JSON.parse(event.data);
-          if (!isSharedSnapshot(data)) { setStatus("서버 데이터 형식 오류"); return; }
+          if (!isSharedSnapshot(data)) { setStatus({ tone: "broken", text: "서버 데이터 형식 오류" }); return; }
           manager.receiveSharedSnapshot(data);
           lastMessage = performance.now();
           setSnapshot(data);
@@ -88,17 +103,17 @@ export default function SharedViewer() {
             setYou(data.you);
             manager.enableSharedDrag(data.you, sender);
           }
-          setStatus("연결됨");
-        } catch { setStatus("서버 데이터 해석 오류"); }
+          setStatus({ tone: "live", text: "연결됨" });
+        } catch { setStatus({ tone: "broken", text: "서버 데이터 해석 오류" }); }
       };
-      events.onerror = () => setStatus("연결 끊김 · 자동 재연결 중");
+      events.onerror = () => setStatus({ tone: "waiting", text: "연결 끊김 · 자동 재연결 중" });
     };
     connect();
     const stale = window.setInterval(() => {
       if (events.readyState === EventSource.CLOSED || performance.now() - lastMessage > 5000) {
-        setStatus("서버 연결 재시도 중");
+        setStatus({ tone: "waiting", text: "서버 연결 재시도 중" });
         connect();
-      } else if (performance.now() - lastMessage > 3000) setStatus("서버 응답 대기 중");
+      } else if (performance.now() - lastMessage > 3000) setStatus({ tone: "waiting", text: "서버 응답 대기 중" });
     }, 1000);
     return () => {
       clearInterval(stale);
@@ -110,7 +125,7 @@ export default function SharedViewer() {
   }, []);
 
 
-  const connected = status === "연결됨";
+  const connected = status.tone === "live";
   const mine = you !== null && snapshot?.bodies.some((body) => body.owner === you);
   const myBody = you === null ? undefined : snapshot?.bodies.find((body) => body.owner === you);
   const myColor = you === null ? null : jellyAppearanceOf(you - 1);
@@ -149,6 +164,10 @@ export default function SharedViewer() {
         onPick={(color) => { void paint(color); }}
       />
     )}
+    <p className={`connection-badge is-${status.tone}`} role="status">
+      <span className="connection-dot" aria-hidden="true" />
+      {status.text}
+    </p>
     <button
       type="button"
       className="panel-toggle"
@@ -159,8 +178,7 @@ export default function SharedViewer() {
       {panelOpen ? "조작판 숨기기" : "조작판 열기"}
     </button>
     <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-hidden"}`}>
-      <h1>공유 젤리 · 1번 방</h1>
-      <p role="status">{status}</p>
+      <h1>1번 방</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
           내 젤리 넣기

@@ -229,3 +229,46 @@
   text-decoration: none;
   box-sizing: border-box;
 }
+
+/* Connection state sits above the scene, away from the panel. */
+.connection-badge {
+  position: fixed;
+  z-index: 13;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 7px 14px;
+  border: 1px solid rgba(104, 120, 140, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #3d4a5c;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.connection-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #9aa7b6;
+  box-shadow: 0 0 0 3px rgba(154, 167, 182, 0.18);
+}
+
+.connection-badge.is-live .connection-dot {
+  background: #3fa96b;
+  box-shadow: 0 0 0 3px rgba(63, 169, 107, 0.2);
+}
+
+.connection-badge.is-waiting .connection-dot {
+  background: #d79a3c;
+  box-shadow: 0 0 0 3px rgba(215, 154, 60, 0.22);
+}
+
+.connection-badge.is-broken .connection-dot {
+  background: #c4544f;
+  box-shadow: 0 0 0 3px rgba(196, 84, 79, 0.22);
+}
