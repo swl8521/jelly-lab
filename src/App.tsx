@@ -9,6 +9,7 @@ import type { PlaybackSpeed } from "./engine/SimulationSession";
 import type { RunSummary } from "./physics/diagnostics/RunSummaryAccumulator";
 import { runKindLabels } from "./physics/diagnostics/RunMetadata";
 import "./App.css";
+import { PerformancePanel } from "./components/PerformancePanel";
 
 function hexOf(color: number): string {
   return `#${color.toString(16).padStart(6, "0")}`;
@@ -252,6 +253,8 @@ function App() {
           <input type="checkbox" checked={diagnosticsEnabled} onChange={(event) => toggleDiagnostics(event.target.checked)} />
           진단 보기
         </label>
+        <PerformancePanel canvasRef={canvasRef} />
+        <p className="lab-help"><a href="/?shared=1">공유 젤리 실험 열기</a></p>
       </section>
       {diagnosticsEnabled && (
         <section className="diagnostics-panel" aria-labelledby="diagnostics-title">

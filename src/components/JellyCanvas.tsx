@@ -8,6 +8,8 @@ import type { RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import type { JellyAppearance } from "../objects/Jelly";
 
 export interface JellyCanvasHandle {
+  setPerformanceOptions(enabled: boolean, physicsExcluded: boolean, reducedQuality: boolean): void;
+  getPerformance(): ReturnType<SceneManager["getPerformance"]>;
   setPaused(paused: boolean): void;
   reset(preset: MaterialPreset): void;
   setDiagnosticsEnabled(enabled: boolean): void;
@@ -56,6 +58,8 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
   }, [onJellyContextMenu]);
 
   useImperativeHandle(ref, () => ({
+    setPerformanceOptions: (enabled, excluded, reduced) => managerRef.current?.setPerformanceOptions(enabled, excluded, reduced),
+    getPerformance: () => managerRef.current?.getPerformance() ?? null,
     setPaused: (paused) => managerRef.current?.setPaused(paused),
     reset: (preset) => managerRef.current?.reset(preset),
     setDiagnosticsEnabled: (enabled) => managerRef.current?.setDiagnosticsEnabled(enabled),

@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { FrameProfile } from "./FrameProfile";
+import { SnapshotBuffer } from "../shared/SnapshotBuffer";
+import type { SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -17,6 +20,40 @@ import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/R
 import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
+  private sharedBuffer: SnapshotBuffer | null = null;
+  enableSharedViewer(): void {
+    this.sharedBuffer = new SnapshotBuffer();
+    this.physicsExcluded = true;
+    this.pointerInteraction.setEnabled(false);
+  }
+  receiveSharedSnapshot(snapshot: SharedSnapshot): void {
+    this.sharedBuffer?.push(snapshot, performance.now());
+  }
+  private profiling = false;
+  private physicsExcluded = false;
+  private reducedQuality = false;
+  private readonly frameProfile = new FrameProfile();
+
+  setPerformanceOptions(enabled: boolean, physicsExcluded: boolean, reducedQuality: boolean): void {
+    this.profiling = enabled;
+    this.physicsExcluded = enabled && physicsExcluded;
+    this.reducedQuality = enabled && reducedQuality;
+    this.frameProfile.reset();
+    this.previousTime = null;
+    this.fixedTimestep.reset();
+    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
+    this.renderer.setPixelRatio(this.reducedQuality ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = !this.reducedQuality;
+    this.scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.needsUpdate = true;
+      }
+    });
+    this.applyTransmissionBudget();
+  }
+
+  getPerformance() { return this.frameProfile.snapshot(); }
   /** Jellies that may stay transmissive before the look is dropped. */
   private static readonly TRANSMISSION_BUDGET = 2;
 
@@ -139,7 +176,7 @@ export class SceneManager {
   private readonly onVisibilityChange = (): void => {
     this.session.setSuspended(document.hidden);
     this.previousTime = null;
-    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
   };
 
   private setupJellies(): void {
@@ -157,6 +194,7 @@ export class SceneManager {
       })),
     );
 
+    this.applyTransmissionBudget();
     this.attachPointer();
 
     this.particleVisualizers = this.bodies.map((body) => {
@@ -166,7 +204,7 @@ export class SceneManager {
       return visualizer;
     });
 
-    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
   }
 
   /**
@@ -174,7 +212,7 @@ export class SceneManager {
    * afford it: each transmissive jelly costs another pass over the scene.
    */
   private applyTransmissionBudget(): void {
-    const affordable = this.jellies.length <= SceneManager.TRANSMISSION_BUDGET;
+    const affordable = !this.reducedQuality && this.jellies.length <= SceneManager.TRANSMISSION_BUDGET;
     for (const jelly of this.jellies) jelly.setTransmissionEnabled(affordable);
   }
 
@@ -217,7 +255,7 @@ export class SceneManager {
       },
     );
 
-    this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
   }
 
   /** Drops another jelly in, leaving the ones already there alone. */
@@ -276,9 +314,10 @@ export class SceneManager {
   }
 
   setPaused(paused: boolean): void {
+    this.frameProfile.reset();
     this.session.setPaused(paused);
     this.previousTime = null;
-    this.pointerInteraction.setEnabled(!paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(!this.physicsExcluded && !paused && !this.session.suspended);
   }
 
   setPlaybackSpeed(speed: PlaybackSpeed): void {
@@ -287,6 +326,7 @@ export class SceneManager {
   }
 
   stepOnce(): void {
+    if (this.physicsExcluded) return;
     if (this.session.stepOnce(this.onPhysicsStep)) this.diagnostics.requestUpdate();
   }
 
@@ -369,6 +409,7 @@ export class SceneManager {
   }
 
   private resetRecording(): void {
+    this.frameProfile.reset();
     this.previousTime = null;
     this.fixedTimestep.reset();
     this.diagnostics.clear();
@@ -391,7 +432,17 @@ export class SceneManager {
 
       this.previousTime = time;
 
-      this.session.advance(deltaTime, this.onPhysicsStep);
+      const sharedPositions = this.sharedBuffer?.sample(performance.now());
+      if (sharedPositions) {
+        this.bodies[0].lattice.getParticles().forEach((particle, index) => {
+          particle.position.set(sharedPositions[index * 3], sharedPositions[index * 3 + 1], sharedPositions[index * 3 + 2]);
+        });
+        this.physicsStep++;
+      }
+
+      const begin = this.profiling ? performance.now() : 0;
+      if (!this.physicsExcluded) this.session.advance(deltaTime, this.onPhysicsStep);
+      const simulationEnd = this.profiling ? performance.now() : 0;
 
       this.diagnostics.update(
         this.physicsWorld, this.physicsStep, this.simulationTime, time, this.session.describeRun(),
@@ -406,7 +457,14 @@ export class SceneManager {
       }
 
       this.controls.update();
+      const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
+      if (this.profiling) this.frameProfile.add({
+        interval: deltaTime * 1000,
+        simulation: simulationEnd - begin,
+        mesh: meshEnd - simulationEnd,
+        render: performance.now() - meshEnd,
+      });
     });
   }
 
