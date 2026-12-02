@@ -202,6 +202,92 @@ describe("mixing across bonds", () => {
   });
 });
 
+describe("mixing inside one jelly", () => {
+  /** A line of particles, linked like a lattice row. */
+  function createRow(length: number, mixSeconds = 0.3) {
+    const particles = Array.from(
+      { length },
+      (_, i) => new Particle(new Vector3(i * 0.333, 0, 0)),
+    );
+    const field = new ParticleColorField([
+      { particles: [particles[0]], color: RED },
+      { particles: particles.slice(1), color: BLUE },
+    ], mixSeconds);
+    const links = particles.slice(1).map((particle, i) => ({
+      particleA: particles[i],
+      particleB: particle,
+    }));
+
+    return { particles, field, links };
+  }
+
+  it("should carry colour away from the surface into the inside", () => {
+    const { particles, field, links } = createRow(5);
+
+    // Only the first particle is red, and it is linked to the second only.
+    const deepest = particles.at(-1)!;
+    expect(field.colorOf(deepest)).toEqual(BLUE);
+
+    for (let i = 0; i < 600; i++) field.diffuseWithin(links, DELTA_TIME);
+
+    // Without this the red would stay in the outer layer for ever.
+    expect(field.colorOf(deepest)!.r).toBeGreaterThan(0.1);
+  });
+
+  it("should even a jelly out to the average of its colours", () => {
+    const { particles, field, links } = createRow(4);
+
+    for (let i = 0; i < 3000; i++) field.diffuseWithin(links, DELTA_TIME);
+
+    for (const particle of particles) {
+      expect(field.colorOf(particle)!.r).toBeCloseTo(0.25, 4);
+      expect(field.colorOf(particle)!.b).toBeCloseTo(0.75, 4);
+    }
+  });
+
+  it("should neither create nor lose colour inside a jelly", () => {
+    const { particles, field, links } = createRow(5);
+    const before = sum(field, particles);
+
+    for (let i = 0; i < 500; i++) field.diffuseWithin(links, DELTA_TIME);
+
+    const after = sum(field, particles);
+
+    expect(after.r).toBeCloseTo(before.r, 12);
+    expect(after.b).toBeCloseTo(before.b, 12);
+  });
+
+  it("should not need a bond to spread inside a jelly", () => {
+    const { field, links } = createRow(3);
+
+    field.diffuseWithin(links, DELTA_TIME);
+
+    expect(field.version).toBe(1);
+  });
+
+  it("should leave a jelly of one colour alone", () => {
+    const particles = [
+      new Particle(new Vector3(0, 0, 0)),
+      new Particle(new Vector3(0.333, 0, 0)),
+    ];
+    const field = new ParticleColorField([{ particles, color: RED }]);
+
+    field.diffuseWithin(
+      [{ particleA: particles[0], particleB: particles[1] }],
+      DELTA_TIME,
+    );
+
+    expect(field.version).toBe(0);
+    expect(field.colorOf(particles[0])).toEqual(RED);
+  });
+
+  it("should reject a delta time that is not positive", () => {
+    const { field, links } = createRow(3);
+
+    expect(() => field.diffuseWithin(links, 0)).toThrow("Delta time");
+  });
+});
+
 describe("mixing in a world", () => {
   it("should spread colour between two bonded bodies", () => {
     const world = new PhysicsWorld(new Vector3(0, 0, 0));

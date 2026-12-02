@@ -9,13 +9,17 @@ export interface Rgb {
 }
 
 /**
- * Seconds for a fully matured bond to even out the colours across it.
+ * Seconds for one neighbouring pair to even out.
+ *
+ * This is a per-link time, not the time for a whole jelly: diffusion slows
+ * with the square of the distance, so evening out across two merged jellies
+ * (about eight lattice links) takes roughly 36 times this. At 0.3 s that is
+ * around ten seconds, which is slow enough to watch and fast enough to reach.
  *
  * Pigment really does diffuse through a gel, but over hours. Like the bond
- * maturity time this is compressed on purpose so the mixing is visible while
- * playing, and it is not a measured value.
+ * maturity time this is compressed on purpose, and it is not a measured value.
  */
-export const DEFAULT_COLOR_MIX_SECONDS = 2;
+export const DEFAULT_COLOR_MIX_SECONDS = 0.3;
 
 export interface ColorAssignment {
   particles: readonly Particle[];
@@ -125,9 +129,7 @@ export class ParticleColorField {
    * settles on the average of what went in.
    */
   diffuse(bonds: readonly BondConstraint[], deltaTime: number): void {
-    if (!Number.isFinite(deltaTime) || deltaTime <= 0) {
-      throw new Error("Delta time must be a finite positive number");
-    }
+    this.requireDeltaTime(deltaTime);
     if (bonds.length === 0) return;
 
     let moved = false;
@@ -136,33 +138,68 @@ export class ParticleColorField {
       const maturity = bond.maturity;
       if (maturity <= 0) continue;
 
-      const first = this.colors.get(bond.particleA);
-      const second = this.colors.get(bond.particleB);
-      if (!first || !second) continue;
-
       const rate = Math.min(1, (maturity * deltaTime) / this.mixSeconds);
-      if (rate <= 0) continue;
-
-      const midR = (first.r + second.r) / 2;
-      const midG = (first.g + second.g) / 2;
-      const midB = (first.b + second.b) / 2;
-
-      if (Math.abs(first.r - midR) + Math.abs(first.g - midG)
-        + Math.abs(first.b - midB) < 1e-9) {
-        continue;
-      }
-
-      first.r += (midR - first.r) * rate;
-      first.g += (midG - first.g) * rate;
-      first.b += (midB - first.b) * rate;
-
-      second.r += (midR - second.r) * rate;
-      second.g += (midG - second.g) * rate;
-      second.b += (midB - second.b) * rate;
-
-      moved = true;
+      if (this.mixPair(bond.particleA, bond.particleB, rate)) moved = true;
     }
 
     if (moved) this._version++;
+  }
+
+  /**
+   * Spreads colour through a single jelly, along the links of its own lattice.
+   *
+   * Without this the colour would only ever change at a seam: pigment that
+   * crossed a bond would sit in the outer layer and never reach the inside, so
+   * two merged jellies could not end up one colour. Diffusion happens through
+   * the material, not only at the interface.
+   */
+  diffuseWithin(
+    links: readonly { particleA: Particle; particleB: Particle }[],
+    deltaTime: number,
+  ): void {
+    this.requireDeltaTime(deltaTime);
+    if (links.length === 0) return;
+
+    const rate = Math.min(1, deltaTime / this.mixSeconds);
+    let moved = false;
+
+    for (const link of links) {
+      if (this.mixPair(link.particleA, link.particleB, rate)) moved = true;
+    }
+
+    if (moved) this._version++;
+  }
+
+  /** Moves two colours toward their average. True when anything moved. */
+  private mixPair(first: Particle, second: Particle, rate: number): boolean {
+    if (rate <= 0) return false;
+
+    const a = this.colors.get(first);
+    const b = this.colors.get(second);
+    if (!a || !b) return false;
+
+    const midR = (a.r + b.r) / 2;
+    const midG = (a.g + b.g) / 2;
+    const midB = (a.b + b.b) / 2;
+
+    if (Math.abs(a.r - midR) + Math.abs(a.g - midG) + Math.abs(a.b - midB) < 1e-9) {
+      return false;
+    }
+
+    a.r += (midR - a.r) * rate;
+    a.g += (midG - a.g) * rate;
+    a.b += (midB - a.b) * rate;
+
+    b.r += (midR - b.r) * rate;
+    b.g += (midG - b.g) * rate;
+    b.b += (midB - b.b) * rate;
+
+    return true;
+  }
+
+  private requireDeltaTime(deltaTime: number): void {
+    if (!Number.isFinite(deltaTime) || deltaTime <= 0) {
+      throw new Error("Delta time must be a finite positive number");
+    }
   }
 }

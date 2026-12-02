@@ -222,6 +222,11 @@ export class SceneManager {
     // at any playback speed.
     if (this.colorMixingEnabled) {
       this.colorField.diffuse(this.physicsWorld.getBonds(), dt);
+      // Through each jelly as well, or colour that crossed a seam would stay
+      // in the outer layer and the pair could never become one colour.
+      for (const body of this.bodies) {
+        this.colorField.diffuseWithin(body.constraints.structural, dt);
+      }
     }
     if (this.diagnosticsEnabled) {
       this.runSummary.recordStep(
