@@ -197,6 +197,62 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
 솔버 드리프트로 인한 느린 회전이 남을 수 있다. 접촉이 만든 토크와 드리프트를
 구분할 방법이 없기 때문이며, 실제로 문제가 되는지는 아직 측정하지 않았다.
 
+## 결합 (2026-12-02)
+
+닿은 두 몸체의 입자쌍에 **거리 제약(bond)을 추가해 붙인다.** 격자를 다시 만들거나
+위상을 합치지 않는다. 그쪽은 표면 메시 재바인딩까지 필요해 비용이 급격히 커진다.
+
+### 현실의 두 단계를 하나로 합쳤다
+
+실제 젤라틴은 두 방식으로 붙는다.
+
+1. **젖은 표면의 모세관 접착** — 즉시, 약하다. 물의 라플라스 압력 2γ/r,
+   γ = 0.072 N/m, 반경 0.1~1 mm → 약 0.14~1.4 kPa.
+2. **사슬 상호확산에 의한 자기접착** — 느리게, 결국 벌크 강도에 수렴한다.
+   자른 젤리를 붙여두면 아무는 현상이고, 이게 "완전 결합"이다.
+
+둘은 배타적이지 않고 **같은 접착의 시간에 따른 성숙 단계**다. 그래서 결합 하나가
+둘을 다 담는다. 생길 때는 약하고, 접촉이 유지되면 compliance가 젤리 자신의
+구조 compliance로 수렴한다. 수렴하면 그게 완전 결합이다.
+
+| 값 | 설정 | 근거 |
+| --- | --- | --- |
+| 갓 생긴 결합의 compliance | 구조 compliance × **10** | 접착 응력/탄성률 ≈ 0.1. 기본 프리셋에서 0.01 |
+| 성숙한 결합의 compliance | 구조 compliance **그대로** | 완전 결합 = 벌크와 같은 강성. 기본 프리셋에서 0.001 |
+| 파단 기준 | rest 길이의 **1.5배 → 2.5배** | 아문 계면은 더 늘어난 뒤 끊어진다 |
+| 성숙 시간 | **3초** | 아래 참고 |
+
+**compliance는 절대값이 아니라 젤리 자신의 구조 compliance에서 유도한다.**
+밀도가 현실의 1/16이라 중력 대비 응력이 틀어져 있어서, 현실 접착 강도를 Pa로
+그대로 넣으면 젤리 무게에 비해 16배 강해진다. 비율은 스케일에 무관해 이를 피한다.
+
+**성숙 시간 3초는 측정값이 아니다.** 현실의 시간 상수는 분~시간 단위다.
+조작 가능한 장난감이라 초 단위로 압축한 것이며, 재생 속도와 같은 종류의
+의도적인 시간 스케일 선택이다. 설정으로 노출해 조절할 수 있게 두었다.
+
+### 결합과 각운동량 보정
+
+**결합된 몸체들은 하나의 성분(component)으로 묶여 함께 보정된다.**
+
+결합은 성분 내부의 힘이고, 내부 힘은 성분 전체의 각운동량을 바꿀 수 없다.
+따라서 성분을 한 몸체처럼 보정하는 것이 옳다. 보정을 건너뛰는 것은
+**다른 성분과의 접촉**이 있었을 때만이다.
+
+이것이 젤리 사이 충돌에서 남겨둔 트레이드오프를 해결한다. 두 젤리가 계속 맞닿아
+있으면 보정이 계속 꺼져 느린 회전이 남을 수 있었는데, 결합되면 성분이 하나가 되어
+보정이 돌아온다. 자동 검사가 결합 후 2초 구간에서 두 젤리 합산 Y축 각운동량이
+유지되는 것을 확인한다.
+
+### 겹침이 깊으면 튕겨서 안 붙는다
+
+접촉 해소는 위치를 밀어내고, PBD는 그 이동을 속도로 바꾼다. 그래서 한 스텝에
+깊이 겹치면 **분리 속도가 커져 갓 생긴 약한 결합이 끊어진다.**
+0.05 m 겹침이면 초당 3 m로 튕겨 나간다.
+
+빠른 충돌은 튕기고 천천히 누르면 붙는다는 뜻이라 현실과 방향이 맞지만,
+**의도해서 만든 성질이 아니라 접촉 모델에서 따라온 결과다.** 어느 속도에서
+갈리는지는 측정하지 않았다.
+
 ### 접촉 후보 탐색과 성능 (실측 2026-12-02)
 
 로드맵에는 공간 해시를 적었지만 **쓰지 않았다.** 격자 간격 0.333에 접촉 지름이 0.2면
@@ -214,6 +270,7 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
 | 젤리 2개, 충돌 OFF | 1,363 | 8.2% |
 | 젤리 2개, 충돌 ON, 떨어짐 | 1,472 | 8.8% |
 | 젤리 2개, 충돌 ON, 맞닿음 | 1,516 | 9.1% |
+| 젤리 2개, 결합 16곳 | 1,795 | 10.8% |
 
 충돌이 더하는 비용은 예산의 **1% 미만**이고, 비용 대부분은 XPBD 제약 해결이다.
 즉 접촉 후보 탐색은 병목이 아니다. 이 수치는 프로덕션 번들이 아닌 개발 로더 기준이므로
@@ -259,16 +316,19 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
   직접 조작 여부, 프리셋과 구조·전단·굽힘·체적 compliance, 마찰 계수, 각운동량 보정 상태,
   잡기 여부, 재생 속도, 고정 dt, 솔버 반복 수를 열로 기록한다.
   기록 중 마찰이나 재생 속도를 바꿔도 이전 행은 바뀌지 않는다.
-- 열 순서(`formatVersion` 4): `step,time,floorFriction,correctionEnabled,grabActive,`
+- 열 순서(`formatVersion` 5): `step,time,floorFriction,correctionEnabled,grabActive,bondCount,bondMaturity,`
   `kineticEnergy,angularX,angularY,angularZ,centerX,centerY,centerZ,`
   `averageConstraintError,maxConstraintError,averageRelativeVolumeError,maxRelativeVolumeError,`
   `invertedTetrahedronCount,formatVersion,runId,experiment,manualInput,preset,jellyCount,`
   `complianceStructural,complianceShear,complianceBending,complianceVolume,playbackSpeed,`
   `fixedDeltaTime,solverIterations`. 새 열을 추가하거나 의미를 바꾸면 `formatVersion`을 올린다.
   버전 2는 `correctionEnabled`·`grabActive`가 없는 27개 열이었고,
-  버전 3은 `jellyCount`가 없는 29개 열이었다.
-- `floorFriction`·`correctionEnabled`·`grabActive`는 그 샘플 시점의 월드 상태이고,
-  `formatVersion` 이후의 열은 실행 단위의 설정이다.
+  버전 3은 `jellyCount`가 없는 29개 열, 버전 4는 `bondCount`·`bondMaturity`가 없는 30개 열이었다.
+- `floorFriction`·`correctionEnabled`·`grabActive`·`bondCount`·`bondMaturity`는
+  그 샘플 시점의 월드 상태이고, `formatVersion` 이후의 열은 실행 단위의 설정이다.
+- **`bondCount`가 0보다 크면 젤리들이 붙어 있다.** `bondMaturity`는 결합들의 평균 굳기이고
+  1이면 완전 결합이다. 결합된 젤리는 하나의 성분으로 함께 보정되므로,
+  `angularY`를 해석할 때 결합 여부를 함께 봐야 한다.
 - **`jellyCount`가 2 이상이면 물리 열은 모든 젤리를 합친 값이다.**
   `kineticEnergy`는 합, `centerX/Y/Z`는 질량 가중 평균, `angularX/Y/Z`는 장면 전체
   질량중심 기준이라 각 젤리의 자전과 서로에 대한 공전이 섞여 있다.
