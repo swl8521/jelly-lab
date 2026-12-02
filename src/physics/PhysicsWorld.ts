@@ -4,6 +4,13 @@ import type { Constraint } from "./constraints/Constraint";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 import { AngularMomentumCorrector } from "./corrections/AngularMomentumCorrector";
 
+/**
+ * The body a particle joins when the caller names none.
+ * Every particle belongs to exactly one body, so a single-body world behaves
+ * exactly as it did before bodies existed.
+ */
+export const DEFAULT_BODY_ID = "default";
+
 export class PhysicsWorld {
   public readonly gravity: Vector3;
   public floorHeight: number = 0;
@@ -12,6 +19,12 @@ export class PhysicsWorld {
 
   private readonly particles: Particle[] = [];
   private readonly tempVector = new Vector3();
+
+  /** Particles grouped by body, in the order the bodies were first seen. */
+  private readonly bodies = new Map<string, Particle[]>();
+  private readonly bodyOf = new Map<Particle, string>();
+  /** Reused every step, aligned with the iteration order of `bodies`. */
+  private readonly angularTargetsY: number[] = [];
 
   private readonly constraints: Constraint[] = [];
   private _solverIterations: number = 5;
@@ -68,9 +81,34 @@ export class PhysicsWorld {
     return this.constraints.length;
   }
 
-  addParticle(particle: Particle): void {
-    if (!this.particles.includes(particle)) {
-      this.particles.push(particle);
+  addParticle(particle: Particle, bodyId: string = DEFAULT_BODY_ID): void {
+    if (bodyId.length === 0) {
+      throw new Error("Body id must not be empty");
+    }
+
+    if (this.particles.includes(particle)) {
+      return;
+    }
+
+    this.particles.push(particle);
+    this.bodyOf.set(particle, bodyId);
+
+    const group = this.bodies.get(bodyId);
+
+    if (group) {
+      group.push(particle);
+    } else {
+      this.bodies.set(bodyId, [particle]);
+    }
+  }
+
+  /**
+   * Adds every particle to one body. Reusing an id extends that body instead of
+   * replacing it, because this is only grouped `addParticle`.
+   */
+  addBody(bodyId: string, particles: readonly Particle[]): void {
+    for (const particle of particles) {
+      this.addParticle(particle, bodyId);
     }
   }
 
@@ -84,6 +122,26 @@ export class PhysicsWorld {
     this.particles.splice(index, 1);
     this.floorNormalCorrections.delete(particle);
 
+    const bodyId = this.bodyOf.get(particle);
+
+    if (bodyId !== undefined) {
+      this.bodyOf.delete(particle);
+
+      const group = this.bodies.get(bodyId);
+
+      if (group) {
+        const groupIndex = group.indexOf(particle);
+
+        if (groupIndex !== -1) {
+          group.splice(groupIndex, 1);
+        }
+
+        if (group.length === 0) {
+          this.bodies.delete(bodyId);
+        }
+      }
+    }
+
     for (let i = this.constraints.length - 1; i >= 0; i--) {
       if (this.constraints[i].containsParticle(particle)) {
         this.constraints.splice(i, 1);
@@ -91,8 +149,38 @@ export class PhysicsWorld {
     }
   }
 
+  /** Removes the body's particles and every constraint that touches them. */
+  removeBody(bodyId: string): void {
+    const group = this.bodies.get(bodyId);
+
+    if (!group) {
+      return;
+    }
+
+    for (const particle of [...group]) {
+      this.removeParticle(particle);
+    }
+  }
+
   getParticles(): readonly Particle[] {
     return this.particles;
+  }
+
+  getBodyIds(): readonly string[] {
+    return [...this.bodies.keys()];
+  }
+
+  /** The body's particles, or an empty array when no such body exists. */
+  getBodyParticles(bodyId: string): readonly Particle[] {
+    return this.bodies.get(bodyId) ?? [];
+  }
+
+  bodyIdOf(particle: Particle): string | null {
+    return this.bodyOf.get(particle) ?? null;
+  }
+
+  get bodyCount(): number {
+    return this.bodies.size;
   }
 
   get particleCount(): number {
@@ -102,6 +190,8 @@ export class PhysicsWorld {
   clear(): void {
     this.constraints.length = 0;
     this.particles.length = 0;
+    this.bodies.clear();
+    this.bodyOf.clear();
     this.floorNormalCorrections.clear();
   }
 
@@ -112,12 +202,17 @@ export class PhysicsWorld {
       );
     }
 
-    const targetAngularMomentumY =
-      this.angularMomentumCorrectionEnabled
-        ? PhysicsDiagnostics.calculateAngularMomentum(
-          this.particles,
-        ).y
-        : null;
+    // One target per body. A body must never be corrected against another
+    // body's momentum: that would couple bodies which never touched.
+    this.angularTargetsY.length = 0;
+
+    if (this.angularMomentumCorrectionEnabled) {
+      for (const group of this.bodies.values()) {
+        this.angularTargetsY.push(
+          PhysicsDiagnostics.calculateAngularMomentum(group).y,
+        );
+      }
+    }
 
     this.floorNormalCorrections.clear();
     this.predictPositions(deltaTime);
@@ -130,11 +225,17 @@ export class PhysicsWorld {
 
     this.updatePositions(deltaTime);
 
-    if (targetAngularMomentumY !== null) {
-      AngularMomentumCorrector.correctY(
-        this.particles,
-        targetAngularMomentumY,
-      );
+    if (this.angularTargetsY.length > 0) {
+      let index = 0;
+
+      for (const group of this.bodies.values()) {
+        AngularMomentumCorrector.correctY(
+          group,
+          this.angularTargetsY[index],
+        );
+
+        index++;
+      }
     }
     // Friction is an external torque. Apply it after correcting internal solver drift,
     // so its change to angular momentum becomes the next step's target.
