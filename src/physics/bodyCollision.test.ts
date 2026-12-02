@@ -166,6 +166,9 @@ describe("two jellies in contact", () => {
   it("should not let one jelly pass through the other", () => {
     const { world, bodies } = createDemoSimulation("standard", 2);
     const [pushed, resting] = bodies;
+
+    // This file is about contact alone; bonding has its own tests.
+    world.bodyBondingEnabled = false;
     const startX = PhysicsDiagnostics.calculateCenterOfMass(
       resting.lattice.getParticles(),
     ).x;
@@ -205,6 +208,8 @@ describe("two jellies in contact", () => {
 
     hit.world.bodyCollisionEnabled = false;
     control.world.bodyCollisionEnabled = false;
+    hit.world.bodyBondingEnabled = false;
+    control.world.bodyBondingEnabled = false;
 
     for (const particle of hit.bodies[0].lattice.getParticles()) {
       particle.velocity.set(-4, 0, 0);
@@ -239,6 +244,7 @@ describe("two jellies in contact", () => {
     const [pushed, resting] = bodies;
 
     world.floorCollisionEnabled = false;
+    world.bodyBondingEnabled = false;
 
     // An off-centre hit along z gives the struck jelly a real Y-axis torque.
     for (const particle of pushed.lattice.getParticles()) {

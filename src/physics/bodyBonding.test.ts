@@ -1,0 +1,289 @@
+import { describe, expect, it } from "vitest";
+import { PhysicsWorld } from "./PhysicsWorld";
+import { Particle } from "./Particle";
+import { Vector3 } from "./math/Vector3";
+import {
+  bondSettingsFor, createDemoSimulation, DEMO_BOND_MATURITY_SECONDS,
+} from "./createDemoSimulation";
+import { materialOf } from "./materialPresets";
+import { BondConstraint, defaultBondSettings } from "./constraints/BondConstraint";
+import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
+
+const DELTA_TIME = 1 / 60;
+
+/**
+ * Two just-touching particles of different bodies, with no gravity in the way.
+ *
+ * The overlap is deliberately tiny. Resolving an overlap moves the particles,
+ * and PBD turns that move into velocity, so a deep overlap flings the pair
+ * apart fast enough to tear a fresh bond. Jellies that meet gradually only
+ * ever overlap by a little per step.
+ */
+function createTouchingPair(settings = defaultBondSettings) {
+  const world = new PhysicsWorld(new Vector3(0, 0, 0));
+
+  world.bodyCollisionEnabled = true;
+  world.bodyCollisionRadius = 0.1;
+  world.bodyBondingEnabled = true;
+  world.bondSettings = settings;
+
+  const left = new Particle(new Vector3(-0.0995, 1, 0));
+  const right = new Particle(new Vector3(0.0995, 1, 0));
+
+  world.addParticle(left, "a");
+  world.addParticle(right, "b");
+
+  return { world, left, right };
+}
+
+/**
+ * Pushes a pair back into overlap so a new contact is registered. The drift
+ * velocity left over from the previous separation is cleared, or it would
+ * carry them back apart before the contact check runs.
+ */
+function nudgeTogether(left: Particle, right: Particle): void {
+  left.position.x += 0.005;
+  right.position.x -= 0.005;
+  left.velocity.set(0, 0, 0);
+  right.velocity.set(0, 0, 0);
+  left.predictedPosition.copy(left.position);
+  right.predictedPosition.copy(right.position);
+}
+
+describe("bond settings", () => {
+  it("should be off by default on a bare world", () => {
+    const world = new PhysicsWorld();
+
+    expect(world.bodyBondingEnabled).toBe(false);
+    expect(world.bondCount).toBe(0);
+    expect(world.bondMaturity).toBe(0);
+  });
+
+  it("should be derived from the jelly's own compliance", () => {
+    const material = materialOf("standard");
+    const settings = bondSettingsFor(material);
+
+    // Fully matured means as stiff as the jelly itself: that is "merged".
+    expect(settings.maturedCompliance).toBe(material.structural);
+    // A fresh bond is softer, like capillary adhesion against the bulk gel.
+    expect(settings.initialCompliance).toBeGreaterThan(material.structural);
+    expect(settings.maturitySeconds).toBe(DEMO_BOND_MATURITY_SECONDS);
+  });
+
+  it("should follow a custom material", () => {
+    const settings = bondSettingsFor({
+      structural: 0.004, shear: 0.008, bending: 0.04, volume: 0,
+    });
+
+    expect(settings.maturedCompliance).toBe(0.004);
+  });
+
+  it("should reject settings that cannot describe a bond", () => {
+    const base = { ...defaultBondSettings };
+    const a = new Particle(new Vector3(0, 0, 0));
+    const b = new Particle(new Vector3(1, 0, 0));
+
+    expect(() => new BondConstraint(a, b, { ...base, maturitySeconds: 0 }))
+      .toThrow("maturitySeconds");
+    expect(() => new BondConstraint(a, b, { ...base, initialCompliance: -1 }))
+      .toThrow("initialCompliance");
+    expect(() => new BondConstraint(a, b, { ...base, initialBreakStretch: 0.5 }))
+      .toThrow("initialBreakStretch");
+  });
+
+  it("should enable bonding in the demo", () => {
+    const { world } = createDemoSimulation("standard", 2);
+
+    expect(world.bodyBondingEnabled).toBe(true);
+  });
+});
+
+describe("bond lifecycle", () => {
+  it("should bond a touching pair once, not once per step", () => {
+    const { world } = createTouchingPair();
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+
+    for (let i = 0; i < 20; i++) world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+  });
+
+  it("should not bond particles that never touch", () => {
+    const world = new PhysicsWorld(new Vector3(0, 0, 0));
+
+    world.bodyCollisionEnabled = true;
+    world.bodyBondingEnabled = true;
+    world.addParticle(new Particle(new Vector3(-1, 1, 0)), "a");
+    world.addParticle(new Particle(new Vector3(1, 1, 0)), "b");
+    world.step(DELTA_TIME);
+
+    expect(world.bondCount).toBe(0);
+  });
+
+  it("should not bond particles of the same body", () => {
+    const world = new PhysicsWorld(new Vector3(0, 0, 0));
+
+    world.bodyCollisionEnabled = true;
+    world.bodyBondingEnabled = true;
+    world.addBody("one", [
+      new Particle(new Vector3(0, 1, 0)),
+      new Particle(new Vector3(0.01, 1, 0)),
+    ]);
+    world.step(DELTA_TIME);
+
+    expect(world.bondCount).toBe(0);
+  });
+
+  it("should stiffen from the fresh value to the jelly's own over the maturity time", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 1 };
+    const { world } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    // A bond is made after the positions are final, so it is newborn here.
+    expect(bond.compliance).toBeCloseTo(settings.initialCompliance, 6);
+    expect(bond.maturity).toBe(0);
+
+    world.step(DELTA_TIME);
+    expect(bond.maturity).toBeGreaterThan(0);
+    expect(bond.maturity).toBeLessThan(1);
+
+    for (let i = 0; i < 70; i++) world.step(DELTA_TIME);
+
+    expect(bond.maturity).toBe(1);
+    expect(bond.compliance).toBeCloseTo(settings.maturedCompliance, 9);
+    expect(bond.breakStretch).toBeCloseTo(settings.maturedBreakStretch, 9);
+    expect(world.bondMaturity).toBe(1);
+  });
+
+  it("should break when pulled past the break stretch", () => {
+    const { world, left, right } = createTouchingPair();
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+
+    const restLength = world.getBonds()[0].restLength;
+
+    // Move one particle well past the fresh break threshold and settle.
+    right.position.x = left.position.x + restLength * 3;
+    right.predictedPosition.copy(right.position);
+    world.step(DELTA_TIME);
+
+    expect(world.bondCount).toBe(0);
+  });
+
+  it("should hold a matured bond where a fresh one would break", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 0.5 };
+    const { world, left, right } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+    for (let i = 0; i < 40; i++) world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    expect(bond.maturity).toBe(1);
+
+    // Between the fresh and matured thresholds: a new bond would be gone.
+    const stretch = (settings.initialBreakStretch + settings.maturedBreakStretch) / 2;
+    right.position.x = left.position.x + bond.restLength * stretch;
+    right.predictedPosition.copy(right.position);
+
+    expect(bond.isBroken()).toBe(false);
+  });
+
+  it("should release every bond on request, and bond again on a new contact", () => {
+    const { world, left, right } = createTouchingPair();
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+
+    world.clearBonds();
+    expect(world.bondCount).toBe(0);
+
+    // Separated to exactly one diameter the pair no longer overlaps, so a new
+    // bond needs a new contact rather than mere proximity.
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(0);
+
+    nudgeTogether(left, right);
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+  });
+
+  it("should make no bond while bonding is off", () => {
+    const { world, left, right } = createTouchingPair();
+
+    world.bodyBondingEnabled = false;
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(0);
+
+    nudgeTogether(left, right);
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(0);
+  });
+
+  it("should drop bonds that belong to a removed particle", () => {
+    const { world, right } = createTouchingPair();
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+
+    world.removeParticle(right);
+
+    expect(world.bondCount).toBe(0);
+  });
+});
+
+describe("bonded bodies and the angular momentum correction", () => {
+  it("should treat bonded bodies as one component", () => {
+    const { world } = createTouchingPair();
+
+    expect(world.componentIdOf("a")).not.toBe(world.componentIdOf("b"));
+
+    world.step(DELTA_TIME);
+    // The component is rebuilt at the start of a step, so step once more.
+    world.step(DELTA_TIME);
+
+    expect(world.componentIdOf("a")).toBe(world.componentIdOf("b"));
+  });
+
+  it("should correct a merged pair as a single body", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+
+    world.floorCollisionEnabled = false;
+
+    // Park the second jelly just barely against the first, so they bond
+    // without the pop that resolving a deep overlap would produce.
+    for (const particle of bodies[1].lattice.getParticles()) {
+      particle.position.x += 1.21;
+      particle.predictedPosition.x += 1.21;
+    }
+
+    for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
+    expect(world.bondCount).toBeGreaterThan(0);
+
+    const all = world.getParticles();
+    const target = PhysicsDiagnostics.calculateAngularMomentum(all).y;
+
+    // Once bonded the bond forces are internal, so the pair's own angular
+    // momentum is conserved and the correction holds it steady again. This is
+    // what the contact exception alone could not give back.
+    for (let i = 0; i < 120; i++) world.step(DELTA_TIME);
+
+    expect(PhysicsDiagnostics.calculateAngularMomentum(all).y).toBeCloseTo(target, 6);
+  }, 15000);
+
+  it("should exclude the whole component while one of its bodies is grabbed", () => {
+    const { world } = createTouchingPair();
+
+    world.step(DELTA_TIME);
+    world.step(DELTA_TIME);
+    world.setBodyCorrectionEnabled("a", false);
+
+    expect(world.correctionActiveForAllBodies).toBe(false);
+    expect(world.isBodyCorrectionEnabled("b")).toBe(true);
+    // Grabbing is external to the component, so the pair is left alone.
+    expect(() => world.step(DELTA_TIME)).not.toThrow();
+  });
+});
