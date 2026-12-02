@@ -4,7 +4,7 @@ import type { MaterialPreset, MaterialSettings } from "../materialPresets";
 export type RunKind = "free" | "push" | "spin";
 
 /** Bump when columns are added or their meaning changes, so old CSV files stay readable. */
-export const RECORD_FORMAT_VERSION = 3;
+export const RECORD_FORMAT_VERSION = 4;
 
 /** Korean labels for the UI; the CSV keeps the plain identifiers. */
 export const runKindLabels: Record<RunKind, string> = {
@@ -25,6 +25,11 @@ export interface RunMetadata {
   manualInput: boolean;
   /** `custom` when the user set compliance by hand; the compliance columns hold the real values. */
   preset: MaterialPreset | "custom";
+  /**
+   * Jellies in the world for this run. Above one, the physics columns are sums
+   * or mass-weighted averages over every jelly, not one jelly's values.
+   */
+  jellyCount: number;
   complianceStructural: number;
   complianceShear: number;
   complianceBending: number;
@@ -39,6 +44,7 @@ export function createRunMetadata(values: {
   experiment: RunKind;
   manualInput: boolean;
   preset: MaterialPreset | "custom";
+  jellyCount: number;
   /** The values actually used, so a run can be reproduced from the record alone. */
   material: MaterialSettings;
   playbackSpeed: number;
@@ -52,6 +58,7 @@ export function createRunMetadata(values: {
     experiment: values.experiment,
     manualInput: values.manualInput,
     preset: values.preset,
+    jellyCount: values.jellyCount,
     complianceStructural: material.structural,
     complianceShear: material.shear,
     complianceBending: material.bending,

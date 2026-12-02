@@ -7,9 +7,12 @@ import { GrabConstraint } from "../constraints/GrabConstraint";
 /** World state at the moment of the sample, as opposed to the run's settings. */
 interface SampledState {
   floorFriction: number;
-  /** Angular momentum correction is off while grabbing, which changes how angularY reads. */
+  /**
+   * True only when every body is being corrected. Grabbing one jelly turns off
+   * that jelly's correction, which changes how the angularY column reads.
+   */
   correctionEnabled: boolean;
-  /** Whether a grab was pulling the jelly at this sample, an external torque. */
+  /** Whether a grab was pulling a jelly at this sample, an external torque. */
   grabActive: boolean;
 }
 
@@ -58,7 +61,7 @@ export class LiveDiagnostics {
     const record = {
       step, time, snapshot,
       floorFriction: world.floorFriction,
-      correctionEnabled: world.angularMomentumCorrectionEnabled,
+      correctionEnabled: world.correctionActiveForAllBodies,
       grabActive: constraints.some((constraint) => constraint instanceof GrabConstraint),
       metadata: { ...metadata },
     };
@@ -82,7 +85,7 @@ export class LiveDiagnostics {
       maxRelativeVolumeError: s.maxRelativeVolumeError,
       invertedTetrahedronCount: s.invertedTetrahedronCount,
       formatVersion: m.formatVersion, runId: m.runId, experiment: m.experiment,
-      manualInput: m.manualInput, preset: m.preset,
+      manualInput: m.manualInput, preset: m.preset, jellyCount: m.jellyCount,
       complianceStructural: m.complianceStructural, complianceShear: m.complianceShear,
       complianceBending: m.complianceBending, complianceVolume: m.complianceVolume,
       playbackSpeed: m.playbackSpeed, fixedDeltaTime: m.fixedDeltaTime,
