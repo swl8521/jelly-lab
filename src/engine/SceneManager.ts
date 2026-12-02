@@ -386,6 +386,10 @@ export class SceneManager {
     this.session.setFrictionEnabled(enabled);
   }
 
+  setBodyCollisionEnabled(enabled: boolean): void {
+    this.session.setBodyCollisionEnabled(enabled);
+  }
+
   private setupLights(): void {
     const ambientLight = new THREE.AmbientLight(
       0xffffff,

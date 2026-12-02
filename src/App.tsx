@@ -21,6 +21,7 @@ function App() {
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
+  const [bodyCollisionEnabled, setBodyCollisionEnabled] = useState(true);
   const [material, setMaterialState] = useState<MaterialSettings>(() => materialOf("standard"));
   const [custom, setCustom] = useState(false);
   const [summary, setSummary] = useState<RunSummary | null>(null);
@@ -171,7 +172,9 @@ function App() {
           </select>
         </div>
         <p className="lab-help">
-          젤리끼리는 아직 부딪히지 않아요. 서로 떨어진 자리에서 시작해요.
+          {jellyCount > 1
+            ? "서로 떨어진 자리에서 시작해요. 하나를 끌어다 붙여 보세요."
+            : "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."}
         </p>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
@@ -212,6 +215,15 @@ function App() {
           }} />
           바닥 마찰
         </label>
+        {jellyCount > 1 && (
+          <label className="view-toggle">
+            <input type="checkbox" checked={bodyCollisionEnabled} onChange={(event) => {
+              setBodyCollisionEnabled(event.target.checked);
+              canvasRef.current?.setBodyCollisionEnabled(event.target.checked);
+            }} />
+            젤리끼리 충돌
+          </label>
+        )}
         <label className="view-toggle">
           <input type="checkbox" checked={diagnosticsEnabled} onChange={(event) => toggleDiagnostics(event.target.checked)} />
           진단 보기

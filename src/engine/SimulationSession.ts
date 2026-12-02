@@ -22,6 +22,8 @@ export class SimulationSession {
   paused = false;
   suspended = false;
   frictionEnabled = true;
+  /** Body-to-body contact. Off makes the jellies pass through each other. */
+  bodyCollisionEnabled = true;
   playbackSpeed: PlaybackSpeed = 1;
 
   /** Identifies one run so samples from different runs never merge in a CSV. */
@@ -125,6 +127,11 @@ export class SimulationSession {
     this.simulation.world.floorFriction = enabled ? DEMO_FLOOR_FRICTION : 0;
   }
 
+  setBodyCollisionEnabled(enabled: boolean): void {
+    this.bodyCollisionEnabled = enabled;
+    this.simulation.world.bodyCollisionEnabled = enabled;
+  }
+
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
@@ -155,6 +162,7 @@ export class SimulationSession {
     this.simulation.world.clear();
     this.simulation = createDemoSimulation(next, this.jellyCount);
     this.setFrictionEnabled(this.frictionEnabled);
+    this.setBodyCollisionEnabled(this.bodyCollisionEnabled);
     this.preset = preset;
     this.material = next;
     this.runKind = "free";
