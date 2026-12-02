@@ -26,6 +26,12 @@ export class SceneManager {
     this.sharedBuffer = new SnapshotBuffer();
     this.physicsExcluded = true;
     this.pointerInteraction.setEnabled(false);
+    // Nothing is shown until the room says what it holds. The scene always
+    // keeps one local jelly, and without this it flashes on screen before the
+    // first snapshot arrives to hide it.
+    this.sharedOwners = "";
+    for (const jelly of this.jellies) jelly.mesh.visible = false;
+    for (const visualizer of this.particleVisualizers) visualizer.mesh.visible = false;
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
@@ -51,9 +57,11 @@ export class SceneManager {
 
     if (owners !== this.sharedOwners) {
       this.sharedOwners = owners;
+
       bodies.forEach((body, index) => {
-        this.jellies[index]?.setAppearance(jellyAppearanceOf(Math.max(0, body.owner - 1)));
+        this.paintJelly(index, jellyAppearanceOf(Math.max(0, body.owner - 1)));
       });
+
       this.repaintJellies();
     }
 
@@ -263,6 +271,22 @@ export class SceneManager {
   private applyTransmissionBudget(): void {
     const affordable = !this.reducedQuality && this.jellies.length <= SceneManager.TRANSMISSION_BUDGET;
     for (const jelly of this.jellies) jelly.setTransmissionEnabled(affordable);
+  }
+
+  /**
+   * Gives one jelly a colour.
+   *
+   * The surface is drawn from the colour field, not from the appearance, so
+   * both have to move together. Keeping that in one place is what stops a
+   * jelly from showing the colour its slot happened to be created with.
+   */
+  private paintJelly(index: number, appearance: JellyAppearance): void {
+    const jelly = this.jellies[index];
+    const lattice = this.bodies[index]?.lattice;
+    if (!jelly || !lattice) return;
+
+    jelly.setAppearance(appearance);
+    this.colorField.assign(lattice.getParticles(), jelly.appearanceColor);
   }
 
   /** Repaints only the jellies whose colours actually moved. */
@@ -653,11 +677,7 @@ export class SceneManager {
     this.bodies.forEach((body, i) => {
       if (this.physicsWorld.componentIdOf(body.bodyId) !== component) return;
 
-      const jelly = this.jellies[i];
-      if (!jelly) return;
-
-      jelly.setAppearance(appearance);
-      this.colorField.assign(body.lattice.getParticles(), jelly.appearanceColor);
+      this.paintJelly(i, appearance);
     });
 
     this.repaintJellies();
