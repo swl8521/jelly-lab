@@ -3,6 +3,7 @@ import { SceneManager } from "../engine/SceneManager";
 import { isSharedSnapshot, type SharedSnapshot } from "../shared/SharedWorld";
 import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
+import { PanelGrip } from "./PanelGrip";
 import { hexOf } from "../objects/colorPreview";
 import "../App.css";
 
@@ -224,16 +225,7 @@ export default function SharedViewer() {
     {snapshot && (
       <p className="hud-badge count-badge">현재 젤리 {snapshot.bodies.length}</p>
     )}
-    <button
-      type="button"
-      className="panel-toggle"
-      aria-expanded={panelOpen}
-      aria-controls="shared-panel"
-      onClick={() => setPanelOpen((open) => !open)}
-    >
-      {panelOpen ? "조작판 숨기기" : "조작판 열기"}
-    </button>
-    <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-hidden"}`}>
+    <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
       <h1>1번 방</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
@@ -286,6 +278,7 @@ export default function SharedViewer() {
       <div className="lab-actions">
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
+      <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
     </section>
   </main>;
 }

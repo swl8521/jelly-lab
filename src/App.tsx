@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
 import { deriveAttenuation } from "./objects/colorPreview";
+import { PanelGrip } from "./components/PanelGrip";
 import { JellyColorMenu } from "./components/JellyColorMenu";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
@@ -73,18 +74,9 @@ function App() {
           )}
         </JellyColorMenu>
       )}
-      <button
-        type="button"
-        className="panel-toggle"
-        aria-expanded={panelOpen}
-        aria-controls="lab-panel"
-        onClick={() => setPanelOpen((open) => !open)}
-      >
-        {panelOpen ? "조작판 숨기기" : "조작판 열기"}
-      </button>
       <section
         id="lab-panel"
-        className={`lab-panel${panelOpen ? "" : " is-hidden"}`}
+        className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}
         aria-labelledby="lab-title"
       >
         <div className="lab-heading">
@@ -191,6 +183,7 @@ function App() {
         <div className="lab-actions">
           <a className="action-link" href="/">공유방 입장</a>
         </div>
+        <PanelGrip open={panelOpen} controls="lab-panel" onChange={setPanelOpen} />
       </section>
     </main>
   );

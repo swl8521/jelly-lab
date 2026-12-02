@@ -32,6 +32,11 @@
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   max-height: calc(100% - 48px);
   overflow-y: auto;
+  transition: transform 0.24s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-panel { transition: none; }
 }
 
 .lab-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -201,26 +206,41 @@
 }
 
 /* The panel can be folded away; only worth offering where space is tight. */
-.panel-toggle { display: none; }
+/* The handle sits at the panel's bottom edge and stays put while the panel
+   scrolls, so the strip left behind when the panel is pushed up is the
+   handle itself: it is always the thing you take hold of. */
+.panel-grip {
+  position: sticky;
+  bottom: -24px;
+  z-index: 1;
+  display: block;
+  width: calc(100% + 48px);
+  margin: 18px -24px -24px;
+  padding: 12px 0 14px;
+  border: 0;
+  border-top: 1px solid #efe8ed;
+  border-radius: 0 0 21px 21px;
+  background: rgba(255, 255, 255, 0.96);
+  cursor: grab;
+  /* Without this a pull on a touch screen scrolls the page instead. */
+  touch-action: none;
+}
 
-@media (max-width: 600px), (max-height: 500px) {
-  .panel-toggle {
-    display: block;
-    position: fixed;
-    z-index: 12;
-    top: 12px;
-    left: 12px;
-    padding: 9px 13px;
-    border: 1px solid rgba(104, 120, 140, 0.25);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.92);
-    color: inherit;
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
+.panel-grip:active { cursor: grabbing; }
+.panel-grip:focus-visible { outline: 3px solid #77334e; outline-offset: -3px; }
 
-  .lab-panel.is-hidden { display: none; }
+.panel-grip-bar {
+  display: block;
+  width: 44px;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: #cfc3cb;
+}
+
+.lab-panel.is-collapsed {
+  /* Up by its own height, less the handle, so the handle stays on screen. */
+  transform: translateY(calc(-100% + 31px));
 }
 
 /* Navigation stays a link so it can be opened in a new tab, but reads as a button. */
