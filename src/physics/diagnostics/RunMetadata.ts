@@ -4,7 +4,7 @@ import type { MaterialPreset, MaterialSettings } from "../materialPresets";
 export type RunKind = "free" | "push" | "spin";
 
 /** Bump when columns are added or their meaning changes, so old CSV files stay readable. */
-export const RECORD_FORMAT_VERSION = 4;
+export const RECORD_FORMAT_VERSION = 5;
 
 /** Korean labels for the UI; the CSV keeps the plain identifiers. */
 export const runKindLabels: Record<RunKind, string> = {

@@ -14,6 +14,9 @@ interface SampledState {
   correctionEnabled: boolean;
   /** Whether a grab was pulling a jelly at this sample, an external torque. */
   grabActive: boolean;
+  /** Live bonds between jellies, and their mean maturity (1 is fully merged). */
+  bondCount: number;
+  bondMaturity: number;
 }
 
 type LiveRecord = PhysicsRecord & SampledState & { metadata: RunMetadata };
@@ -63,6 +66,8 @@ export class LiveDiagnostics {
       floorFriction: world.floorFriction,
       correctionEnabled: world.correctionActiveForAllBodies,
       grabActive: constraints.some((constraint) => constraint instanceof GrabConstraint),
+      bondCount: world.bondCount,
+      bondMaturity: world.bondMaturity,
       metadata: { ...metadata },
     };
     if (this.records.at(-1)?.step !== step) {
@@ -75,9 +80,13 @@ export class LiveDiagnostics {
 
   toCSV(): string {
     const rows = this.records.map((
-      { step, time, snapshot: s, floorFriction, correctionEnabled, grabActive, metadata: m },
+      {
+        step, time, snapshot: s, floorFriction, correctionEnabled, grabActive,
+        bondCount, bondMaturity, metadata: m,
+      },
     ) => ({
-      step, time, floorFriction, correctionEnabled, grabActive, kineticEnergy: s.kineticEnergy,
+      step, time, floorFriction, correctionEnabled, grabActive, bondCount, bondMaturity,
+      kineticEnergy: s.kineticEnergy,
       angularX: s.angularMomentum.x, angularY: s.angularMomentum.y, angularZ: s.angularMomentum.z,
       centerX: s.centerOfMass.x, centerY: s.centerOfMass.y, centerZ: s.centerOfMass.z,
       averageConstraintError: s.averageConstraintError, maxConstraintError: s.maxConstraintError,
