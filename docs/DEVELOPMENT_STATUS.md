@@ -39,7 +39,7 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 | 접촉 | 수평 바닥 충돌과 속도 기반 쿨롱 마찰 근사, 마찰 ON/OFF |
 | 회전 보정 | 내부 계산의 Y축 각운동량 오차 보정, 잡는 동안 비활성화 |
 | 기본 조작 | 카메라 회전·줌, 리셋, 일시정지·재개 |
-| 물성 | 부드러움·기본·단단함 프리셋 |
+| 물성 | 부드러움·기본·단단함 프리셋, 구조·전단·굽힘 compliance 직접 조절(로그 슬라이더) |
 | 시간 제어 | 0.25배·0.5배·1배 재생, 일시정지 중 한 스텝 진행 |
 | 반복 실험 | 밀기 낙하·회전 낙하, 매번 동일한 초기 상태로 재시작 |
 | 진단 | 기본 OFF, 입자 표시 선택, 최대 4 Hz 수치 갱신, 최근 1,200개 CSV 저장 |
@@ -130,9 +130,9 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 
 ### 자동 검증
 
-배포 설정 추가 후 실행한 결과:
+물성 직접 조절 구현 후 실행한 결과:
 
-- `npm run test`: **25개 파일, 523개 테스트 통과**
+- `npm run test`: **27개 파일, 537개 테스트 통과**
 - `npm run build`: 통과
 - `npm run lint`: 통과
 - `git diff --check`: 통과
@@ -204,7 +204,7 @@ React + TypeScript + Three.js 기반의 단일 젤리 물리 실험실이다.
 | `src/engine/SceneManager.ts` | 렌더러·카메라·조명·환경 맵·입력·애니메이션·탭 이벤트 |
 | `src/engine/SimulationSession.ts` | 렌더링 없이 검증 가능한 실행·정지·리셋·속도·실험 관리 |
 | `src/physics/createDemoSimulation.ts` | 데모와 테스트가 공유하는 물리 생성 함수 |
-| `src/physics/materialPresets.ts` | 프리셋과 compliance 값 |
+| `src/physics/materialPresets.ts` | 프리셋, 사용자 정의 물성 타입, 안전 범위와 자르기 |
 | `src/physics/PhysicsWorld.ts` | 물리 스텝, 제약 반복, 바닥 충돌·마찰·회전 보정 순서 |
 | `src/physics/constraints/` | XPBD 기반 거리·체적·가중 잡기 및 격자 제약 생성 |
 | `src/physics/corrections/AngularMomentumCorrector.ts` | Y축 각운동량 보정 |
@@ -328,6 +328,8 @@ HTTP/2 200을 반환하고, 문서는 `no-cache`, 자산은 836 kB가 0.45초에
 
 - 단일 젤리와 수평 바닥만 지원한다. 자기 충돌·젤리 사이 충돌·임의 장애물 충돌은 없다.
 - 격자 해상도에 독립적인 재료 모델이나 완전한 정지 마찰 모델은 아니다.
+- 사용자 정의 물성은 구조·전단·굽힘 compliance만 다룬다. 체적 compliance는 단위가 달라
+  슬라이더에 넣지 않았고, 안정성을 확인한 범위 밖의 값은 잘라서 받는다.
 - 과도한 드래그를 모두 보장하는 검증은 아니다. 현재 안정성 테스트의 자극 범위는 물리 가이드에 있다.
 - 실측 FPS·배터리 절감량은 기록하지 않았다. 계산 생략 여부를 자동 테스트로 확인한 상태다.
 - 실행 요약과 A/B 비교는 화면 안에서만 유지된다. 슬롯은 새로 고치면 사라지고 파일로 저장하지 않는다.
