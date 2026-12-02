@@ -4,6 +4,7 @@ import {
   adjustableCompliances, complianceLabels, complianceLimits, materialOf, materialPresets,
   type AdjustableCompliance, type MaterialPreset, type MaterialSettings,
 } from "./physics/materialPresets";
+import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import type { RunSummary } from "./physics/diagnostics/RunSummaryAccumulator";
@@ -19,6 +20,7 @@ function App() {
   const [diagnostic, setDiagnostic] = useState<PhysicsRecord | null>(null);
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
+  const [jellyCount, setJellyCount] = useState(1);
   const [material, setMaterialState] = useState<MaterialSettings>(() => materialOf("standard"));
   const [custom, setCustom] = useState(false);
   const [summary, setSummary] = useState<RunSummary | null>(null);
@@ -49,7 +51,7 @@ function App() {
     const link = document.createElement("a");
     link.href = url;
     link.download = run
-      ? `jelly-${run.preset}-${run.experiment}${run.manualInput ? "-manual" : ""}-diagnostics.csv`
+      ? `jelly-${run.preset}-${run.experiment}${run.jellyCount > 1 ? `-x${run.jellyCount}` : ""}${run.manualInput ? "-manual" : ""}-diagnostics.csv`
       : `jelly-${preset}-diagnostics.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -155,6 +157,22 @@ function App() {
             체적 compliance는 거리 제약과 단위가 달라 같은 슬라이더로 다루지 않아요. 0으로 둡니다.
           </p>
         </details>
+        <div className="playback-controls">
+          <label htmlFor="jelly-count">젤리 수</label>
+          <select id="jelly-count" value={jellyCount} onChange={(event) => {
+            const count = Number(event.target.value);
+            canvasRef.current?.setJellyCount(count);
+            setJellyCount(count);
+            syncMaterial();
+          }}>
+            {Array.from({ length: MAX_DEMO_JELLY_COUNT }, (_, i) => i + 1).map((count) => (
+              <option key={count} value={count}>{count}개</option>
+            ))}
+          </select>
+        </div>
+        <p className="lab-help">
+          젤리끼리는 아직 부딪히지 않아요. 서로 떨어진 자리에서 시작해요.
+        </p>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
             {paused ? "계속하기" : "일시정지"}
@@ -262,6 +280,7 @@ function App() {
                       ? "직접 조절" : materialPresets[run.metadata.preset].label)],
                     ["구조 compliance", (run: RunSummary) => run.metadata.complianceStructural.toExponential(1)],
                     ["마찰", (run: RunSummary) => `${run.floorFriction > 0 ? run.floorFriction : "없음"}${run.frictionChanged ? " (변경됨)" : ""}`],
+                    ["젤리 수", (run: RunSummary) => `${run.metadata.jellyCount}개`],
                     ["재생 속도", (run: RunSummary) => `${run.metadata.playbackSpeed}배`],
                     ["직접 조작", (run: RunSummary) => (run.grabbed ? "있음" : "없음")],
                     ["집계 구간", (run: RunSummary) => `${run.fromTime.toFixed(1)}–${run.toTime.toFixed(1)} s`],

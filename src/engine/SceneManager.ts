@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { jellyAppearanceOf } from "../objects/Jelly";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
 import type { PlaybackSpeed, ExperimentKind } from "./SimulationSession";
@@ -16,18 +17,19 @@ export class SceneManager {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
-  private jelly!: Jelly;
+  /** One entry per jelly, in the same order as the simulation's bodies. */
+  private jellies: Jelly[] = [];
   private readonly controls: OrbitControls;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
 
   private readonly session = new SimulationSession();
   private previousTime: number | null = null;
   private lastMeshStep = -1;
-  private particleVisualizer!: ParticleVisualizer;
+  private particleVisualizers: ParticleVisualizer[] = [];
 
   private get physicsWorld() { return this.session.simulation.world; }
   private get fixedTimestep() { return this.session.simulation.timestep; }
-  private get lattice() { return this.session.simulation.lattice; }
+  private get bodies() { return this.session.simulation.bodies; }
 
   private readonly diagnostics: LiveDiagnostics;
   // Aggregates every physics step, so it only runs while diagnostics are on.
@@ -113,7 +115,7 @@ export class SceneManager {
     this.setupLights();
     this.setupGround();
 
-    this.setupJelly();
+    this.setupJellies();
     this.onVisibilityChange();
     document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
@@ -124,32 +126,56 @@ export class SceneManager {
     this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
   };
 
-  private setupJelly(): void {
-    this.jelly = new Jelly(this.lattice);
-    this.scene.add(this.jelly.mesh);
+  private setupJellies(): void {
+    this.jellies = this.bodies.map((body, index) => {
+      const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));
+      this.scene.add(jelly.mesh);
+      return jelly;
+    });
 
     this.pointerInteraction = new PointerInteraction(
       this.camera,
       this.renderer.domElement,
-      this.jelly.mesh,
-      (intersection) => this.jelly.createSurfaceBinding(intersection),
+      this.jellies.map((jelly) => jelly.mesh),
+      // Each jelly rejects an intersection with another jelly's mesh, so the
+      // first non-null binding is the one the pointer actually hit.
+      (intersection) => {
+        for (const jelly of this.jellies) {
+          const binding = jelly.createSurfaceBinding(intersection);
+          if (binding) return binding;
+        }
+        return null;
+      },
       this.physicsWorld,
-      (isGrabbing) => {
+      (isGrabbing, bodyId) => {
         this.controls.enabled = !isGrabbing;
         if (isGrabbing) this.session.markManualInput();
 
-        this.physicsWorld.angularMomentumCorrectionEnabled =
-          !isGrabbing;
+        // Only the grabbed jelly stops being corrected. Correcting the others
+        // is the whole point: they must not spin on the floor meanwhile.
+        if (bodyId) this.physicsWorld.setBodyCorrectionEnabled(bodyId, !isGrabbing);
       },
     );
 
-    this.particleVisualizer = new ParticleVisualizer(
-      this.lattice.getParticles(),
-    );
+    this.particleVisualizers = this.bodies.map((body) => {
+      const visualizer = new ParticleVisualizer(body.lattice.getParticles());
+      visualizer.mesh.visible = this.diagnosticsEnabled && this.showParticles;
+      this.scene.add(visualizer.mesh);
+      return visualizer;
+    });
 
-    this.particleVisualizer.mesh.visible = this.diagnosticsEnabled && this.showParticles;
-    this.scene.add(this.particleVisualizer.mesh);
     this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
+  }
+
+  private get particlesVisible(): boolean {
+    return this.diagnosticsEnabled && this.showParticles;
+  }
+
+  private applyParticleVisibility(): void {
+    for (const visualizer of this.particleVisualizers) {
+      visualizer.mesh.visible = this.particlesVisible;
+      if (visualizer.mesh.visible) visualizer.update();
+    }
   }
 
   setPaused(paused: boolean): void {
@@ -199,6 +225,16 @@ export class SceneManager {
     this.rebuild(() => this.session.restorePreset());
   }
 
+  /** Changes how many jellies are in the scene and restarts. */
+  setJellyCount(count: number): void {
+    if (count === this.session.jellyCount) return;
+    this.rebuild(() => this.session.setJellyCount(count));
+  }
+
+  getJellyCount(): number {
+    return this.session.jellyCount;
+  }
+
   getMaterial(): MaterialSettings {
     return { ...this.session.material };
   }
@@ -209,13 +245,13 @@ export class SceneManager {
 
   private rebuild(change: () => void): void {
     this.pointerInteraction.dispose();
-    this.jelly.dispose();
-    this.particleVisualizer.dispose();
+    for (const jelly of this.jellies) jelly.dispose();
+    for (const visualizer of this.particleVisualizers) visualizer.dispose();
     change();
-    this.setupJelly();
+    this.setupJellies();
     this.resetRecording();
-    this.jelly.update();
-    this.particleVisualizer.update();
+    for (const jelly of this.jellies) jelly.update();
+    for (const visualizer of this.particleVisualizers) visualizer.update();
     this.lastMeshStep = this.physicsStep;
     this.render();
   }
@@ -253,8 +289,10 @@ export class SceneManager {
         this.physicsWorld, this.physicsStep, this.simulationTime, time, this.session.describeRun(),
       );
       if (this.lastMeshStep !== this.physicsStep) {
-        if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
-        this.jelly.update();
+        for (const visualizer of this.particleVisualizers) {
+          if (visualizer.mesh.visible) visualizer.update();
+        }
+        for (const jelly of this.jellies) jelly.update();
         this.lastMeshStep = this.physicsStep;
       }
 
@@ -274,8 +312,8 @@ export class SceneManager {
     this.pointerInteraction.dispose();
     this.controls.dispose();
 
-    this.jelly.dispose();
-    this.particleVisualizer.dispose();
+    for (const jelly of this.jellies) jelly.dispose();
+    for (const visualizer of this.particleVisualizers) visualizer.dispose();
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {
@@ -322,14 +360,12 @@ export class SceneManager {
     this.diagnostics.setEnabled(enabled);
     // Aggregation covers only what it saw, so a restart must not look like whole-run coverage.
     this.runSummary.reset();
-    this.particleVisualizer.mesh.visible = enabled && this.showParticles;
-    if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
+    this.applyParticleVisibility();
   }
 
   setParticlesVisible(visible: boolean): void {
     this.showParticles = visible;
-    this.particleVisualizer.mesh.visible = this.diagnosticsEnabled && visible;
-    if (this.particleVisualizer.mesh.visible) this.particleVisualizer.update();
+    this.applyParticleVisibility();
   }
 
   exportDiagnostics(): string {

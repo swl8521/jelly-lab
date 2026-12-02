@@ -8,7 +8,8 @@ export class PointerInteraction {
   private enabled = true;
   private readonly camera: THREE.Camera;
   private readonly domElement: HTMLElement;
-  private readonly mesh: THREE.Mesh;
+  /** A copy, because the raycaster takes a mutable list. */
+  private readonly meshes: THREE.Mesh[];
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -25,21 +26,25 @@ export class PointerInteraction {
   private grabConstraint: GrabConstraint | null = null;
   private readonly physicsTarget = new Vector3();
 
+  /** The body the current grab belongs to, so only that body is affected. */
+  private grabbedBodyId: string | null = null;
+
   private readonly onGrabStateChange: (
     isGrabbing: boolean,
+    bodyId: string | null,
   ) => void;
 
   constructor(
     camera: THREE.Camera,
     domElement: HTMLElement,
-    mesh: THREE.Mesh,
+    meshes: readonly THREE.Mesh[],
     privateBinding: (intersection: THREE.Intersection) => VertexBinding | null,
     physicsWorld: PhysicsWorld,
-    onGrabStateChange: (isGrabbing: boolean) => void,
+    onGrabStateChange: (isGrabbing: boolean, bodyId: string | null) => void,
   ) {
     this.camera = camera;
     this.domElement = domElement;
-    this.mesh = mesh;
+    this.meshes = [...meshes];
     this.getBinding = privateBinding;
     this.physicsWorld = physicsWorld;
     this.onGrabStateChange = onGrabStateChange;
@@ -95,8 +100,9 @@ export class PointerInteraction {
       this.camera,
     );
 
-    const intersections = this.raycaster.intersectObject(
-      this.mesh,
+    // Sorted by distance, so the nearest jelly under the pointer wins.
+    const intersections = this.raycaster.intersectObjects(
+      this.meshes,
       false,
     );
 
@@ -108,6 +114,7 @@ export class PointerInteraction {
     if (!binding || !binding.particles.some((particle, i) => !particle.isFixed && binding.weights[i] > 0)) return;
 
     this.activePointerId = event.pointerId;
+    this.grabbedBodyId = this.physicsWorld.bodyIdOf(binding.particles[0]);
 
     // 카메라 방향을 평면의 법선으로 사용
     this.camera.getWorldDirection(this.planeNormal);
@@ -135,7 +142,7 @@ export class PointerInteraction {
       this.grabConstraint,
     );
 
-    this.onGrabStateChange(true);
+    this.onGrabStateChange(true, this.grabbedBodyId);
     event.stopImmediatePropagation();
 
     this.domElement.setPointerCapture(event.pointerId);
@@ -179,6 +186,7 @@ export class PointerInteraction {
 
   private releaseGrab(): void {
     const wasGrabbing = this.grabConstraint !== null;
+    const bodyId = this.grabbedBodyId;
 
     if (this.grabConstraint) {
       this.physicsWorld.removeConstraint(
@@ -189,9 +197,10 @@ export class PointerInteraction {
     }
 
     this.activePointerId = null;
+    this.grabbedBodyId = null;
 
     if (wasGrabbing) {
-      this.onGrabStateChange(false);
+      this.onGrabStateChange(false, bodyId);
     }
   }
 

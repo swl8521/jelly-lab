@@ -7,6 +7,25 @@ import {
   type VertexBinding,
 } from "../physics/deformation/LatticeDeformer";
 
+/** Surface and inner-glow colors of one jelly. */
+export interface JellyAppearance {
+  color: number;
+  attenuationColor: number;
+}
+
+/**
+ * One entry per jelly, so several jellies on screen can be told apart.
+ * Per-particle color mixing is a later step; this is the per-jelly tier.
+ */
+export const jellyAppearances: readonly JellyAppearance[] = [
+  { color: 0xea86ad, attenuationColor: 0xe86b9e },
+  { color: 0x7fc8d8, attenuationColor: 0x5aa9c4 },
+];
+
+export function jellyAppearanceOf(index: number): JellyAppearance {
+  return jellyAppearances[index % jellyAppearances.length];
+}
+
 export class Jelly {
   readonly mesh: THREE.Mesh<
     THREE.BufferGeometry,
@@ -18,7 +37,10 @@ export class Jelly {
   private readonly targetPosition = new Vector3();
   private geometryInitialized = false;
 
-  constructor(lattice: ParticleLattice) {
+  constructor(
+    lattice: ParticleLattice,
+    appearance: JellyAppearance = jellyAppearances[0],
+  ) {
     const box = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
     const boxPositions = box.attributes.position;
     const point = new THREE.Vector3();
@@ -52,7 +74,7 @@ export class Jelly {
     position.setUsage(THREE.DynamicDrawUsage);
 
     const material = new THREE.MeshPhysicalMaterial({
-      color: 0xea86ad,
+      color: appearance.color,
       roughness: 0.28,
       metalness: 0,
       clearcoat: 0.35,
@@ -60,7 +82,7 @@ export class Jelly {
       transmission: 0.12,
       thickness: 0.6,
       ior: 1.35,
-      attenuationColor: new THREE.Color(0xe86b9e),
+      attenuationColor: new THREE.Color(appearance.attenuationColor),
       attenuationDistance: 1.5,
       wireframe: false,
     });

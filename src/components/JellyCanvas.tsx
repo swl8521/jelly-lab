@@ -20,6 +20,7 @@ export interface JellyCanvasHandle {
   isCustomMaterial(): boolean;
   setFrictionEnabled(enabled: boolean): void;
   setPlaybackSpeed(speed: PlaybackSpeed): void;
+  setJellyCount(count: number): void;
   stepOnce(): void;
   startExperiment(kind: ExperimentKind): void;
 }
@@ -47,6 +48,7 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     isCustomMaterial: () => managerRef.current?.isCustomMaterial() ?? false,
     setFrictionEnabled: (enabled) => managerRef.current?.setFrictionEnabled(enabled),
     setPlaybackSpeed: (speed) => managerRef.current?.setPlaybackSpeed(speed),
+    setJellyCount: (count) => managerRef.current?.setJellyCount(count),
     stepOnce: () => managerRef.current?.stepOnce(),
     startExperiment: (kind) => managerRef.current?.startExperiment(kind),
   }), []);
