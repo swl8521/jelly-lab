@@ -3,6 +3,7 @@ import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
+import { DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
@@ -112,13 +113,17 @@ export class SceneManager {
     this.controls.minDistance = 2;
     this.controls.maxDistance = 15;
 
-    this.controls.maxPolarAngle = Math.PI / 2;
+    // All the way under, so the jellies can be watched from below against the
+    // sky. The ground plane only draws its top face, so it does not block the
+    // view from underneath.
+    this.controls.maxPolarAngle = Math.PI;
 
     this.controls.update();
 
     // Environment
     this.setupLights();
     this.setupGround();
+    this.setupWalls();
 
     this.setupJellies();
     // Elastic to begin with, so nothing sticks or mixes until clay is chosen.
@@ -539,6 +544,43 @@ export class SceneManager {
     const rimLight = new THREE.DirectionalLight(0xffe4ef, 1.5);
     rimLight.position.set(2, 4, -4);
     this.scene.add(rimLight);
+  }
+
+  /**
+   * A low rim marking the arena the physics keeps the jellies inside. The
+   * physics wall has no top, so the rim only has to show where the edge is;
+   * a full-height box would sit between the camera and the jellies.
+   */
+  private setupWalls(): void {
+    const limit = DEMO_WALL_HALF_EXTENT;
+    const height = 1.2;
+    const thickness = 0.12;
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x8d9bb0,
+      roughness: 0.85,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.35,
+      envMapIntensity: 0.2,
+    });
+
+    const sides: [number, number, number, number, number][] = [
+      [limit * 2 + thickness * 2, height, thickness, 0, -limit],
+      [limit * 2 + thickness * 2, height, thickness, 0, limit],
+      [thickness, height, limit * 2, -limit, 0],
+      [thickness, height, limit * 2, limit, 0],
+    ];
+
+    for (const [width, tall, depth, x, z] of sides) {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(width, tall, depth),
+        material,
+      );
+      wall.position.set(x, tall / 2, z);
+      wall.receiveShadow = true;
+      this.scene.add(wall);
+    }
   }
 
   private setupGround(): void {
