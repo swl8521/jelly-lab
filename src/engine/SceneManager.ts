@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { FrameProfile } from "./FrameProfile";
 import { SnapshotBuffer } from "../shared/SnapshotBuffer";
-import type { SharedSnapshot } from "../shared/SharedWorld";
+import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -21,6 +21,7 @@ import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
   private sharedBuffer: SnapshotBuffer | null = null;
+  private sharedOwners = "";
   enableSharedViewer(): void {
     this.sharedBuffer = new SnapshotBuffer();
     this.physicsExcluded = true;
@@ -28,6 +29,48 @@ export class SceneManager {
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
+  }
+
+  /**
+   * Draws whatever the room currently holds.
+   *
+   * Local jellies are used as slots: the count is matched to the room, then
+   * each one is painted by its owner number and moved to the shared
+   * coordinates. Owner colour is how a person finds their own jelly, so it is
+   * reapplied whenever the owners change rather than every frame.
+   */
+  private applySharedBodies(bodies: readonly SharedBodySnapshot[]): void {
+    while (this.jellies.length > Math.max(1, bodies.length)) {
+      this.removeJelly(this.jellies.length - 1);
+    }
+    while (this.jellies.length < bodies.length) {
+      if (!this.addJelly()) break;
+    }
+
+    const owners = bodies.map((body) => body.owner).join(",");
+
+    if (owners !== this.sharedOwners) {
+      this.sharedOwners = owners;
+      bodies.forEach((body, index) => {
+        this.jellies[index]?.setAppearance(jellyAppearanceOf(Math.max(0, body.owner - 1)));
+      });
+      this.repaintJellies();
+    }
+
+    bodies.forEach((body, index) => {
+      const particles = this.bodies[index]?.lattice.getParticles();
+      if (!particles) return;
+
+      particles.forEach((particle, i) => {
+        particle.position.set(
+          body.positions[i * 3],
+          body.positions[i * 3 + 1],
+          body.positions[i * 3 + 2],
+        );
+      });
+    });
+
+    this.physicsStep++;
   }
   private profiling = false;
   private physicsExcluded = false;
@@ -432,13 +475,8 @@ export class SceneManager {
 
       this.previousTime = time;
 
-      const sharedPositions = this.sharedBuffer?.sample(performance.now());
-      if (sharedPositions) {
-        this.bodies[0].lattice.getParticles().forEach((particle, index) => {
-          particle.position.set(sharedPositions[index * 3], sharedPositions[index * 3 + 1], sharedPositions[index * 3 + 2]);
-        });
-        this.physicsStep++;
-      }
+      const shared = this.sharedBuffer?.sample(performance.now());
+      if (shared) this.applySharedBodies(shared);
 
       const begin = this.profiling ? performance.now() : 0;
       if (!this.physicsExcluded) this.session.advance(deltaTime, this.onPhysicsStep);

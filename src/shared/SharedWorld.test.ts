@@ -1,44 +1,162 @@
 import { describe, expect, it } from "vitest";
-import { SharedWorld, isSharedSnapshot } from "./SharedWorld";
+import { JELLIES_PER_CLIENT, SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import { SnapshotBuffer } from "./SnapshotBuffer";
+import { MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
 
 describe("authoritative shared world", () => {
   it("provides detached snapshots without advancing physics for each reader", () => {
     const world = new SharedWorld();
     world.advance(1 / 60);
+
     const a = world.snapshot();
     const b = world.snapshot();
+
     expect(a.step).toBe(1);
     expect(b.step).toBe(a.step);
-    expect(b.positions).toEqual(a.positions);
-    a.positions[0] = 999;
-    expect(world.snapshot().positions[0]).not.toBe(999);
+    expect(b.bodies[0].positions).toEqual(a.bodies[0].positions);
+
+    a.bodies[0].positions[0] = 999;
+    expect(world.snapshot().bodies[0].positions[0]).not.toBe(999);
+
     expect(isSharedSnapshot(b)).toBe(true);
-    expect(isSharedSnapshot({ ...b, positions: [NaN] })).toBe(false);
+    expect(isSharedSnapshot({ ...b, bodies: [{ ...b.bodies[0], positions: [NaN] }] })).toBe(false);
+    expect(isSharedSnapshot({ ...b, version: 1 })).toBe(false);
   });
-  it("resets all observers into a new epoch and clamps long stalls", () => {
+
+  it("resets into a new epoch and clamps long stalls", () => {
     const world = new SharedWorld();
     world.advance(30);
+
     const before = world.snapshot();
     expect(before.step).toBeLessThanOrEqual(6);
+
     world.reset();
     const after = world.snapshot();
+
     expect(after.epoch).toBe(before.epoch + 1);
     expect(after.step).toBe(0);
     expect(after.sequence).toBeGreaterThan(before.sequence);
   });
-  it("interpolates snapshots, holds on disconnection and snaps resets", () => {
+});
+
+describe("who owns which jelly", () => {
+  it("gives a client its own number, the same one every time", () => {
+    const world = new SharedWorld();
+
+    const mine = world.ownerNumber("token-a");
+    const theirs = world.ownerNumber("token-b");
+
+    expect(mine).toBeGreaterThan(0);
+    expect(theirs).not.toBe(mine);
+    expect(world.ownerNumber("token-a")).toBe(mine);
+  });
+
+  it("marks a jelly with its owner and leaves the room's own unowned", () => {
+    const world = new SharedWorld();
+
+    expect(world.snapshot().bodies[0].owner).toBe(0);
+
+    const added = world.addJelly("token-a");
+    expect(added).not.toBeNull();
+
+    const bodies = world.snapshot().bodies;
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].owner).toBe(world.ownerNumber("token-a"));
+  });
+
+  it("never sends the token itself", () => {
+    const world = new SharedWorld();
+    world.addJelly("secret-token");
+
+    // Other clients receive the same payload, so it must not carry a token.
+    expect(JSON.stringify(world.snapshot())).not.toContain("secret-token");
+  });
+
+  it("holds a client to one jelly", () => {
+    const world = new SharedWorld();
+
+    expect(world.addJelly("token-a")).not.toBeNull();
+    expect(world.addJelly("token-a")).toBeNull();
+    expect(world.countOwnedBy("token-a")).toBe(JELLIES_PER_CLIENT);
+  });
+
+  it("stops when the room is full", () => {
+    const world = new SharedWorld();
+
+    for (let i = 0; world.jellyCount < MAX_DEMO_JELLY_COUNT; i++) {
+      expect(world.addJelly(`token-${i}`)).not.toBeNull();
+    }
+
+    expect(world.addJelly("one-too-many")).toBeNull();
+    expect(world.jellyCount).toBe(MAX_DEMO_JELLY_COUNT);
+  });
+
+  it("takes back only the jellies that client owns", () => {
+    const world = new SharedWorld();
+
+    world.addJelly("token-a");
+    world.addJelly("token-b");
+
+    expect(world.removeJellies("token-a")).toBe(1);
+    expect(world.countOwnedBy("token-a")).toBe(0);
+    expect(world.countOwnedBy("token-b")).toBe(1);
+    expect(world.removeJellies("token-a")).toBe(0);
+  });
+
+  it("releases everything when the room starts over", () => {
+    const world = new SharedWorld();
+
+    world.addJelly("token-a");
+    world.reset();
+
+    expect(world.countOwnedBy("token-a")).toBe(0);
+    expect(world.jellyCount).toBe(1);
+    // A returning client keeps its number, so its colour does not jump.
+    expect(world.ownerNumber("token-a")).toBe(1);
+  });
+});
+
+describe("running the view between snapshots", () => {
+  it("interpolates by body, holds on disconnection and snaps resets", () => {
     const world = new SharedWorld();
     const a = world.snapshot();
-    const b = { ...world.snapshot(), simulationTime: 0.05, positions: a.positions.map((p) => p + 2) };
+    const b = {
+      ...world.snapshot(),
+      simulationTime: 0.05,
+      bodies: a.bodies.map((body) => ({
+        ...body,
+        positions: body.positions.map((p) => p + 2),
+      })),
+    };
+
     const buffer = new SnapshotBuffer();
     buffer.push(a, 0);
     buffer.push(b, 50);
-    expect(buffer.sample(75)?.[0]).toBeCloseTo(a.positions[0] + 1);
-    expect(buffer.sample(1000)).toEqual(b.positions);
+
+    expect(buffer.sample(75)?.[0].positions[0]).toBeCloseTo(a.bodies[0].positions[0] + 1);
+    expect(buffer.sample(1000)?.[0].positions).toEqual(b.bodies[0].positions);
+
     world.reset();
     const reset = world.snapshot();
     buffer.push(reset, 1000);
-    expect(buffer.sample(1000)).toEqual(reset.positions);
+    expect(buffer.sample(1000)?.[0].positions).toEqual(reset.bodies[0].positions);
+  });
+
+  it("shows a jelly that just arrived where it is, not where another was", () => {
+    const world = new SharedWorld();
+    const before = world.snapshot();
+
+    world.addJelly("token-a");
+    const after = world.snapshot();
+
+    const buffer = new SnapshotBuffer();
+    buffer.push(before, 0);
+    buffer.push(after, 50);
+
+    const sampled = buffer.sample(75);
+
+    expect(sampled).toHaveLength(2);
+    // Matched by id: the new jelly has no earlier frame to come from.
+    expect(sampled?.[1].positions).toEqual(after.bodies[1].positions);
   });
 });

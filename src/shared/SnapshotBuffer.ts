@@ -1,19 +1,54 @@
-import type { SharedSnapshot } from "./SharedWorld";
+import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
 
+/**
+ * Holds the last two snapshots so the view can run between them.
+ *
+ * Bodies are matched by id, not by position in the list: jellies come and go
+ * while the room is running, and a new one must not be drawn with the
+ * previous jelly's coordinates.
+ */
 export class SnapshotBuffer {
   private previous: SharedSnapshot | null = null;
   private latest: SharedSnapshot | null = null;
   private receivedAt = 0;
+
   push(snapshot: SharedSnapshot, now: number): void {
-    if (this.latest && snapshot.sequence <= this.latest.sequence && snapshot.epoch === this.latest.epoch) return;
+    if (this.latest
+      && snapshot.sequence <= this.latest.sequence
+      && snapshot.epoch === this.latest.epoch) return;
+
     this.previous = this.latest?.epoch === snapshot.epoch ? this.latest : snapshot;
     this.latest = snapshot;
     this.receivedAt = now;
   }
-  sample(now: number): number[] | null {
-    if (!this.latest || !this.previous) return null;
-    const duration = Math.max(1, (this.latest.simulationTime - this.previous.simulationTime) * 1000);
+
+  sample(now: number): SharedBodySnapshot[] | null {
+    const latest = this.latest;
+    const previous = this.previous;
+    if (!latest || !previous) return null;
+
+    const duration = Math.max(
+      1,
+      (latest.simulationTime - previous.simulationTime) * 1000,
+    );
     const alpha = Math.min(1, Math.max(0, (now - this.receivedAt) / duration));
-    return this.latest.positions.map((position, index) => this.previous!.positions[index] * (1 - alpha) + position * alpha);
+
+    const before = new Map(previous.bodies.map((body) => [body.id, body]));
+
+    return latest.bodies.map((body) => {
+      const start = before.get(body.id);
+
+      // A jelly that was not in the previous snapshot has nothing to come
+      // from, so it appears where it is rather than sliding in.
+      if (!start) return body;
+
+      return {
+        id: body.id,
+        owner: body.owner,
+        positions: body.positions.map(
+          (position, index) => start.positions[index] * (1 - alpha) + position * alpha,
+        ),
+      };
+    });
   }
 }

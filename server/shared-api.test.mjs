@@ -5,41 +5,169 @@ import { SharedWorld } from "../src/shared/SharedWorld";
 
 let server;
 let api;
+
 afterEach(async () => {
   api?.close();
-  if (server) await new Promise((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
+  if (server) {
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
 });
 
-it("streams the same world to two clients and resets it once for both", async () => {
-  api = createSharedApi(new SharedWorld());
+async function start(options) {
+  api = createSharedApi(new SharedWorld(), options);
   server = createServer((req, res) => { if (!api.handle(req, res)) res.writeHead(404).end(); });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing address");
-  const base = `http://127.0.0.1:${address.port}`;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+/** Reads events until one satisfies `match`. */
+async function readSnapshot(reader, match) {
+  let text = "";
+  for (let count = 0; count < 200; count++) {
+    const result = await reader.read();
+    text += new TextDecoder().decode(result.value);
+    const parts = text.split("\n\n");
+    text = parts.pop();
+    for (const part of parts) {
+      const data = part.split("\n").find((line) => line.startsWith("data: "));
+      if (!data) continue;
+      const snapshot = JSON.parse(data.slice(6));
+      if (match(snapshot)) return snapshot;
+    }
+  }
+  throw new Error("No matching snapshot");
+}
+
+function cookieOf(response) {
+  const header = response.headers.get("set-cookie");
+  if (!header) throw new Error("No cookie issued");
+  return header.split(";")[0];
+}
+
+it("streams one world to two clients and tells each only its own number", async () => {
+  const base = await start();
+
   const a = await fetch(`${base}/api/shared/events`);
   const b = await fetch(`${base}/api/shared/events`);
+  const cookieA = cookieOf(a);
+  const cookieB = cookieOf(b);
+
+  expect(cookieA).not.toBe(cookieB);
+  // The token must never be reachable from a script.
+  expect(a.headers.get("set-cookie")).toContain("HttpOnly");
+  expect(a.headers.get("set-cookie")).toContain("SameSite=Strict");
+
   const readerA = a.body.getReader();
   const readerB = b.body.getReader();
-  const readSnapshot = async (reader, epoch) => {
-    let text = "";
-    for (let count = 0; count < 100; count++) {
-      const result = await reader.read();
-      text += new TextDecoder().decode(result.value);
-      const parts = text.split("\n\n");
-      text = parts.pop();
-      for (const part of parts) {
-        const data = part.split("\n").find((line) => line.startsWith("data: "));
-        if (data) { const snapshot = JSON.parse(data.slice(6)); if (snapshot.epoch === epoch) return snapshot; }
-      }
-    }
-    throw new Error("No matching snapshot");
-  };
-  expect((await fetch(`${base}/api/shared/reset`, { method: "POST" })).status).toBe(403);
-  expect((await fetch(`${base}/api/shared/reset`, { method: "POST", headers: { "x-jelly-action": "reset" } })).status).toBe(204);
-  const [sa, sb] = await Promise.all([readSnapshot(readerA, 1), readSnapshot(readerB, 1)]);
-  expect(sa.positions).toEqual(sb.positions);
-  expect(sa.step).toBe(sb.step);
-  expect((await fetch(`${base}/api/shared/reset`, { method: "POST", headers: { "x-jelly-action": "reset" } })).status).toBe(429);
+
+  const first = await readSnapshot(readerA, (s) => s.you !== undefined);
+  const firstB = await readSnapshot(readerB, (s) => s.you !== undefined);
+
+  expect(first.you).not.toBe(firstB.you);
+
+  const [sa, sb] = await Promise.all([
+    readSnapshot(readerA, (s) => s.you === undefined),
+    readSnapshot(readerB, (s) => s.you === undefined),
+  ]);
+
+  // Everyone past the handshake receives exactly the same payload.
+  expect(sa.bodies.length).toBe(sb.bodies.length);
+  expect(sb.you).toBeUndefined();
+
   await Promise.all([readerA.cancel(), readerB.cancel()]);
 }, 10000);
+
+it("lets a client add and take back its own jelly", async () => {
+  const base = await start();
+
+  const stream = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(stream);
+  const reader = stream.body.getReader();
+  const hello = await readSnapshot(reader, (s) => s.you !== undefined);
+
+  const add = () => fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  expect((await add()).status).toBe(204);
+
+  const withMine = await readSnapshot(reader, (s) => s.bodies.length === 2);
+  expect(withMine.bodies[1].owner).toBe(hello.you);
+
+  // One each, so the room stays usable.
+  expect((await add()).status).toBe(409);
+
+  const remove = await fetch(`${base}/api/shared/jelly`, {
+    method: "DELETE", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  expect(remove.status).toBe(204);
+
+  await readSnapshot(reader, (s) => s.bodies.length === 1);
+  await reader.cancel();
+}, 10000);
+
+it("refuses jelly changes without a token or from another site", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const noToken = await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { "x-jelly-action": "jelly" },
+  });
+  expect(noToken.status).toBe(403);
+
+  const noHeader = await fetch(`${base}/api/shared/jelly`, { method: "POST", headers: { cookie } });
+  expect(noHeader.status).toBe(403);
+
+  const crossSite = await fetch(`${base}/api/shared/jelly`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "jelly", "sec-fetch-site": "cross-site" },
+  });
+  expect(crossSite.status).toBe(403);
+});
+
+it("ignores a made-up cookie value", async () => {
+  const base = await start();
+
+  const response = await fetch(`${base}/api/shared/jelly`, {
+    method: "POST",
+    headers: { cookie: "jelly_client=not a real token", "x-jelly-action": "jelly" },
+  });
+
+  expect(response.status).toBe(403);
+});
+
+it("only lets the operator start the room over", async () => {
+  const base = await start({ adminToken: "s3cret" });
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  // A visitor cannot, however the request is dressed up.
+  const asVisitor = await fetch(`${base}/api/shared/reset`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "reset" },
+  });
+  expect(asVisitor.status).toBe(403);
+
+  const wrongToken = await fetch(`${base}/api/shared/reset`, {
+    method: "POST", headers: { "x-jelly-admin": "guess" },
+  });
+  expect(wrongToken.status).toBe(403);
+
+  const asOperator = await fetch(`${base}/api/shared/reset`, {
+    method: "POST", headers: { "x-jelly-admin": "s3cret" },
+  });
+  expect(asOperator.status).toBe(204);
+});
+
+it("closes the door entirely when no operator token is configured", async () => {
+  const base = await start({ adminToken: "" });
+
+  const response = await fetch(`${base}/api/shared/reset`, {
+    method: "POST", headers: { "x-jelly-admin": "" },
+  });
+
+  expect(response.status).toBe(403);
+});

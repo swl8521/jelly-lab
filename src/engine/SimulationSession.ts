@@ -31,6 +31,9 @@ export class SimulationSession {
   shapeRelaxationEnabled = false;
   playbackSpeed: PlaybackSpeed = 1;
 
+  /** Wall time the last physics step took, for the shared room's snapshots. */
+  lastStepMs = 0;
+
   /** Identifies one run so samples from different runs never merge in a CSV. */
   runId: string;
   runKind: RunKind = "free";
@@ -250,7 +253,9 @@ export class SimulationSession {
     }
     const frameTime = Math.min(deltaTime, this.simulation.timestep.maxFrameTime);
     this.simulation.timestep.update(frameTime * this.playbackSpeed, (dt) => {
+      const begin = performance.now();
       this.simulation.world.step(dt);
+      this.lastStepMs = performance.now() - begin;
       onStep(dt);
     });
   }
