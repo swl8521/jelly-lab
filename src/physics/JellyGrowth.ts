@@ -1,0 +1,130 @@
+import type { JellyBody } from "./createDemoSimulation";
+import type { PhysicsWorld } from "./PhysicsWorld";
+
+/** How much bigger a jelly may get, measured along one edge. */
+export const MAX_JELLY_SCALE = 2;
+/** How much wider a jelly gets per second while it is growing. */
+export const GROW_RATE = 0.6;
+
+interface Growing {
+  body: JellyBody;
+  /** Applied so far, so each step only has to apply the difference. */
+  applied: number;
+  wanted: number;
+}
+
+/**
+ * Makes a jelly bigger by stretching the shape it is trying to hold.
+ *
+ * The lattice is a fixed 4x4x4; its size lives entirely in the rest values of
+ * its constraints. Scaling those is enough, and the surface follows because
+ * it is bound to the lattice. Nothing is rebuilt and no particle is added.
+ *
+ * Growth is spread over a short time rather than applied at once. A rest
+ * volume that jumps leaves every tetrahedron far from where it should be, and
+ * the solver answers that with a shove big enough to turn one inside out.
+ */
+export class JellyGrowth {
+  private readonly growing = new Map<string, Growing>();
+  private readonly rate: number;
+  private readonly maxScale: number;
+
+  constructor(ratePerSecond: number = GROW_RATE, maxScale: number = MAX_JELLY_SCALE) {
+    if (!Number.isFinite(ratePerSecond) || ratePerSecond <= 0) {
+      throw new Error("Grow rate must be finite and positive");
+    }
+    if (!Number.isFinite(maxScale) || maxScale < 1) {
+      throw new Error("Max scale must be at least 1");
+    }
+
+    this.rate = ratePerSecond;
+    this.maxScale = maxScale;
+  }
+
+  /** Starts tracking a jelly at its built size. */
+  add(bodyId: string, body: JellyBody): void {
+    if (this.growing.has(bodyId)) return;
+    this.growing.set(bodyId, { body, applied: 1, wanted: 1 });
+  }
+
+  forget(bodyId: string): void {
+    this.growing.delete(bodyId);
+  }
+
+  clear(): void {
+    this.growing.clear();
+  }
+
+  /** Edge length relative to the size the jelly was built at. */
+  scaleOf(bodyId: string): number {
+    return this.growing.get(bodyId)?.applied ?? 1;
+  }
+
+  isFull(bodyId: string): boolean {
+    const state = this.growing.get(bodyId);
+    return state !== undefined && state.wanted >= this.maxScale;
+  }
+
+  /**
+   * Asks for this much more volume. Volume goes as the cube of the edge, so
+   * swallowing something half the jelly's size is nowhere near half again as
+   * wide.
+   */
+  addVolume(bodyId: string, volumeFraction: number): boolean {
+    const state = this.growing.get(bodyId);
+    if (!state || !Number.isFinite(volumeFraction) || volumeFraction <= 0) return false;
+    if (state.wanted >= this.maxScale) return false;
+
+    const wanted = state.wanted * Math.cbrt(1 + volumeFraction);
+    state.wanted = Math.min(this.maxScale, wanted);
+
+    return true;
+  }
+
+  /**
+   * Moves each jelly a step toward the size it was asked for, and keeps its
+   * contact reach in step with it.
+   */
+  advance(world: PhysicsWorld, deltaTime: number, baseRadius: number): void {
+    if (!Number.isFinite(deltaTime) || deltaTime <= 0) {
+      throw new Error("Delta time must be a finite positive number");
+    }
+
+    for (const [bodyId, state] of this.growing) {
+      if (state.applied === state.wanted) continue;
+
+      // A steady rate rather than an easing curve, so growing actually
+      // finishes instead of creeping toward the size for ever.
+      const remaining = state.wanted - state.applied;
+      const step = Math.min(Math.abs(remaining), this.rate * deltaTime);
+      const reached = state.applied + Math.sign(remaining) * step;
+
+      scaleRest(state.body, reached / state.applied);
+      state.applied = reached;
+
+      world.setBodyCollisionRadius(bodyId, baseRadius * reached);
+      // A sleeping jelly skips its constraints, so it would hold the old
+      // shape and never actually grow.
+      world.wakeBody(bodyId);
+    }
+  }
+}
+
+/** Stretches the rest shape of one jelly by an edge factor. */
+export function scaleRest(body: JellyBody, factor: number): void {
+  if (!Number.isFinite(factor) || factor <= 0) {
+    throw new Error("Scale factor must be finite and positive");
+  }
+  if (factor === 1) return;
+
+  for (const group of [
+    body.constraints.structural,
+    body.constraints.shear,
+    body.constraints.bending,
+  ]) {
+    for (const link of group) link.restLength *= factor;
+  }
+
+  const volumeFactor = factor ** 3;
+  for (const tet of body.constraints.volume) tet.restVolume *= volumeFactor;
+}
