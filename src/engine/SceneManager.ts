@@ -390,6 +390,22 @@ export class SceneManager {
     this.session.setBodyCollisionEnabled(enabled);
   }
 
+  setBondingEnabled(enabled: boolean): void {
+    this.session.setBondingEnabled(enabled);
+  }
+
+  releaseBonds(): void {
+    this.session.releaseBonds();
+  }
+
+  /** Live bond count and mean maturity, for the UI. */
+  getBondState(): { count: number; maturity: number } {
+    return {
+      count: this.physicsWorld.bondCount,
+      maturity: this.physicsWorld.bondMaturity,
+    };
+  }
+
   private setupLights(): void {
     const ambientLight = new THREE.AmbientLight(
       0xffffff,

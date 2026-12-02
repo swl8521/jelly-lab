@@ -22,6 +22,11 @@ function App() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
   const [bodyCollisionEnabled, setBodyCollisionEnabled] = useState(true);
+  const [bondingEnabled, setBondingEnabled] = useState(true);
+  const [polledBonds, setBondState] = useState({ count: 0, maturity: 0 });
+  // Nothing can be bonded unless bonding is on with more than one jelly, and
+  // the poll below stops in that case, so the last value must not linger.
+  const bondState = jellyCount > 1 && bondingEnabled ? polledBonds : { count: 0, maturity: 0 };
   const [material, setMaterialState] = useState<MaterialSettings>(() => materialOf("standard"));
   const [custom, setCustom] = useState(false);
   const [summary, setSummary] = useState<RunSummary | null>(null);
@@ -31,6 +36,16 @@ function App() {
   useEffect(() => {
     setSummary(canvasRef.current?.getRunSummary() ?? null);
   }, [diagnostic]);
+
+  // Bonds form and mature on their own, so the panel polls while that can happen.
+  // Only then: a single jelly or bonding off cannot change this state by itself.
+  useEffect(() => {
+    if (jellyCount < 2 || !bondingEnabled) return;
+    const timer = window.setInterval(() => {
+      setBondState(canvasRef.current?.getBondState() ?? { count: 0, maturity: 0 });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [jellyCount, bondingEnabled]);
 
   function saveSlot(slot: "A" | "B") {
     if (!summary) return;
@@ -216,13 +231,36 @@ function App() {
           바닥 마찰
         </label>
         {jellyCount > 1 && (
-          <label className="view-toggle">
-            <input type="checkbox" checked={bodyCollisionEnabled} onChange={(event) => {
-              setBodyCollisionEnabled(event.target.checked);
-              canvasRef.current?.setBodyCollisionEnabled(event.target.checked);
-            }} />
-            젤리끼리 충돌
-          </label>
+          <fieldset className="experiment-controls">
+            <legend>젤리끼리</legend>
+            <label className="view-toggle">
+              <input type="checkbox" checked={bodyCollisionEnabled} onChange={(event) => {
+                setBodyCollisionEnabled(event.target.checked);
+                canvasRef.current?.setBodyCollisionEnabled(event.target.checked);
+              }} />
+              부딪히기
+            </label>
+            <label className="view-toggle">
+              <input type="checkbox" checked={bondingEnabled} disabled={!bodyCollisionEnabled} onChange={(event) => {
+                setBondingEnabled(event.target.checked);
+                canvasRef.current?.setBondingEnabled(event.target.checked);
+              }} />
+              붙기
+            </label>
+            <div className="lab-actions">
+              <button type="button" disabled={bondState.count === 0} onClick={() => {
+                canvasRef.current?.releaseBonds();
+                setBondState({ count: 0, maturity: 0 });
+              }}>
+                떼어내기
+              </button>
+            </div>
+            <p className="lab-help">
+              {bondState.count === 0
+                ? "닿으면 약하게 붙고, 붙어 있는 동안 점점 단단해져요."
+                : `${bondState.count}곳이 붙었어요. 굳기 ${Math.round(bondState.maturity * 100)}%${bondState.maturity >= 1 ? " — 완전히 하나예요." : ""}`}
+            </p>
+          </fieldset>
         )}
         <label className="view-toggle">
           <input type="checkbox" checked={diagnosticsEnabled} onChange={(event) => toggleDiagnostics(event.target.checked)} />

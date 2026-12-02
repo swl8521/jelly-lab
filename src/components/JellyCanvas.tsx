@@ -20,6 +20,9 @@ export interface JellyCanvasHandle {
   isCustomMaterial(): boolean;
   setFrictionEnabled(enabled: boolean): void;
   setBodyCollisionEnabled(enabled: boolean): void;
+  setBondingEnabled(enabled: boolean): void;
+  releaseBonds(): void;
+  getBondState(): { count: number; maturity: number };
   setPlaybackSpeed(speed: PlaybackSpeed): void;
   setJellyCount(count: number): void;
   stepOnce(): void;
@@ -49,6 +52,9 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     isCustomMaterial: () => managerRef.current?.isCustomMaterial() ?? false,
     setFrictionEnabled: (enabled) => managerRef.current?.setFrictionEnabled(enabled),
     setBodyCollisionEnabled: (enabled) => managerRef.current?.setBodyCollisionEnabled(enabled),
+    setBondingEnabled: (enabled) => managerRef.current?.setBondingEnabled(enabled),
+    releaseBonds: () => managerRef.current?.releaseBonds(),
+    getBondState: () => managerRef.current?.getBondState() ?? { count: 0, maturity: 0 },
     setPlaybackSpeed: (speed) => managerRef.current?.setPlaybackSpeed(speed),
     setJellyCount: (count) => managerRef.current?.setJellyCount(count),
     stepOnce: () => managerRef.current?.stepOnce(),

@@ -24,6 +24,8 @@ export class SimulationSession {
   frictionEnabled = true;
   /** Body-to-body contact. Off makes the jellies pass through each other. */
   bodyCollisionEnabled = true;
+  /** Bonds stick touching jellies together and mature toward a full merge. */
+  bondingEnabled = true;
   playbackSpeed: PlaybackSpeed = 1;
 
   /** Identifies one run so samples from different runs never merge in a CSV. */
@@ -132,6 +134,18 @@ export class SimulationSession {
     this.simulation.world.bodyCollisionEnabled = enabled;
   }
 
+  /** Turning bonding off also releases what is already bonded. */
+  setBondingEnabled(enabled: boolean): void {
+    this.bondingEnabled = enabled;
+    this.simulation.world.bodyBondingEnabled = enabled;
+    if (!enabled) this.simulation.world.clearBonds();
+  }
+
+  /** Releases every bond without changing the setting or restarting. */
+  releaseBonds(): void {
+    this.simulation.world.clearBonds();
+  }
+
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
@@ -163,6 +177,7 @@ export class SimulationSession {
     this.simulation = createDemoSimulation(next, this.jellyCount);
     this.setFrictionEnabled(this.frictionEnabled);
     this.setBodyCollisionEnabled(this.bodyCollisionEnabled);
+    this.setBondingEnabled(this.bondingEnabled);
     this.preset = preset;
     this.material = next;
     this.runKind = "free";
