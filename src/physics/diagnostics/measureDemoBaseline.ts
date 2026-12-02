@@ -4,6 +4,10 @@ import { PhysicsDiagnostics } from "./PhysicsDiagnostics";
 export function measureDemoBaseline(correctionEnabled: boolean) {
   const { world, lattice, timestep, constraints } = createDemoSimulation();
   world.angularMomentumCorrectionEnabled = correctionEnabled;
+  // Measurements must keep stepping the jelly for the whole run, or the
+  // samples after it settles would just repeat the moment it fell asleep and
+  // would not compare with the recorded baselines.
+  world.sleepEnabled = false;
   const dt = timestep.fixedDeltaTime;
   const steps = 1800;
   const referenceStep = 120;

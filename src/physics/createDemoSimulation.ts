@@ -131,6 +131,7 @@ export function createDemoSimulation(
   world.floorFriction = DEMO_FLOOR_FRICTION;
   world.solverIterations = 5;
   world.angularMomentumCorrectionEnabled = true;
+  world.sleepEnabled = true;
   world.wallHalfExtent = DEMO_WALL_HALF_EXTENT;
   world.wallCollisionEnabled = true;
   world.bodyCollisionRadius = DEMO_BODY_COLLISION_RADIUS;

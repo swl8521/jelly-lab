@@ -118,7 +118,26 @@ export class PhysicsWorld {
   private readonly bodyTetList: VolumeConstraint[][] = [];
   private readonly tetBounds: number[] = [];
   private readonly tetCache = new Map<string, VolumeConstraint[]>();
-  private tetCacheKey = "";
+  private readonly bodyDistanceCache = new Map<string, DistanceConstraint[]>();
+  private readonly bodyVolumeCache = new Map<string, VolumeConstraint[]>();
+  private cacheKey = "";
+
+  /**
+   * Bodies that have stopped moving are skipped entirely.
+   *
+   * Solving constraints is almost the whole cost of a step, and it is paid per
+   * body whether or not that body is doing anything. A jelly sitting on the
+   * floor is the common case once several are in the scene.
+   */
+  public sleepEnabled: boolean = false;
+  /** A body is quiet when no particle of it moves faster than this. */
+  public sleepSpeed: number = 0.01;
+  /** Seconds of quiet before a body is put to sleep. */
+  public sleepDelay: number = 1;
+  private readonly asleepBodies = new Set<string>();
+  private readonly quietSeconds = new Map<string, number>();
+  /** Rebuilt each step: the bodies whose constraints are worth solving. */
+  private readonly awakeBodyIds: string[] = [];
 
   get bodyCollisionRadius(): number { return this._bodyCollisionRadius; }
 
@@ -175,6 +194,9 @@ export class PhysicsWorld {
 
     this.constraints.push(constraint);
     this.bucketOf(constraint).push(constraint as never);
+    // A grab or any other new constraint can disturb anything; waking all is
+    // cheap because adding a constraint is rare.
+    this.wakeAll();
   }
 
   private bucketOf(constraint: Constraint): Constraint[] {
@@ -213,6 +235,7 @@ export class PhysicsWorld {
 
     this.particles.push(particle);
     this.bodyOf.set(particle, bodyId);
+    this.wakeAll();
 
     const group = this.bodies.get(bodyId);
 
@@ -243,6 +266,7 @@ export class PhysicsWorld {
     this.particles.splice(index, 1);
     this.floorNormalCorrections.delete(particle);
     this.dropBondsOf(particle);
+    this.wakeAll();
 
     const bodyId = this.bodyOf.get(particle);
 
@@ -307,6 +331,7 @@ export class PhysicsWorld {
    * a jelly must not stop the other jellies from being corrected.
    */
   setBodyCorrectionEnabled(bodyId: string, enabled: boolean): void {
+    this.wakeBody(bodyId);
     if (enabled) {
       this.correctionDisabledBodies.delete(bodyId);
     } else {
@@ -344,6 +369,70 @@ export class PhysicsWorld {
   /** Whether this body touched another one during the last step. */
   wasBodyInContact(bodyId: string): boolean {
     return this.contactedBodies.has(bodyId);
+  }
+
+  isBodySleeping(bodyId: string): boolean {
+    return this.asleepBodies.has(bodyId);
+  }
+
+  get sleepingBodyCount(): number {
+    return this.asleepBodies.size;
+  }
+
+  /** Puts a body back to work. Anything that can disturb it must call this. */
+  wakeBody(bodyId: string): void {
+    this.asleepBodies.delete(bodyId);
+    this.quietSeconds.set(bodyId, 0);
+  }
+
+  wakeAll(): void {
+    this.asleepBodies.clear();
+    this.quietSeconds.clear();
+  }
+
+  private isAsleep(particle: Particle): boolean {
+    if (this.asleepBodies.size === 0) return false;
+    const bodyId = this.bodyOf.get(particle);
+    return bodyId !== undefined && this.asleepBodies.has(bodyId);
+  }
+
+  /** Counts quiet time and parks bodies that have been still long enough. */
+  private updateSleep(deltaTime: number): void {
+    if (!this.sleepEnabled) return;
+
+    const limit = this.sleepSpeed * this.sleepSpeed;
+
+    for (const [bodyId, group] of this.bodies) {
+      if (this.asleepBodies.has(bodyId)) continue;
+
+      let moving = false;
+
+      for (const particle of group) {
+        if (particle.velocity.lengthSquared() > limit) {
+          moving = true;
+          break;
+        }
+      }
+
+      if (moving) {
+        this.quietSeconds.set(bodyId, 0);
+        continue;
+      }
+
+      const quiet = (this.quietSeconds.get(bodyId) ?? 0) + deltaTime;
+      this.quietSeconds.set(bodyId, quiet);
+
+      if (quiet < this.sleepDelay) continue;
+
+      this.asleepBodies.add(bodyId);
+
+      // Park it exactly where it is, so skipping prediction leaves the
+      // predicted position correct for anything that reads it.
+      for (const particle of group) {
+        particle.velocity.set(0, 0, 0);
+        particle.predictedPosition.copy(particle.position);
+      }
+    }
   }
 
   getBonds(): readonly BondConstraint[] {
@@ -389,6 +478,8 @@ export class PhysicsWorld {
     this.correctionDisabledBodies.clear();
     this.contactedBodies.clear();
     this.contactedComponents.clear();
+    this.asleepBodies.clear();
+    this.quietSeconds.clear();
     this.bonds.length = 0;
     this.bondPartners.clear();
     this.floorNormalCorrections.clear();
@@ -413,6 +504,12 @@ export class PhysicsWorld {
     this.bodyGroupList.length = 0;
     this.bodyIdList.length = 0;
     this.bodyTetList.length = 0;
+    this.awakeBodyIds.length = 0;
+
+    for (const [bodyId, group] of this.bodies) {
+      this.refreshConstraintCache(bodyId, group);
+      if (!this.asleepBodies.has(bodyId)) this.awakeBodyIds.push(bodyId);
+    }
 
     if (this.bodyCollisionEnabled) {
       for (const [bodyId, group] of this.bodies) {
@@ -458,6 +555,7 @@ export class PhysicsWorld {
     this.breakStretchedBonds();
     this.createBondsFromContacts();
     this.relaxShape(deltaTime);
+    this.updateSleep(deltaTime);
   }
 
   /**
@@ -600,6 +698,8 @@ export class PhysicsWorld {
     }
 
     for (const [bodyId, group] of this.bodies) {
+      if (this.asleepBodies.has(bodyId)) continue;
+
       const root = this.componentRootOf(bodyId);
       if (this.disabledComponents.has(root)) continue;
 
@@ -729,6 +829,9 @@ export class PhysicsWorld {
             if (!this.separate(first, second, diameter)) continue;
 
             if (external) {
+              // A sleeping body still has to answer for being hit.
+              this.wakeBody(ids[a]);
+              this.wakeBody(ids[b]);
               this.contactedBodies.add(ids[a]);
               this.contactedBodies.add(ids[b]);
               this.contactedComponents.add(rootA);
@@ -751,6 +854,8 @@ export class PhysicsWorld {
         const pushed = pushedA || pushedB;
 
         if (pushed && external) {
+          this.wakeBody(ids[a]);
+          this.wakeBody(ids[b]);
           this.contactedBodies.add(ids[a]);
           this.contactedBodies.add(ids[b]);
           this.contactedComponents.add(rootA);
@@ -766,21 +871,33 @@ export class PhysicsWorld {
    * constraints do.
    */
   private tetsOf(bodyId: string, group: readonly Particle[]): VolumeConstraint[] {
-    const key = `${this.volumeConstraints.length}:${this.bodies.size}`;
+    this.refreshConstraintCache(bodyId, group);
+    return this.tetCache.get(bodyId) ?? [];
+  }
 
-    if (this.tetCacheKey !== key) {
+  private refreshConstraintCache(bodyId: string, group: readonly Particle[]): void {
+    const key = `${this.distanceConstraints.length}:${this.volumeConstraints.length}:${this.bodies.size}`;
+
+    if (this.cacheKey !== key) {
       this.tetCache.clear();
-      this.tetCacheKey = key;
+      this.bodyDistanceCache.clear();
+      this.bodyVolumeCache.clear();
+      this.cacheKey = key;
     }
 
-    const cached = this.tetCache.get(bodyId);
-    if (cached) return cached;
+    if (this.tetCache.has(bodyId)) return;
 
     const owned = new Set(group);
-    const tets = this.volumeConstraints.filter((tet) => owned.has(tet.particleA));
 
-    this.tetCache.set(bodyId, tets);
-    return tets;
+    this.tetCache.set(
+      bodyId,
+      this.volumeConstraints.filter((tet) => owned.has(tet.particleA)),
+    );
+    this.bodyVolumeCache.set(bodyId, this.tetCache.get(bodyId) ?? []);
+    this.bodyDistanceCache.set(
+      bodyId,
+      this.distanceConstraints.filter((link) => owned.has(link.particleA)),
+    );
   }
 
   /**
@@ -1036,24 +1153,30 @@ export class PhysicsWorld {
     // one jelly this is the order the lattice was built in, so a single jelly
     // behaves exactly as before; with several, the interleaving across bodies
     // changes and their results shift a little.
+    const awake = this.awakeBodyIds;
+
     if (reverse) {
       for (let i = this.otherConstraints.length - 1; i >= 0; i--) {
         this.otherConstraints[i].solve(deltaTime);
       }
-      for (let i = this.volumeConstraints.length - 1; i >= 0; i--) {
-        this.volumeConstraints[i].solve(deltaTime);
+      for (let b = awake.length - 1; b >= 0; b--) {
+        const group = this.bodyVolumeCache.get(awake[b]) ?? [];
+        for (let i = group.length - 1; i >= 0; i--) group[i].solve(deltaTime);
       }
-      for (let i = this.distanceConstraints.length - 1; i >= 0; i--) {
-        this.distanceConstraints[i].solve(deltaTime);
+      for (let b = awake.length - 1; b >= 0; b--) {
+        const group = this.bodyDistanceCache.get(awake[b]) ?? [];
+        for (let i = group.length - 1; i >= 0; i--) group[i].solve(deltaTime);
       }
       return;
     }
 
-    for (let i = 0; i < this.distanceConstraints.length; i++) {
-      this.distanceConstraints[i].solve(deltaTime);
+    for (let b = 0; b < awake.length; b++) {
+      const group = this.bodyDistanceCache.get(awake[b]) ?? [];
+      for (let i = 0; i < group.length; i++) group[i].solve(deltaTime);
     }
-    for (let i = 0; i < this.volumeConstraints.length; i++) {
-      this.volumeConstraints[i].solve(deltaTime);
+    for (let b = 0; b < awake.length; b++) {
+      const group = this.bodyVolumeCache.get(awake[b]) ?? [];
+      for (let i = 0; i < group.length; i++) group[i].solve(deltaTime);
     }
     for (let i = 0; i < this.otherConstraints.length; i++) {
       this.otherConstraints[i].solve(deltaTime);
@@ -1062,6 +1185,8 @@ export class PhysicsWorld {
 
   private predictPositions(deltaTime: number): void {
     for (const particle of this.particles) {
+      if (this.isAsleep(particle)) continue;
+
       particle.previousPosition.copy(particle.position);
 
       if (particle.isFixed) {
@@ -1090,7 +1215,7 @@ export class PhysicsWorld {
 
   private updatePositions(deltaTime: number): void {
     for (const particle of this.particles) {
-      if (particle.isFixed) {
+      if (particle.isFixed || this.isAsleep(particle)) {
         continue;
       }
 
