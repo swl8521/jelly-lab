@@ -75,8 +75,9 @@ async function findFile(root, requestPath) {
   return null;
 }
 
-export function createStaticServer(root) {
+export function createStaticServer(root, api) {
   return createServer(async (request, response) => {
+    if (api?.handle(request, response)) return;
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { "allow": "GET, HEAD" }).end();
       return;
