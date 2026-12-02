@@ -92,7 +92,7 @@ function App() {
                 <span className="visually-hidden">직접 고르기</span>
               </label>
             </div>
-            {jellyCount > 1 && (
+            {jellyCount > 0 && (
               <div className="lab-actions">
                 <button
                   type="button"

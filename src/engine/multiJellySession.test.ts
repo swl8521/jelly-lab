@@ -112,11 +112,31 @@ describe("SimulationSession with several jellies", () => {
     expect(world.constraintCount).toBe(726 * 2);
   });
 
-  it("should refuse to remove the last jelly", () => {
+  it("should let the scene be emptied and filled again", () => {
     const session = new SimulationSession();
 
+    // There is an add button, so nothing has to be kept back.
+    expect(session.removeJelly(0)).toBe(true);
+    expect(session.jellyCount).toBe(0);
+    expect(session.simulation.world.particleCount).toBe(0);
     expect(session.removeJelly(0)).toBe(false);
+
+    expect(session.addJelly()).toBe(true);
     expect(session.jellyCount).toBe(1);
+    expect(session.simulation.world.particleCount).toBe(64);
+  });
+
+  it("should stay empty across a restart", () => {
+    const session = new SimulationSession();
+
+    session.removeJelly(0);
+    session.reset("firm");
+
+    // A preset change rebuilds the scene; an empty one stays empty.
+    expect(session.jellyCount).toBe(0);
+    expect(session.simulation.bodies).toEqual([]);
+    expect(session.simulation.world.particleCount).toBe(0);
+    expect(session.preset).toBe("firm");
   });
 
   it("should reuse the place a removed jelly left", () => {

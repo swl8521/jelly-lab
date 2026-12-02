@@ -28,10 +28,8 @@ export class SceneManager {
     this.pointerInteraction.setEnabled(false);
     this.sharedOwners = "";
 
-    // The scene holds only what the room says it holds. The lab keeps a jelly
-    // of its own so there is always something to play with; here that one
-    // would appear for the moment before the first snapshot arrives.
-    this.session.minimumJellies = 0;
+    // The scene holds only what the room says it holds, so the lab's own
+    // jelly goes before it can appear for a moment.
     while (this.jellies.length > 0) this.removeJelly(this.jellies.length - 1);
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {

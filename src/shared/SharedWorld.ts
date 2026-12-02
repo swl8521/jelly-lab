@@ -42,7 +42,6 @@ export class SharedWorld {
 
   constructor() {
     // The room belongs to whoever is in it: it starts with nothing of its own.
-    this.session.minimumJellies = 0;
     this.session.removeJelly(0);
   }
 
