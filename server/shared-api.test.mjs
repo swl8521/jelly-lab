@@ -142,6 +142,88 @@ it("ignores a made-up cookie value", async () => {
   expect(response.status).toBe(403);
 });
 
+it("passes a pull through and refuses one without a token", async () => {
+  const base = await start();
+  const stream = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(stream);
+  const reader = stream.body.getReader();
+  await readSnapshot(reader, (s) => s.you !== undefined);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  const placed = await readSnapshot(reader, (s) => s.bodies.length === 1);
+  const point = {
+    x: placed.bodies[0].positions[0],
+    y: placed.bodies[0].positions[1],
+    z: placed.bodies[0].positions[2],
+  };
+
+  const pull = (body, headers = {}) => fetch(`${base}/api/shared/grab`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "grab", "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
+  expect((await pull(point)).status).toBe(204);
+  expect((await pull({ ...point, y: point.y + 0.4 })).status).toBe(204);
+
+  // Refused rather than clamped silently, and told apart from a body the
+  // server could not read at all.
+  expect((await pull({ ...point, x: 1e6 })).status).toBe(409);
+  expect((await pull({ x: "up" })).status).toBe(400);
+
+  const noToken = await fetch(`${base}/api/shared/grab`, {
+    method: "POST",
+    headers: { "x-jelly-action": "grab", "content-type": "application/json" },
+    body: JSON.stringify(point),
+  });
+  expect(noToken.status).toBe(403);
+
+  const release = await fetch(`${base}/api/shared/grab`, {
+    method: "DELETE", headers: { cookie, "x-jelly-action": "grab" },
+  });
+  expect(release.status).toBe(204);
+
+  await reader.cancel();
+}, 10000);
+
+it("will not let one client pull another client's jelly", async () => {
+  const base = await start();
+
+  const owner = await fetch(`${base}/api/shared/events`);
+  const ownerCookie = cookieOf(owner);
+  const ownerReader = owner.body.getReader();
+  await readSnapshot(ownerReader, (s) => s.you !== undefined);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie: ownerCookie, "x-jelly-action": "jelly" },
+  });
+  const placed = await readSnapshot(ownerReader, (s) => s.bodies.length === 1);
+  const point = {
+    x: placed.bodies[0].positions[0],
+    y: placed.bodies[0].positions[1],
+    z: placed.bodies[0].positions[2],
+  };
+
+  const stranger = await fetch(`${base}/api/shared/events`);
+  const strangerCookie = cookieOf(stranger);
+  const strangerReader = stranger.body.getReader();
+
+  const attempt = await fetch(`${base}/api/shared/grab`, {
+    method: "POST",
+    headers: {
+      cookie: strangerCookie, "x-jelly-action": "grab", "content-type": "application/json",
+    },
+    body: JSON.stringify(point),
+  });
+
+  // Holding a token only speaks for that client's own jelly.
+  expect(attempt.status).toBe(409);
+
+  await Promise.all([ownerReader.cancel(), strangerReader.cancel()]);
+}, 10000);
+
 it("only lets the operator start the room over", async () => {
   const base = await start({ adminToken: "s3cret" });
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));

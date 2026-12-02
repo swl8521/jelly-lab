@@ -8,6 +8,9 @@ export function createSharedApi(
     ownerNumber(token: string): number;
     addJelly(token: string): string | null;
     removeJellies(token: string): number;
+    beginGrab(token: string, point: { x: number; y: number; z: number }): boolean;
+    moveGrab(token: string, point: { x: number; y: number; z: number }): boolean;
+    endGrab(token: string): boolean;
   },
   options?: { adminToken?: string },
 ): {

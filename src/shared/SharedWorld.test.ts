@@ -121,6 +121,75 @@ describe("who owns which jelly", () => {
   });
 });
 
+describe("pulling a jelly", () => {
+  function roomWithJelly() {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+    const body = world.snapshot().bodies[0];
+    const start = { x: body.positions[0], y: body.positions[1], z: body.positions[2] };
+
+    return { world, start };
+  }
+
+  it("takes hold of the client's own jelly and moves it", () => {
+    const { world, start } = roomWithJelly();
+
+    expect(world.beginGrab("mine", start)).toBe(true);
+    expect(world.moveGrab("mine", { ...start, y: start.y + 0.5 })).toBe(true);
+
+    for (let i = 0; i < 30; i++) world.advance(1 / 60);
+
+    const highest = Math.max(
+      ...world.snapshot().bodies[0].positions.filter((_, i) => i % 3 === 1),
+    );
+
+    // Pulling upward has to actually lift the jelly.
+    expect(highest).toBeGreaterThan(start.y);
+  });
+
+  it("refuses to pull a jelly the client does not own", () => {
+    const { world, start } = roomWithJelly();
+
+    expect(world.beginGrab("someone-else", start)).toBe(false);
+    expect(world.moveGrab("someone-else", start)).toBe(false);
+    expect(world.endGrab("someone-else")).toBe(false);
+  });
+
+  it("refuses a point outside the room", () => {
+    const { world, start } = roomWithJelly();
+
+    expect(world.beginGrab("mine", { ...start, x: 1e6 })).toBe(false);
+    expect(world.beginGrab("mine", { ...start, y: -5 })).toBe(false);
+    expect(world.beginGrab("mine", { x: NaN, y: 1, z: 0 })).toBe(false);
+
+    expect(world.beginGrab("mine", start)).toBe(true);
+    expect(world.moveGrab("mine", { ...start, z: 1e6 })).toBe(false);
+  });
+
+  it("lets go when asked, and when the jelly leaves", () => {
+    const { world, start } = roomWithJelly();
+
+    expect(world.beginGrab("mine", start)).toBe(true);
+    expect(world.endGrab("mine")).toBe(true);
+    expect(world.endGrab("mine")).toBe(false);
+
+    world.beginGrab("mine", start);
+    world.removeJellies("mine");
+
+    // The hold cannot outlive the jelly it was on.
+    expect(world.moveGrab("mine", start)).toBe(false);
+  });
+
+  it("drops every hold when the room starts over", () => {
+    const { world, start } = roomWithJelly();
+
+    world.beginGrab("mine", start);
+    world.reset();
+
+    expect(world.moveGrab("mine", start)).toBe(false);
+  });
+});
+
 describe("running the view between snapshots", () => {
   it("interpolates by body, holds on disconnection and snaps resets", () => {
     const world = new SharedWorld();

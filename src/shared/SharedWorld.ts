@@ -1,5 +1,8 @@
 import { SimulationSession } from "../engine/SimulationSession";
-import { MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
+import { DEMO_WALL_HALF_EXTENT, MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
+import { GrabConstraint } from "../physics/constraints/GrabConstraint";
+import { Vector3 } from "../physics/math/Vector3";
+import type { Particle } from "../physics/Particle";
 
 export interface SharedBodySnapshot {
   id: string;
@@ -33,6 +36,7 @@ export const JELLIES_PER_CLIENT = 1;
 export class SharedWorld {
   private readonly session = new SimulationSession();
   private readonly ownerByBody = new Map<string, string>();
+  private readonly grabs = new Map<string, { bodyId: string; constraint: GrabConstraint }>();
   private readonly ownerNumbers = new Map<string, number>();
   private nextOwnerNumber = 1;
   private epoch = 0;
@@ -83,6 +87,7 @@ export class SharedWorld {
 
   /** Removes the jellies this token owns. Returns how many went. */
   removeJellies(token: string): number {
+    this.endGrab(token);
     let removed = 0;
 
     for (const [bodyId, owner] of [...this.ownerByBody]) {
@@ -100,8 +105,61 @@ export class SharedWorld {
     return removed;
   }
 
+  /**
+   * Takes hold of this client's jelly at a point in the room.
+   *
+   * The client sends where it is pulling, never which particle: it is drawing
+   * a copy that arrived over the network, so only the server can say what is
+   * actually there. The nearest particle of that client's own jelly is what
+   * gets held.
+   */
+  beginGrab(token: string, point: { x: number; y: number; z: number }): boolean {
+    if (!isInsideRoom(point)) return false;
+
+    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
+    if (bodyId === undefined) return false;
+
+    this.endGrab(token);
+
+    const particles = this.session.simulation.world.getBodyParticles(bodyId);
+    const held = nearestParticle(particles, point);
+    if (!held) return false;
+
+    const target = new Vector3(point.x, point.y, point.z);
+    const constraint = new GrabConstraint({ particles: [held], weights: [1] }, target);
+
+    this.session.simulation.world.addConstraint(constraint);
+    // Someone pulling is an outside force, so the body keeps the spin it gets.
+    this.session.simulation.world.setBodyCorrectionEnabled(bodyId, false);
+    this.grabs.set(token, { bodyId, constraint });
+
+    return true;
+  }
+
+  moveGrab(token: string, point: { x: number; y: number; z: number }): boolean {
+    if (!isInsideRoom(point)) return false;
+
+    const grab = this.grabs.get(token);
+    if (!grab) return false;
+
+    grab.constraint.setTarget(new Vector3(point.x, point.y, point.z));
+    return true;
+  }
+
+  endGrab(token: string): boolean {
+    const grab = this.grabs.get(token);
+    if (!grab) return false;
+
+    this.session.simulation.world.removeConstraint(grab.constraint);
+    this.session.simulation.world.setBodyCorrectionEnabled(grab.bodyId, true);
+    this.grabs.delete(token);
+
+    return true;
+  }
+
   /** Starts the room over. Everything owned is released with it. */
   reset(): void {
+    this.grabs.clear();
     // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
@@ -169,4 +227,41 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
     && snapshot.bodies.every(isBody)
     && (snapshot.you === undefined
       || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
+}
+
+/**
+ * Keeps a pull inside the arena.
+ *
+ * The point arrives from a browser, so it is not trusted: without this a
+ * client could ask for a jelly to be dragged to infinity and take the room
+ * down with it.
+ */
+function isInsideRoom(point: { x: number; y: number; z: number }): boolean {
+  const limit = DEMO_WALL_HALF_EXTENT;
+
+  return [point.x, point.y, point.z].every(Number.isFinite)
+    && Math.abs(point.x) <= limit && Math.abs(point.z) <= limit
+    && point.y >= 0 && point.y <= limit;
+}
+
+function nearestParticle(
+  particles: readonly Particle[],
+  point: { x: number; y: number; z: number },
+): Particle | null {
+  let nearest: Particle | null = null;
+  let best = Infinity;
+
+  for (const particle of particles) {
+    const distance = Math.hypot(
+      particle.position.x - point.x,
+      particle.position.y - point.y,
+      particle.position.z - point.z,
+    );
+
+    if (distance >= best) continue;
+    best = distance;
+    nearest = particle;
+  }
+
+  return nearest;
 }

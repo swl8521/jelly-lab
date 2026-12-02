@@ -4,6 +4,20 @@ import type { PhysicsWorld } from "../physics/PhysicsWorld";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
 
+/**
+ * Where a drag goes instead of a local constraint.
+ *
+ * The shared room draws jellies that live on the server, so pulling one has
+ * to be sent there rather than solved here. Raycasting, the drag plane and
+ * pointer capture are the same either way, so only this part is swapped.
+ */
+export interface ExternalDrag {
+  /** False refuses the drag, which is how someone else's jelly is left alone. */
+  begin(point: Vector3, bodyId: string | null): boolean;
+  move(point: Vector3): void;
+  end(): void;
+}
+
 export class PointerInteraction {
   private enabled = true;
   private readonly camera: THREE.Camera;
@@ -24,6 +38,8 @@ export class PointerInteraction {
   private readonly physicsWorld: PhysicsWorld;
   private readonly getBinding: (intersection: THREE.Intersection) => VertexBinding | null;
   private grabConstraint: GrabConstraint | null = null;
+  /** True while an external drag is in progress, which holds no constraint. */
+  private dragging = false;
   private readonly physicsTarget = new Vector3();
 
   /** The body the current grab belongs to, so only that body is affected. */
@@ -34,6 +50,8 @@ export class PointerInteraction {
     bodyId: string | null,
   ) => void;
 
+  private readonly external: ExternalDrag | null;
+
   constructor(
     camera: THREE.Camera,
     domElement: HTMLElement,
@@ -41,7 +59,9 @@ export class PointerInteraction {
     privateBinding: (intersection: THREE.Intersection) => VertexBinding | null,
     physicsWorld: PhysicsWorld,
     onGrabStateChange: (isGrabbing: boolean, bodyId: string | null) => void,
+    external: ExternalDrag | null = null,
   ) {
+    this.external = external;
     this.camera = camera;
     this.domElement = domElement;
     this.meshes = [...meshes];
@@ -136,11 +156,17 @@ export class PointerInteraction {
       this.physicsTarget.y - intersection.point.y,
       this.physicsTarget.z - intersection.point.z,
     );
-    this.grabConstraint = new GrabConstraint(binding, this.physicsTarget);
-
-    this.physicsWorld.addConstraint(
-      this.grabConstraint,
-    );
+    if (this.external) {
+      if (!this.external.begin(this.physicsTarget, this.grabbedBodyId)) {
+        this.activePointerId = null;
+        this.grabbedBodyId = null;
+        return;
+      }
+      this.dragging = true;
+    } else {
+      this.grabConstraint = new GrabConstraint(binding, this.physicsTarget);
+      this.physicsWorld.addConstraint(this.grabConstraint);
+    }
 
     this.onGrabStateChange(true, this.grabbedBodyId);
     event.stopImmediatePropagation();
@@ -152,7 +178,7 @@ export class PointerInteraction {
     event: PointerEvent,
   ): void => {
     if (!this.enabled) return;
-    if (!this.grabConstraint) return;
+    if (!this.grabConstraint && !this.dragging) return;
     if (event.pointerId !== this.activePointerId) return;
 
     this.updatePointer(event);
@@ -179,14 +205,18 @@ export class PointerInteraction {
       this.dragTarget.z,
     );
 
-    this.grabConstraint?.setTarget(
-      this.physicsTarget,
-    );
+    if (this.external) this.external.move(this.physicsTarget);
+    else this.grabConstraint?.setTarget(this.physicsTarget);
   };
 
   private releaseGrab(): void {
-    const wasGrabbing = this.grabConstraint !== null;
+    const wasGrabbing = this.grabConstraint !== null || this.dragging;
     const bodyId = this.grabbedBodyId;
+
+    if (this.dragging) {
+      this.dragging = false;
+      this.external?.end();
+    }
 
     if (this.grabConstraint) {
       this.physicsWorld.removeConstraint(

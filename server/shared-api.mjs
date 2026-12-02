@@ -4,6 +4,28 @@ const COOKIE = "jelly_client";
 /** A client that has been gone this long loses the jelly it was holding. */
 const ABANDON_MS = 120_000;
 
+/** Reads a small JSON body. Anything larger than a point is refused. */
+async function readPoint(request) {
+  let size = 0;
+  const chunks = [];
+
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 256) return null;
+    chunks.push(chunk);
+  }
+
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!value || typeof value !== "object") return null;
+    const { x, y, z } = value;
+    if (![x, y, z].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    return { x, y, z };
+  } catch {
+    return null;
+  }
+}
+
 function readToken(request) {
   const header = request.headers.cookie;
   if (!header) return null;
@@ -54,6 +76,7 @@ export function createSharedApi(world, options = {}) {
     for (const [token, seen] of lastSeen) {
       if (now - seen < ABANDON_MS) continue;
       lastSeen.delete(token);
+      world.endGrab(token);
       world.removeJellies(token);
     }
   }, 50);
@@ -129,6 +152,42 @@ export function createSharedApi(world, options = {}) {
         }
 
         response.writeHead(405).end();
+        return true;
+      }
+
+      if (path === "/api/shared/grab") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "grab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        if (request.method === "DELETE") {
+          world.endGrab(token);
+          response.writeHead(204, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        if (request.method !== "POST") {
+          response.writeHead(405).end();
+          return true;
+        }
+
+        readPoint(request).then((point) => {
+          if (!point) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          // Moving an existing hold is the common case; the first call takes
+          // hold. Either way the server decides whether this client may.
+          const held = world.moveGrab(token, point) || world.beginGrab(token, point);
+          response.writeHead(held ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
         return true;
       }
 

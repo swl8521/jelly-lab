@@ -17,20 +17,50 @@ import type { PhysicsRecord } from "../physics/diagnostics/PhysicsRecorder";
 import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
 import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
-import { PointerInteraction } from "../interaction/PointerInteraction";
+import { PointerInteraction, type ExternalDrag } from "../interaction/PointerInteraction";
 
 export class SceneManager {
   private sharedBuffer: SnapshotBuffer | null = null;
   private sharedOwners = "";
+  private sharedDrag: ExternalDrag | null = null;
+  private sharedOwnerNumber = 0;
+  private readonly sharedOwnerByBody = new Map<string, number>();
   enableSharedViewer(): void {
     this.sharedBuffer = new SnapshotBuffer();
     this.physicsExcluded = true;
-    this.pointerInteraction.setEnabled(false);
+    // Reconnecting comes back through here, so a drag already set up must
+    // keep working.
+    this.pointerInteraction.setEnabled(this.sharedDrag !== null);
     this.sharedOwners = "";
 
     // The scene holds only what the room says it holds, so the lab's own
     // jelly goes before it can appear for a moment.
     while (this.jellies.length > 0) this.removeJelly(this.jellies.length - 1);
+  }
+
+  /**
+   * Lets the viewer pull its own jelly, by sending where it is pulling.
+   *
+   * The jellies on screen are copies of what the server holds, so a drag
+   * cannot be solved here: the server is asked, and the next snapshot shows
+   * the result.
+   */
+  enableSharedDrag(owner: number, send: ExternalDrag): void {
+    this.sharedOwnerNumber = owner;
+    this.sharedDrag = {
+      begin: (point, bodyId) => {
+        // Someone else's jelly is theirs to pull.
+        if (!bodyId || this.sharedOwnerByBody.get(bodyId) !== this.sharedOwnerNumber) {
+          return false;
+        }
+        return send.begin(point, bodyId);
+      },
+      move: (point) => send.move(point),
+      end: () => send.end(),
+    };
+
+    this.attachPointer();
+    this.pointerInteraction.setEnabled(true);
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
@@ -63,6 +93,14 @@ export class SceneManager {
 
       this.repaintJellies();
     }
+
+    // Rebuilt every time: a slot can be reused by another owner without the
+    // list of owners itself looking any different.
+    this.sharedOwnerByBody.clear();
+    bodies.forEach((body, index) => {
+      const local = this.bodies[index]?.bodyId;
+      if (local) this.sharedOwnerByBody.set(local, body.owner);
+    });
 
     bodies.forEach((body, index) => {
       const particles = this.bodies[index]?.lattice.getParticles();
@@ -317,8 +355,12 @@ export class SceneManager {
 
         // Only the grabbed jelly stops being corrected. Correcting the others
         // is the whole point: they must not spin on the floor meanwhile.
-        if (bodyId) this.physicsWorld.setBodyCorrectionEnabled(bodyId, !isGrabbing);
+        // The shared room decides this on its own side.
+        if (bodyId && !this.sharedDrag) {
+          this.physicsWorld.setBodyCorrectionEnabled(bodyId, !isGrabbing);
+        }
       },
+      this.sharedDrag,
     );
 
     this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
