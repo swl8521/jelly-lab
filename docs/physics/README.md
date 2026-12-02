@@ -195,19 +195,28 @@ Vite의 서버 모듈 로더로 TypeScript 물리 코드만 실행하며, 브라
   직접 조작 여부, 프리셋과 구조·전단·굽힘·체적 compliance, 마찰 계수, 각운동량 보정 상태,
   잡기 여부, 재생 속도, 고정 dt, 솔버 반복 수를 열로 기록한다.
   기록 중 마찰이나 재생 속도를 바꿔도 이전 행은 바뀌지 않는다.
-- 열 순서(`formatVersion` 3): `step,time,floorFriction,correctionEnabled,grabActive,`
+- 열 순서(`formatVersion` 4): `step,time,floorFriction,correctionEnabled,grabActive,`
   `kineticEnergy,angularX,angularY,angularZ,centerX,centerY,centerZ,`
   `averageConstraintError,maxConstraintError,averageRelativeVolumeError,maxRelativeVolumeError,`
-  `invertedTetrahedronCount,formatVersion,runId,experiment,manualInput,preset,`
+  `invertedTetrahedronCount,formatVersion,runId,experiment,manualInput,preset,jellyCount,`
   `complianceStructural,complianceShear,complianceBending,complianceVolume,playbackSpeed,`
   `fixedDeltaTime,solverIterations`. 새 열을 추가하거나 의미를 바꾸면 `formatVersion`을 올린다.
-  버전 2는 `correctionEnabled`·`grabActive`가 없는 27개 열이었다.
+  버전 2는 `correctionEnabled`·`grabActive`가 없는 27개 열이었고,
+  버전 3은 `jellyCount`가 없는 29개 열이었다.
 - `floorFriction`·`correctionEnabled`·`grabActive`는 그 샘플 시점의 월드 상태이고,
   `formatVersion` 이후의 열은 실행 단위의 설정이다.
+- **`jellyCount`가 2 이상이면 물리 열은 모든 젤리를 합친 값이다.**
+  `kineticEnergy`는 합, `centerX/Y/Z`는 질량 가중 평균, `angularX/Y/Z`는 장면 전체
+  질량중심 기준이라 각 젤리의 자전과 서로에 대한 공전이 섞여 있다.
+  한 젤리의 값이 필요하면 `jellyCount`가 1인 실행과 비교한다.
+  젤리별 열 분리는 아직 하지 않았다(로드맵 8번).
 - **`angularY`는 `correctionEnabled`와 `grabActive`를 함께 봐야 해석된다.**
   마찰 0이고 잡지 않는 구간에서는 Y축 각운동량이 보존되므로 값이 그대로 고정된다.
   잡는 동안에는 보정이 꺼지고 잡기가 외부 토크를 주므로 값이 변한다.
   `manualInput`은 "한 번이라도 잡았는지"라서 놓은 뒤에도 참으로 남는다. 이 둘을 혼동하지 않는다.
+- `correctionEnabled`는 **모든 몸체가 보정되는 중인지**를 뜻한다. 보정은 몸체 단위이므로
+  젤리 하나를 잡으면 그 젤리만 보정이 꺼지고 이 열은 거짓이 된다. 젤리가 하나일 때는
+  이전 버전과 의미가 같다.
 - 실행 식별자는 저장 회차가 아니라 실행 단위다. 같은 실행을 여러 번 저장하면 앞부분 행이
   그대로 겹치므로, 여러 파일을 합칠 때는 `(runId, step)` 기준으로 중복을 제거한다.
 - 실행 식별자는 `<세션 base36 시각>-<실행 순번>`이다. 리셋·프리셋 변경·실험 시작마다 새로 발급되므로
