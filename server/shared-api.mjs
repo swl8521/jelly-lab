@@ -184,6 +184,32 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
+      if (path === "/api/shared/push" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "push")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const x = value?.x;
+          const z = value?.z;
+
+          if (typeof x !== "number" || typeof z !== "number") {
+            response.writeHead(400).end();
+            return;
+          }
+
+          const pushed = world.push(token, x, z);
+          response.writeHead(pushed ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
       if (path === "/api/shared/grab") {
         const token = readToken(request);
 

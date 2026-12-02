@@ -712,6 +712,23 @@ export class SceneManager {
     this.colorMixingEnabled = enabled;
   }
 
+  /**
+   * Where the camera is facing along the floor.
+   *
+   * Keyboard pushes are given in these terms so that "forward" means away
+   * from the viewer, whichever way the camera has been turned.
+   */
+  getViewForward(): { x: number; z: number } {
+    const x = this.controls.target.x - this.camera.position.x;
+    const z = this.controls.target.z - this.camera.position.z;
+    const length = Math.hypot(x, z);
+
+    // Looking straight down leaves no direction on the floor; north will do.
+    if (length < 1e-6) return { x: 0, z: -1 };
+
+    return { x: x / length, z: z / length };
+  }
+
   /** Whether the jelly at this index belongs to this client in the room. */
   isSharedJellyMine(index: number): boolean {
     const bodyId = this.bodies[index]?.bodyId;

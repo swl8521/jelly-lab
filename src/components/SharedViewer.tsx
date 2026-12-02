@@ -56,6 +56,55 @@ export default function SharedViewer() {
 
     container.current.addEventListener("contextmenu", onContextMenu);
     const canvas = container.current;
+
+    // Arrow keys and WASD shove the jelly along the floor, away from the
+    // viewer rather than along a fixed axis.
+    const held = new Set<string>();
+    const axes: Record<string, [number, number]> = {
+      ArrowUp: [0, 1], KeyW: [0, 1],
+      ArrowDown: [0, -1], KeyS: [0, -1],
+      ArrowLeft: [-1, 0], KeyA: [-1, 0],
+      ArrowRight: [1, 0], KeyD: [1, 0],
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.code in axes)) return;
+      // Typing in the colour picker is not steering.
+      if (event.target instanceof HTMLInputElement) return;
+      event.preventDefault();
+      held.add(event.code);
+    };
+    const onKeyUp = (event: KeyboardEvent) => { held.delete(event.code); };
+    const onBlur = () => held.clear();
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+
+    const steering = window.setInterval(() => {
+      if (held.size === 0) return;
+
+      let sideways = 0;
+      let forward = 0;
+      for (const code of held) {
+        const [side, ahead] = axes[code];
+        sideways += side;
+        forward += ahead;
+      }
+      if (sideways === 0 && forward === 0) return;
+
+      const view = manager.getViewForward();
+      const right = { x: -view.z, z: view.x };
+
+      void fetch("/api/shared/push", {
+        method: "POST",
+        headers: { "x-jelly-action": "push", "content-type": "application/json" },
+        body: JSON.stringify({
+          x: view.x * forward + right.x * sideways,
+          z: view.z * forward + right.z * sideways,
+        }),
+      }).catch(() => {});
+    }, 50);
     // Dragging is sent to the room rather than solved here.
     let lastSent = 0;
     const post = (method: "POST" | "DELETE", point?: { x: number; y: number; z: number }) => {
@@ -117,6 +166,10 @@ export default function SharedViewer() {
     }, 1000);
     return () => {
       clearInterval(stale);
+      clearInterval(steering);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("contextmenu", onContextMenu);
       events.close();
       observer.disconnect();
@@ -201,7 +254,7 @@ export default function SharedViewer() {
       )}
       {error && <p role="alert">{error}</p>}
       <p className="lab-help">
-        내 젤리는 드래그로 움직여요. 빈 공간을 끌면 화면이 돌고,
+        내 젤리는 드래그나 방향키(WASD)로 움직여요. 빈 공간을 끌면 화면이 돌고,
         Ctrl을 누른 채 끌면 보는 위치를 옮겨요.
       </p>
       <div className="lab-actions">

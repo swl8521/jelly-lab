@@ -164,6 +164,88 @@ describe("who owns which jelly", () => {
   });
 });
 
+describe("pushing a jelly with the keyboard", () => {
+  function roomWithJelly() {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+    for (let i = 0; i < 60 * 6; i++) world.advance(1 / 60);
+    return world;
+  }
+
+  function centerX(world: SharedWorld): number {
+    const body = world.snapshot().bodies[0];
+    let sum = 0;
+    for (let i = 0; i < body.positions.length; i += 3) sum += body.positions[i];
+    return sum / (body.positions.length / 3);
+  }
+
+  it("moves the jelly the way it was pushed", () => {
+    const world = roomWithJelly();
+    const before = centerX(world);
+
+    for (let i = 0; i < 20; i++) {
+      world.push("mine", 1, 0);
+      world.advance(1 / 60);
+    }
+    for (let i = 0; i < 60; i++) world.advance(1 / 60);
+
+    expect(centerX(world)).toBeGreaterThan(before + 0.2);
+  }, 15000);
+
+  it("wakes a jelly that had settled", () => {
+    const world = roomWithJelly();
+
+    world.push("mine", 1, 0);
+    world.advance(1 / 60);
+
+    // A sleeping jelly skips its constraints, so a push has to wake it or
+    // nothing happens at all.
+    const after = centerX(world);
+    for (let i = 0; i < 30; i++) world.advance(1 / 60);
+    expect(centerX(world)).not.toBe(after);
+  }, 15000);
+
+  it("ignores the strength that was sent and keeps its own", () => {
+    const gentle = roomWithJelly();
+    const shouted = roomWithJelly();
+
+    for (let i = 0; i < 10; i++) {
+      gentle.push("mine", 0.001, 0);
+      shouted.push("mine", 1000, 0);
+      gentle.advance(1 / 60);
+      shouted.advance(1 / 60);
+    }
+
+    // Only the direction is the caller's to choose.
+    expect(centerX(shouted)).toBeCloseTo(centerX(gentle), 6);
+  }, 15000);
+
+  it("caps how fast a held key can make it go", () => {
+    const world = roomWithJelly();
+
+    for (let i = 0; i < 200; i++) {
+      world.push("mine", 1, 0);
+      world.advance(1 / 60);
+    }
+
+    const body = world.snapshot().bodies[0];
+    const span = Math.max(...body.positions.filter((_, i) => i % 3 === 0))
+      - Math.min(...body.positions.filter((_, i) => i % 3 === 0));
+
+    // Still a jelly, not a streak torn across the room.
+    expect(Number.isFinite(span)).toBe(true);
+    expect(span).toBeLessThan(3);
+  }, 15000);
+
+  it("refuses a push from someone without a jelly, and a useless one", () => {
+    const world = roomWithJelly();
+
+    expect(world.push("someone-else", 1, 0)).toBe(false);
+    expect(world.push("mine", 0, 0)).toBe(false);
+    expect(world.push("mine", NaN, 0)).toBe(false);
+  }, 15000);
+});
+
 describe("painting a jelly", () => {
   it("starts with no colour of its own, so the owner's is used", () => {
     const world = new SharedWorld();

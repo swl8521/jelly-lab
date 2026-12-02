@@ -25,6 +25,10 @@ export interface SharedSnapshot {
   you?: number;
 }
 
+/** Speed one keyboard push adds, and the most a jelly can be pushed to. */
+const PUSH_SPEED = 0.45;
+const MAX_PUSH_SPEED = 4;
+
 /** Jellies a single client may hold. One keeps the room usable for everyone. */
 export const JELLIES_PER_CLIENT = 1;
 
@@ -112,6 +116,44 @@ export class SharedWorld {
     }
 
     return removed;
+  }
+
+  /**
+   * Shoves this client's jelly along the floor.
+   *
+   * Each call is one push rather than a held force: the browser sends them
+   * while a key is down, and treating them as impulses means a late or lost
+   * one only makes the shove slightly weaker instead of leaving the jelly
+   * sliding on its own.
+   */
+  push(token: string, x: number, z: number): boolean {
+    if (![x, z].every(Number.isFinite)) return false;
+
+    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
+    if (bodyId === undefined) return false;
+
+    const length = Math.hypot(x, z);
+    if (length === 0) return false;
+
+    // A direction, whatever was sent: the strength is not the caller's to pick.
+    const dx = (x / length) * PUSH_SPEED;
+    const dz = (z / length) * PUSH_SPEED;
+    const world = this.session.simulation.world;
+
+    for (const particle of world.getBodyParticles(bodyId)) {
+      particle.velocity.x += dx;
+      particle.velocity.z += dz;
+
+      // Held keys would otherwise pile up into a jelly nobody can catch.
+      const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
+      if (speed <= MAX_PUSH_SPEED) continue;
+
+      particle.velocity.x *= MAX_PUSH_SPEED / speed;
+      particle.velocity.z *= MAX_PUSH_SPEED / speed;
+    }
+
+    world.wakeBody(bodyId);
+    return true;
   }
 
   /** Paints this client's jelly, so everyone sees the same colour. */
