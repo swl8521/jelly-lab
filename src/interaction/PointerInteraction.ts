@@ -111,6 +111,8 @@ export class PointerInteraction {
   ): void => {
     if (!this.enabled) return;
     if (event.button !== 0) return;
+    // Control belongs to moving the view, so it must not grab a jelly.
+    if (event.ctrlKey) return;
     if (this.activePointerId !== null) return;
 
     this.updatePointer(event);

@@ -17,7 +17,7 @@ it("serves the shared room directly from the dev server, without a backend proxy
     // no token, so there is no way in.
     const reset = await fetch(`${base}/api/shared/reset`, { method: "POST", headers: { "x-jelly-action": "reset" } });
     expect(reset.status).toBe(403);
-    const page = await fetch(`${base}/?shared=1`);
+    const page = await fetch(`${base}/`);
     expect(page.status).toBe(200);
   } finally {
     controller.abort();

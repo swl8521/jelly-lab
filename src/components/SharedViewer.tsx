@@ -136,11 +136,15 @@ export default function SharedViewer() {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      <p className="lab-help">
+        내 젤리는 드래그로 움직여요. 빈 공간을 끌면 화면이 돌고,
+        Ctrl을 누른 채 끌면 보는 위치를 옮겨요.
+      </p>
       {snapshot && <dl className="diagnostic-values">
         <div><dt>방 안의 젤리</dt><dd>{snapshot.bodies.length}개</dd></div>
       </dl>}
       <div className="lab-actions">
-        <a className="action-link" href="/">실험실로 돌아가기</a>
+        <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
     </section>
   </main>;

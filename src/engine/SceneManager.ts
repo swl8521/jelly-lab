@@ -236,7 +236,13 @@ export class SceneManager {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.05;
 
-    this.controls.enablePan = false;
+    // Panning is how the view is moved off centre, and it is reached by
+    // holding control so an ordinary drag still orbits or grabs a jelly.
+    this.controls.enablePan = true;
+    this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+    window.addEventListener("keydown", this.onModifier);
+    window.addEventListener("keyup", this.onModifier);
+    window.addEventListener("blur", this.onBlur);
 
     this.controls.minDistance = 2;
     this.controls.maxDistance = 15;
@@ -258,6 +264,31 @@ export class SceneManager {
     this.setShapeRelaxationEnabled(this.session.shapeRelaxationEnabled);
     this.onVisibilityChange();
     document.addEventListener("visibilitychange", this.onVisibilityChange);
+  }
+
+  /** Control turns a left drag into a pan while it is held. */
+  private readonly onModifier = (event: KeyboardEvent): void => {
+    this.controls.mouseButtons.LEFT = event.ctrlKey
+      ? THREE.MOUSE.PAN
+      : THREE.MOUSE.ROTATE;
+  };
+
+  /** Letting go of the window never reports the key going up. */
+  private readonly onBlur = (): void => {
+    this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+  };
+
+  /**
+   * Keeps the view near the arena. Panning has no limit of its own, and the
+   * jellies are easy to lose track of once the centre has drifted away.
+   */
+  private clampView(): void {
+    const target = this.controls.target;
+    const limit = DEMO_WALL_HALF_EXTENT;
+
+    target.x = Math.min(limit, Math.max(-limit, target.x));
+    target.z = Math.min(limit, Math.max(-limit, target.z));
+    target.y = Math.min(limit, Math.max(0, target.y));
   }
 
   private readonly onVisibilityChange = (): void => {
@@ -573,6 +604,7 @@ export class SceneManager {
         this.lastMeshStep = this.physicsStep;
       }
 
+      this.clampView();
       this.controls.update();
       const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
@@ -592,6 +624,9 @@ export class SceneManager {
   dispose(): void {
     this.stop();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    window.removeEventListener("keydown", this.onModifier);
+    window.removeEventListener("keyup", this.onModifier);
+    window.removeEventListener("blur", this.onBlur);
 
     this.pointerInteraction.dispose();
     this.controls.dispose();
