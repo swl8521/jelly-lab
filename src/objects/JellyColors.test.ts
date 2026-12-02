@@ -42,6 +42,41 @@ describe("transmission budget", () => {
 });
 
 describe("jelly surface colours", () => {
+  it("keeps the unmixed palette colour after repaint while storing uncompensated pigment input", () => {
+    const { jelly, field, lattice } = createJelly();
+    try {
+      const original = new THREE.Color(jellyAppearances[0].color);
+      expect(jelly.appearanceColor).toEqual({ r: original.r, g: original.g, b: original.b });
+      const before = jelly.mesh.geometry.getAttribute("color").array.slice();
+      jelly.updateColors(field, lattice.getParticles());
+      expect(jelly.mesh.geometry.getAttribute("color").array).toEqual(before);
+    } finally { jelly.dispose(); }
+  });
+
+  it("renders a fully mixed yellow/blue jelly green", () => {
+    const lattice = new ParticleLattice(4);
+    const other = new ParticleLattice(4);
+    const jelly = new Jelly(lattice, { label: "yellow", color: 0xffff00, attenuationColor: 0xffff00 });
+    try {
+      const blue = new THREE.Color(0x0000ff);
+      const field = new ParticleColorField([
+        { particles: lattice.getParticles(), color: jelly.appearanceColor },
+        { particles: other.getParticles(), color: { r: blue.r, g: blue.g, b: blue.b } },
+      ], 0.1);
+      const bonds = lattice.getParticles().map((particle, i) => {
+        const bond = new BondConstraint(particle, other.getParticles()[i], { ...defaultBondSettings, maturitySeconds: 0.001 });
+        bond.advance(DELTA_TIME);
+        return bond;
+      });
+      for (let step = 0; step < 300; step++) field.diffuse(bonds, DELTA_TIME);
+      jelly.updateColors(field, lattice.getParticles());
+      const colors = jelly.mesh.geometry.getAttribute("color");
+      for (let i = 0; i < colors.count; i++) {
+        expect(colors.getY(i)).toBeGreaterThan(colors.getX(i) * 2);
+        expect(colors.getY(i)).toBeGreaterThan(colors.getZ(i) * 2);
+      }
+    } finally { jelly.dispose(); }
+  });
   it("should paint the surface from the vertex colours, not the material", () => {
     const { jelly } = createJelly();
 

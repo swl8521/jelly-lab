@@ -8,7 +8,7 @@ import {
   type VertexBinding,
 } from "../physics/deformation/LatticeDeformer";
 import type { ParticleColorField, Rgb } from "./ParticleColorField";
-import { inverseToneMapped } from "./colorPreview";
+import { inverseToneMapped, linearRgbToMaterial } from "./colorPreview";
 
 /** Surface and inner-glow colors of one jelly. */
 export interface JellyAppearance {
@@ -52,6 +52,7 @@ export class Jelly {
   private geometryInitialized = false;
 
   private readonly baseColor: THREE.Color;
+  private readonly pigmentColor: THREE.Color;
   private readonly attenuationBase: THREE.Color;
   private readonly targetColor: Rgb = { r: 0, g: 0, b: 0 };
   private readonly meanColor: Rgb = { r: 0, g: 0, b: 0 };
@@ -100,6 +101,7 @@ export class Jelly {
     // renderer lightens and desaturates, so compensating here is what makes
     // the drawn jelly match the swatch.
     this.baseColor = new THREE.Color(inverseToneMapped(appearance.color));
+    this.pigmentColor = new THREE.Color(appearance.color);
     this.attenuationBase = new THREE.Color(inverseToneMapped(appearance.attenuationColor));
 
     const colors = new Float32Array(positions.count * 3);
@@ -136,7 +138,7 @@ export class Jelly {
 
   /** The colour of this jelly's own particles, before any mixing. */
   get appearanceColor(): Rgb {
-    return { r: this.baseColor.r, g: this.baseColor.g, b: this.baseColor.b };
+    return { r: this.pigmentColor.r, g: this.pigmentColor.g, b: this.pigmentColor.b };
   }
 
   /**
@@ -154,7 +156,7 @@ export class Jelly {
     const attribute = this.mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
 
     for (let i = 0; i < this.bindings.length; i++) {
-      field.evaluate(this.bindings[i], this.targetColor);
+      field.evaluateSurface(this.bindings[i], this.targetColor);
       attribute.setXYZ(i, this.targetColor.r, this.targetColor.g, this.targetColor.b);
     }
 
@@ -164,6 +166,7 @@ export class Jelly {
     // it from the mean. With no mixing the drift is zero and the hand-picked
     // attenuation colour is kept exactly.
     field.mean(particles, this.meanColor);
+    linearRgbToMaterial(this.meanColor, this.meanColor);
     this.mesh.material.attenuationColor.setRGB(
       clamp01(this.attenuationBase.r + this.meanColor.r - this.baseColor.r),
       clamp01(this.attenuationBase.g + this.meanColor.g - this.baseColor.g),
@@ -193,6 +196,7 @@ export class Jelly {
 
   /** Repaints the jelly in another colour, discarding whatever it had mixed. */
   setAppearance(appearance: JellyAppearance): void {
+    this.pigmentColor.set(appearance.color);
     this.baseColor.set(inverseToneMapped(appearance.color));
     this.attenuationBase.set(inverseToneMapped(appearance.attenuationColor));
     this.mesh.material.attenuationColor.copy(this.attenuationBase);

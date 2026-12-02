@@ -1,3 +1,5 @@
+import type { Rgb } from "./ParticleColorField";
+
 /**
  * Exposure the renderer tone maps with. Shared so a swatch cannot drift away
  * from what the scene actually draws.
@@ -55,22 +57,25 @@ export function toneMappedPreview(
   return `#${mapped.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Smallest albedo whose tone mapped result reaches `target`, by bisection. */
+/** Positive root of the ACES rational curve, clamped to representable albedo. */
 function inverseAces(target: number, exposure: number): number {
   if (target <= 0) return 0;
+  const a = 2.51 - 2.43 * target;
+  const b = 0.03 - 0.59 * target;
+  return Math.min(1, Math.max(0, (-b + Math.sqrt(b * b + 0.56 * a * target)) / (2 * a * exposure)));
+}
 
-  let low = 0;
-  let high = 1;
+function compensatedChannel(value: number): number {
+  const albedo = inverseAces(Math.min(1, Math.max(0, value)), TONE_MAPPING_EXPOSURE);
+  return srgbToLinear(Math.round(Math.min(1, Math.max(0, linearToSrgb(albedo))) * 255) / 255);
+}
 
-  // A closed form exists but is easy to get wrong at the roll-off; bisection
-  // runs once per colour, never per frame.
-  for (let i = 0; i < 60; i++) {
-    const middle = (low + high) / 2;
-    if (acesFilmic(middle * exposure) < target) low = middle;
-    else high = middle;
-  }
-
-  return high;
+/** Apply display compensation only after pigment mixing, matching the palette's 8-bit albedo. */
+export function linearRgbToMaterial(color: Rgb, target: Rgb): Rgb {
+  target.r = compensatedChannel(color.r);
+  target.g = compensatedChannel(color.g);
+  target.b = compensatedChannel(color.b);
+  return target;
 }
 
 /**

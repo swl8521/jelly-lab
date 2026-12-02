@@ -1,3 +1,5 @@
+import { encodePigment, decodePigment, PIGMENT_CHANNELS } from "./PigmentMixing";
+import { linearRgbToMaterial } from "./colorPreview";
 import type { Particle } from "../physics/Particle";
 import type { BondConstraint } from "../physics/constraints/BondConstraint";
 import type { VertexBinding } from "../physics/deformation/LatticeDeformer";
@@ -27,7 +29,7 @@ export interface ColorAssignment {
 }
 
 /**
- * A colour per particle, mixed across bonds.
+ * A pigment mixture per particle, diffused across bonds and lattice links.
  *
  * Mixing is the one part of merging that makes two jellies read as a single
  * body: the lattices and meshes stay separate, so without it the seam is
@@ -35,7 +37,10 @@ export interface ColorAssignment {
  * barely bleeds and a fully merged interface evens out.
  */
 export class ParticleColorField {
-  private readonly colors = new Map<Particle, Rgb>();
+  private readonly colors = new Map<Particle, {
+    pigment: Float64Array; rgb: Rgb; material?: Rgb; dirty: boolean; pureKey: string | null;
+  }>();
+  private readonly blendBuffer = new Float64Array(PIGMENT_CHANNELS);
   private readonly mixSeconds: number;
   private _version = 0;
 
@@ -49,11 +54,8 @@ export class ParticleColorField {
 
     this.mixSeconds = mixSeconds;
 
-    for (const assignment of assignments) {
-      for (const particle of assignment.particles) {
-        this.colors.set(particle, { ...assignment.color });
-      }
-    }
+    for (const assignment of assignments) this.assign(assignment.particles, assignment.color);
+    this._version = 0;
   }
 
   /** Changes whenever a colour moved, so meshes can skip untouched frames. */
@@ -63,8 +65,10 @@ export class ParticleColorField {
 
   /** Resets these particles to one colour, discarding what they had mixed. */
   assign(particles: readonly Particle[], color: Rgb): void {
+    const pigment = encodePigment(color);
+    const pureKey = `${color.r},${color.g},${color.b}`;
     for (const particle of particles) {
-      this.colors.set(particle, { ...color });
+      this.colors.set(particle, { pigment: pigment.slice(), rgb: { ...color }, dirty: false, pureKey });
     }
     this._version++;
   }
@@ -75,71 +79,95 @@ export class ParticleColorField {
   }
 
   colorOf(particle: Particle): Rgb | undefined {
-    return this.colors.get(particle);
+    const entry = this.colors.get(particle);
+    if (!entry) return undefined;
+    if (entry.dirty) {
+      decodePigment(entry.pigment, entry.rgb);
+      entry.dirty = false;
+      entry.material = undefined;
+    }
+    return entry.rgb;
   }
 
-  /** The binding's weighted colour, using the same weights as its position. */
+  /** A detached snapshot of the conserved mixture, useful for diagnostics/tests. */
+  pigmentOf(particle: Particle): Float64Array | undefined {
+    return this.colors.get(particle)?.pigment.slice();
+  }
+
   evaluate(binding: VertexBinding, target: Rgb): Rgb {
-    target.r = 0;
-    target.g = 0;
-    target.b = 0;
+    return this.blend(binding.particles, binding.weights, target);
+  }
 
+  /**
+   * Render approximation: decode/tone-compensate each lattice particle once,
+   * then interpolate material samples, just as the GPU interpolates vertices.
+   * The simulation retains spectral mixtures, never these display colours.
+   */
+  evaluateSurface(binding: VertexBinding, target: Rgb): Rgb {
+    target.r = target.g = target.b = 0;
     let totalWeight = 0;
-
     for (let i = 0; i < binding.particles.length; i++) {
-      const color = this.colors.get(binding.particles[i]);
-      if (!color) continue;
-
+      const entry = this.colors.get(binding.particles[i]);
       const weight = binding.weights[i];
-
-      target.r += color.r * weight;
-      target.g += color.g * weight;
-      target.b += color.b * weight;
+      if (!entry || weight <= 0) continue;
+      const rgb = this.colorOf(binding.particles[i])!;
+      entry.material ??= linearRgbToMaterial(rgb, { r: 0, g: 0, b: 0 });
+      target.r += entry.material.r * weight;
+      target.g += entry.material.g * weight;
+      target.b += entry.material.b * weight;
       totalWeight += weight;
     }
-
-    // Guard against a binding whose particles have no colour assigned.
-    if (totalWeight > 0 && Math.abs(totalWeight - 1) > 1e-9) {
-      target.r /= totalWeight;
-      target.g /= totalWeight;
-      target.b /= totalWeight;
+    if (totalWeight > 0 && totalWeight !== 1) {
+      target.r /= totalWeight; target.g /= totalWeight; target.b /= totalWeight;
     }
-
     return target;
   }
 
   mean(particles: readonly Particle[], target: Rgb): Rgb {
-    target.r = 0;
-    target.g = 0;
-    target.b = 0;
+    return this.blend(particles, undefined, target);
+  }
 
-    let count = 0;
-
-    for (const particle of particles) {
-      const color = this.colors.get(particle);
-      if (!color) continue;
-
-      target.r += color.r;
-      target.g += color.g;
-      target.b += color.b;
-      count++;
+  /** Interpolate mixtures before decoding, including at the rendered seam. */
+  private blend(particles: readonly Particle[], weights: readonly number[] | undefined, target: Rgb): Rgb {
+    let first: Particle | undefined;
+    let pureKey: string | null = null;
+    let uniform = true;
+    for (let i = 0; i < particles.length; i++) {
+      if (weights && weights[i] <= 0) continue;
+      const entry = this.colors.get(particles[i]);
+      if (!entry) continue;
+      if (first === undefined) { first = particles[i]; pureKey = entry.pureKey; }
+      if (pureKey === null || entry.pureKey !== pureKey) uniform = false;
     }
-
-    if (count > 0) {
-      target.r /= count;
-      target.g /= count;
-      target.b /= count;
+    if (first === undefined) { target.r = target.g = target.b = 0; return target; }
+    if (uniform) {
+      const color = this.colorOf(first)!;
+      target.r = color.r; target.g = color.g; target.b = color.b;
+      return target;
     }
-
-    return target;
+    this.blendBuffer.fill(0);
+    let totalWeight = 0;
+    for (let i = 0; i < particles.length; i++) {
+      const entry = this.colors.get(particles[i]);
+      if (!entry) continue;
+      const weight = weights?.[i] ?? 1;
+      if (weight <= 0) continue;
+      for (let channel = 0; channel < PIGMENT_CHANNELS; channel++) {
+        this.blendBuffer[channel] += entry.pigment[channel] * weight;
+      }
+      totalWeight += weight;
+    }
+    if (totalWeight !== 1) {
+      for (let i = 0; i < PIGMENT_CHANNELS; i++) this.blendBuffer[i] /= totalWeight;
+    }
+    return decodePigment(this.blendBuffer, target);
   }
 
   /**
-   * Moves the colours of every bonded pair toward their average.
+   * Diffuses conserved pigment mixtures across every bonded pair.
    *
-   * Each pair moves symmetrically, so the sum of all colours is unchanged: no
-   * colour is created or lost, it only spreads. A fully bonded pair therefore
-   * settles on the average of what went in.
+   * Pairs exchange absorption/scattering coefficients symmetrically. Their
+   * mixture is conserved; decoded RGB is intentionally not conserved.
    */
   diffuse(bonds: readonly BondConstraint[], deltaTime: number): void {
     this.requireDeltaTime(deltaTime);
@@ -183,7 +211,7 @@ export class ParticleColorField {
     if (moved) this._version++;
   }
 
-  /** Moves two colours toward their average. True when anything moved. */
+  /** Exchanges pigment coefficients symmetrically between two particles. True when anything moved. */
   private mixPair(first: Particle, second: Particle, rate: number): boolean {
     if (rate <= 0) return false;
 
@@ -191,21 +219,22 @@ export class ParticleColorField {
     const b = this.colors.get(second);
     if (!a || !b) return false;
 
-    const midR = (a.r + b.r) / 2;
-    const midG = (a.g + b.g) / 2;
-    const midB = (a.b + b.b) / 2;
-
-    if (Math.abs(a.r - midR) + Math.abs(a.g - midG) + Math.abs(a.b - midB) < 1e-9) {
-      return false;
+    if (a.pureKey !== null && a.pureKey === b.pureKey) return false;
+    let changed = false;
+    for (let i = 0; i < PIGMENT_CHANNELS; i++) {
+      if (Math.abs(a.pigment[i] - b.pigment[i]) > 1e-9 * Math.max(1, Math.abs(a.pigment[i]), Math.abs(b.pigment[i]))) {
+        changed = true;
+        break;
+      }
     }
-
-    a.r += (midR - a.r) * rate;
-    a.g += (midG - a.g) * rate;
-    a.b += (midB - a.b) * rate;
-
-    b.r += (midR - b.r) * rate;
-    b.g += (midG - b.g) * rate;
-    b.b += (midB - b.b) * rate;
+    if (!changed) return false;
+    for (let i = 0; i < PIGMENT_CHANNELS; i++) {
+      const transfer = (b.pigment[i] - a.pigment[i]) * rate * 0.5;
+      a.pigment[i] += transfer;
+      b.pigment[i] -= transfer;
+    }
+    a.dirty = b.dirty = true;
+    a.pureKey = b.pureKey = null;
 
     return true;
   }

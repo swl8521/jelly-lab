@@ -4,21 +4,25 @@ import { Vector3 } from "../physics/math/Vector3";
 import { PhysicsWorld } from "../physics/PhysicsWorld";
 import { BondConstraint, defaultBondSettings } from "../physics/constraints/BondConstraint";
 import { ParticleColorField, type Rgb } from "./ParticleColorField";
+import { Color, mix } from "spectral.js";
 
 const DELTA_TIME = 1 / 60;
 
 const RED: Rgb = { r: 1, g: 0, b: 0 };
 const BLUE: Rgb = { r: 0, g: 0, b: 1 };
 
-function sum(field: ParticleColorField, particles: readonly Particle[]): Rgb {
-  const total = { r: 0, g: 0, b: 0 };
+function reference(redFraction: number): number[] {
+  return mix([new Color("#ff0000"), Math.sqrt(redFraction)],
+    [new Color("#0000ff"), Math.sqrt(1 - redFraction)]).lRGB;
+}
+
+function sum(field: ParticleColorField, particles: readonly Particle[]): number[] {
+  const total = Array<number>(field.pigmentOf(particles[0])!.length).fill(0);
 
   for (const particle of particles) {
-    const color = field.colorOf(particle);
+    const color = field.pigmentOf(particle);
     if (!color) continue;
-    total.r += color.r;
-    total.g += color.g;
-    total.b += color.b;
+    color.forEach((value, i) => { total[i] += value; });
   }
 
   return total;
@@ -84,8 +88,9 @@ describe("particle colour field", () => {
     const target = { r: 0, g: 0, b: 0 };
     field.evaluate({ particles: [first, second], weights: [0.25, 0.75] }, target);
 
-    expect(target.r).toBeCloseTo(0.25, 9);
-    expect(target.b).toBeCloseTo(0.75, 9);
+    const expected = reference(0.25);
+    expect(target.r).toBeCloseTo(expected[0], 6);
+    expect(target.b).toBeCloseTo(expected[2], 6);
   });
 
   it("should average a jelly's colours", () => {
@@ -99,8 +104,9 @@ describe("particle colour field", () => {
     const target = { r: 0, g: 0, b: 0 };
     field.mean([first, second], target);
 
-    expect(target.r).toBeCloseTo(0.5, 9);
-    expect(target.b).toBeCloseTo(0.5, 9);
+    const expected = reference(0.5);
+    expect(target.r).toBeCloseTo(expected[0], 6);
+    expect(target.b).toBeCloseTo(expected[2], 6);
   });
 });
 
@@ -119,7 +125,7 @@ describe("mixing across bonds", () => {
     expect(b.b).toBeLessThan(1);
   });
 
-  it("should neither create nor lose colour", () => {
+  it("should conserve pigment coefficients rather than decoded RGB", () => {
     const { field, bond, first, second } = createBondedPair();
     const before = sum(field, [first, second]);
 
@@ -127,21 +133,19 @@ describe("mixing across bonds", () => {
 
     const after = sum(field, [first, second]);
 
-    // Colour only spreads. Each pair moves symmetrically, so the total holds.
-    expect(after.r).toBeCloseTo(before.r, 12);
-    expect(after.g).toBeCloseTo(before.g, 12);
-    expect(after.b).toBeCloseTo(before.b, 12);
+    before.forEach((value, i) => expect(Math.abs(after[i] - value) / Math.max(1, Math.abs(value))).toBeLessThan(1e-12));
   });
 
-  it("should settle on the average of what went in", () => {
+  it("should settle on the pigment mixture of what went in", () => {
     const { field, bond, first, second } = createBondedPair(0.2);
 
     for (let i = 0; i < 600; i++) field.diffuse([bond], DELTA_TIME);
 
     for (const particle of [first, second]) {
       const color = field.colorOf(particle)!;
-      expect(color.r).toBeCloseTo(0.5, 6);
-      expect(color.b).toBeCloseTo(0.5, 6);
+      const expected = reference(0.5);
+      expect(color.r).toBeCloseTo(expected[0], 6);
+      expect(color.b).toBeCloseTo(expected[2], 6);
     }
   });
 
@@ -231,21 +235,22 @@ describe("mixing inside one jelly", () => {
     for (let i = 0; i < 600; i++) field.diffuseWithin(links, DELTA_TIME);
 
     // Without this the red would stay in the outer layer for ever.
-    expect(field.colorOf(deepest)!.r).toBeGreaterThan(0.1);
+    expect(field.colorOf(deepest)!.r).toBeGreaterThan(0.01);
   });
 
-  it("should even a jelly out to the average of its colours", () => {
+  it("should even a jelly out to its conserved pigment composition", () => {
     const { particles, field, links } = createRow(4);
 
     for (let i = 0; i < 3000; i++) field.diffuseWithin(links, DELTA_TIME);
 
     for (const particle of particles) {
-      expect(field.colorOf(particle)!.r).toBeCloseTo(0.25, 4);
-      expect(field.colorOf(particle)!.b).toBeCloseTo(0.75, 4);
+      const expected = reference(0.25);
+      expect(field.colorOf(particle)!.r).toBeCloseTo(expected[0], 4);
+      expect(field.colorOf(particle)!.b).toBeCloseTo(expected[2], 4);
     }
   });
 
-  it("should neither create nor lose colour inside a jelly", () => {
+  it("should conserve pigment coefficients inside a jelly", () => {
     const { particles, field, links } = createRow(5);
     const before = sum(field, particles);
 
@@ -253,8 +258,7 @@ describe("mixing inside one jelly", () => {
 
     const after = sum(field, particles);
 
-    expect(after.r).toBeCloseTo(before.r, 12);
-    expect(after.b).toBeCloseTo(before.b, 12);
+    before.forEach((value, i) => expect(Math.abs(after[i] - value) / Math.max(1, Math.abs(value))).toBeLessThan(1e-12));
   });
 
   it("should not need a bond to spread inside a jelly", () => {
@@ -314,7 +318,8 @@ describe("mixing in a world", () => {
     }
 
     expect(world.bondCount).toBe(1);
-    expect(field.colorOf(left)!.b).toBeGreaterThan(0.3);
-    expect(field.colorOf(right)!.r).toBeGreaterThan(0.3);
+    const expected = reference(0.5);
+    expect(field.colorOf(left)!.b).toBeCloseTo(expected[2], 2);
+    expect(field.colorOf(right)!.r).toBeCloseTo(expected[0], 2);
   });
 });
