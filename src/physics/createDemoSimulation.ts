@@ -3,13 +3,14 @@ import { ParticleLattice } from "./ParticleLattice";
 import { PhysicsWorld } from "./PhysicsWorld";
 import { LatticeConstraintBuilder } from "./constraints/LatticeConstraintBuilder";
 import { Vector3 } from "./math/Vector3";
-import { materialPresets, type MaterialPreset } from "./materialPresets";
+import { materialOf, type MaterialPreset, type MaterialSettings } from "./materialPresets";
 
 export const DEMO_FLOOR_FRICTION = 0.45;
 
 // Shared by the rendered demo and its integration tests. Each call owns its state.
-export function createDemoSimulation(preset: MaterialPreset = "standard") {
-  const material = materialPresets[preset];
+// Accepts a preset name or the user's own compliance values.
+export function createDemoSimulation(source: MaterialPreset | MaterialSettings = "standard") {
+  const material = typeof source === "string" ? materialOf(source) : source;
   const world = new PhysicsWorld();
   const timestep = new FixedTimestep();
   world.floorCollisionEnabled = true;

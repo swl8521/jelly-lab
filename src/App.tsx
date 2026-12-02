@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
-import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
+import {
+  adjustableCompliances, complianceLabels, complianceLimits, materialOf, materialPresets,
+  type AdjustableCompliance, type MaterialPreset, type MaterialSettings,
+} from "./physics/materialPresets";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import type { RunSummary } from "./physics/diagnostics/RunSummaryAccumulator";
@@ -16,6 +19,8 @@ function App() {
   const [diagnostic, setDiagnostic] = useState<PhysicsRecord | null>(null);
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
+  const [material, setMaterialState] = useState<MaterialSettings>(() => materialOf("standard"));
+  const [custom, setCustom] = useState(false);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [slots, setSlots] = useState<{ A: RunSummary | null; B: RunSummary | null }>({ A: null, B: null });
 
@@ -57,9 +62,27 @@ function App() {
   }
 
   function selectPreset(next: MaterialPreset) {
-    if (next === preset) return;
+    if (next === preset && !custom) return;
     canvasRef.current?.reset(next);
+    syncMaterial();
     setPreset(next);
+  }
+
+  // The session owns the values, so read them back after every change.
+  function syncMaterial() {
+    const current = canvasRef.current?.getMaterial();
+    if (current) setMaterialState(current);
+    setCustom(canvasRef.current?.isCustomMaterial() ?? false);
+  }
+
+  function changeCompliance(key: AdjustableCompliance, value: number) {
+    canvasRef.current?.setMaterial({ ...material, [key]: value });
+    syncMaterial();
+  }
+
+  function restorePreset() {
+    canvasRef.current?.restorePreset();
+    syncMaterial();
   }
 
   return (
@@ -80,12 +103,12 @@ function App() {
           <legend>젤리의 탄성</legend>
           <div className="preset-options">
             {(Object.keys(materialPresets) as MaterialPreset[]).map((id) => (
-              <label className={`preset-option${preset === id ? " is-selected" : ""}`} key={id}>
+              <label className={`preset-option${preset === id && !custom ? " is-selected" : ""}`} key={id}>
                 <input
                   type="radio"
                   name="material"
                   value={id}
-                  checked={preset === id}
+                  checked={preset === id && !custom}
                   onChange={() => selectPreset(id)}
                 />
                 <span>{materialPresets[id].label}</span>
@@ -93,8 +116,45 @@ function App() {
             ))}
           </div>
         </fieldset>
-        <p className="material-description">{materialPresets[preset].description}</p>
+        <p className="material-description">
+          {custom ? "직접 정한 값으로 움직여요." : materialPresets[preset].description}
+        </p>
         <p className="preset-note">탄성을 바꾸면 처음 위치에서 다시 시작해요.</p>
+        <details className="advanced-material">
+          <summary>직접 조절{custom ? " (사용 중)" : ""}</summary>
+          <p className="lab-help">
+            값이 클수록 부드러워요. 바꾸면 처음 위치에서 다시 시작해요.
+            범위는 안정성을 확인한 구간으로 제한돼요.
+          </p>
+          {adjustableCompliances.map((key) => {
+            const { min, max } = complianceLimits[key];
+            // Log scale: one slider step is a constant ratio, not a constant amount.
+            const position = Math.log10(material[key] / min) / Math.log10(max / min);
+            return (
+              <label className="compliance-slider" key={key}>
+                <span>{complianceLabels[key]}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={position}
+                  aria-label={`${complianceLabels[key]} compliance`}
+                  onChange={(event) => changeCompliance(
+                    key, min * (max / min) ** Number(event.target.value),
+                  )}
+                />
+                <output>{material[key].toExponential(1)}</output>
+              </label>
+            );
+          })}
+          <button type="button" disabled={!custom} onClick={restorePreset}>
+            {materialPresets[preset].label} 값으로 되돌리기
+          </button>
+          <p className="lab-help">
+            체적 compliance는 거리 제약과 단위가 달라 같은 슬라이더로 다루지 않아요. 0으로 둡니다.
+          </p>
+        </details>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
             {paused ? "계속하기" : "일시정지"}
@@ -198,7 +258,9 @@ function App() {
                 <tbody>
                   {([
                     ["실험", (run: RunSummary) => runKindLabels[run.metadata.experiment]],
-                    ["탄성", (run: RunSummary) => materialPresets[run.metadata.preset].label],
+                    ["탄성", (run: RunSummary) => (run.metadata.preset === "custom"
+                      ? "직접 조절" : materialPresets[run.metadata.preset].label)],
+                    ["구조 compliance", (run: RunSummary) => run.metadata.complianceStructural.toExponential(1)],
                     ["마찰", (run: RunSummary) => `${run.floorFriction > 0 ? run.floorFriction : "없음"}${run.frictionChanged ? " (변경됨)" : ""}`],
                     ["재생 속도", (run: RunSummary) => `${run.metadata.playbackSpeed}배`],
                     ["직접 조작", (run: RunSummary) => (run.grabbed ? "있음" : "없음")],

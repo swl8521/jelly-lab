@@ -1,5 +1,8 @@
 import { createDemoSimulation, DEMO_FLOOR_FRICTION } from "../physics/createDemoSimulation";
-import type { MaterialPreset } from "../physics/materialPresets";
+import {
+  clampMaterial, materialOf, matchingPreset,
+  type MaterialPreset, type MaterialSettings,
+} from "../physics/materialPresets";
 import { PhysicsDiagnostics } from "../physics/diagnostics/PhysicsDiagnostics";
 import { createRunMetadata, type RunKind, type RunMetadata } from "../physics/diagnostics/RunMetadata";
 
@@ -10,6 +13,8 @@ export type ExperimentKind = "push" | "spin";
 export class SimulationSession {
   simulation = createDemoSimulation();
   preset: MaterialPreset = "standard";
+  /** The compliance actually in use. Equals the preset's values until the user edits them. */
+  material: MaterialSettings = materialOf("standard");
   paused = false;
   suspended = false;
   frictionEnabled = true;
@@ -37,13 +42,33 @@ export class SimulationSession {
     this.manualInput = true;
   }
 
+  /** True when the compliance no longer matches any preset. */
+  get isCustomMaterial(): boolean {
+    return matchingPreset(this.material) === null;
+  }
+
+  /**
+   * Replaces the compliance with the user's own values and restarts, the same way a preset
+   * change does. Values outside the tested range are clamped rather than rejected.
+   */
+  setMaterial(values: MaterialSettings): void {
+    this.material = clampMaterial(values);
+    this.reset(this.preset, this.material);
+  }
+
+  /** Leaves a custom material by restoring the preset's own values. */
+  restorePreset(preset: MaterialPreset = this.preset): void {
+    this.reset(preset, materialOf(preset));
+  }
+
   /** Settings of the current run, copied into each diagnostic sample. */
   describeRun(): RunMetadata {
     return createRunMetadata({
       runId: this.runId,
       experiment: this.runKind,
       manualInput: this.manualInput,
-      preset: this.preset,
+      preset: this.isCustomMaterial ? "custom" : this.preset,
+      material: { ...this.material },
       playbackSpeed: this.playbackSpeed,
       fixedDeltaTime: this.simulation.timestep.fixedDeltaTime,
       solverIterations: this.simulation.world.solverIterations,
@@ -103,11 +128,17 @@ export class SimulationSession {
     this.simulation.timestep.reset();
   }
 
-  reset(preset: MaterialPreset = this.preset): void {
+  /**
+   * Restarts with a preset, or with explicit compliance values. Passing only a preset
+   * returns to that preset's values, which is how the user leaves a custom material.
+   */
+  reset(preset: MaterialPreset = this.preset, material?: MaterialSettings): void {
+    const next = material ?? (preset === this.preset ? this.material : materialOf(preset));
     this.simulation.world.clear();
-    this.simulation = createDemoSimulation(preset);
+    this.simulation = createDemoSimulation(next);
     this.setFrictionEnabled(this.frictionEnabled);
     this.preset = preset;
+    this.material = next;
     this.runKind = "free";
     this.manualInput = false;
     this.runId = this.nextRunId();

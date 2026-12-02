@@ -4,14 +4,16 @@ import { PhysicsDiagnostics } from "./PhysicsDiagnostics";
 import { LiveDiagnostics } from "./LiveDiagnostics";
 import { GrabConstraint } from "../constraints/GrabConstraint";
 import { createRunMetadata, RECORD_FORMAT_VERSION, type RunKind } from "./RunMetadata";
-import type { MaterialPreset } from "../materialPresets";
+import { materialOf, type MaterialPreset } from "../materialPresets";
 
 function metadata(overrides: Partial<{
   runId: string; experiment: RunKind; manualInput: boolean; preset: MaterialPreset;
   playbackSpeed: number; fixedDeltaTime: number; solverIterations: number;
 }> = {}) {
+  const preset = overrides.preset ?? "standard";
   return createRunMetadata({
-    runId: "run-1", experiment: "free", manualInput: false, preset: "standard",
+    runId: "run-1", experiment: "free", manualInput: false, preset,
+    material: materialOf(preset),
     playbackSpeed: 1, fixedDeltaTime: 1 / 60, solverIterations: 5, ...overrides,
   });
 }

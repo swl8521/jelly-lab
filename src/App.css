@@ -75,6 +75,15 @@
 .diagnostic-values dd { margin: 0; }
 .export-button { width: 100%; margin-top: 14px; padding: 10px; background: white; border: 1px solid #d7cbd3; border-radius: 8px; color: inherit; cursor: pointer; }
 .export-button:disabled { opacity: 0.5; cursor: default; }
+.advanced-material { margin: 0 0 14px; font-size: 12px; }
+.advanced-material summary { cursor: pointer; color: #766b73; padding: 4px 0; }
+.advanced-material > .lab-help { margin-top: 6px; }
+.advanced-material button { width: 100%; margin-top: 10px; padding: 7px; background: white; border: 1px solid #d7cbd3; border-radius: 8px; color: inherit; font-size: 11px; cursor: pointer; }
+.advanced-material button:disabled { opacity: 0.5; cursor: default; }
+.compliance-slider { display: grid; grid-template-columns: 32px 1fr 52px; align-items: center; gap: 8px; margin-top: 8px; }
+.compliance-slider span { color: #766b73; }
+.compliance-slider input { width: 100%; }
+.compliance-slider output { font-variant-numeric: tabular-nums; text-align: right; color: #352c32; }
 .summary-panel { margin-top: 18px; padding-top: 14px; border-top: 1px solid #e7e1e5; }
 .summary-panel h3 { margin: 0; font-size: 14px; }
 .summary-range { margin: 10px 0 0; font-size: 11px; color: #766b73; font-variant-numeric: tabular-nums; }

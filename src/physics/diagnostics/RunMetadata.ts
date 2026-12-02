@@ -1,4 +1,4 @@
-import { materialPresets, type MaterialPreset } from "../materialPresets";
+import type { MaterialPreset, MaterialSettings } from "../materialPresets";
 
 /** Free fall unless a repeatable experiment seeded the run. */
 export type RunKind = "free" | "push" | "spin";
@@ -23,7 +23,8 @@ export interface RunMetadata {
   experiment: RunKind;
   /** Whether the user had grabbed the jelly at or before this sample. */
   manualInput: boolean;
-  preset: MaterialPreset;
+  /** `custom` when the user set compliance by hand; the compliance columns hold the real values. */
+  preset: MaterialPreset | "custom";
   complianceStructural: number;
   complianceShear: number;
   complianceBending: number;
@@ -37,12 +38,14 @@ export function createRunMetadata(values: {
   runId: string;
   experiment: RunKind;
   manualInput: boolean;
-  preset: MaterialPreset;
+  preset: MaterialPreset | "custom";
+  /** The values actually used, so a run can be reproduced from the record alone. */
+  material: MaterialSettings;
   playbackSpeed: number;
   fixedDeltaTime: number;
   solverIterations: number;
 }): RunMetadata {
-  const material = materialPresets[values.preset];
+  const material = values.material;
   return {
     formatVersion: RECORD_FORMAT_VERSION,
     runId: values.runId,

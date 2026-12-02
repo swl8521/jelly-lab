@@ -5,7 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
 import type { PlaybackSpeed, ExperimentKind } from "./SimulationSession";
-import type { MaterialPreset } from "../physics/materialPresets";
+import type { MaterialPreset, MaterialSettings } from "../physics/materialPresets";
 import type { PhysicsRecord } from "../physics/diagnostics/PhysicsRecorder";
 import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
@@ -183,11 +183,35 @@ export class SceneManager {
   }
 
   reset(preset: MaterialPreset = this.session.preset, experiment?: ExperimentKind): void {
+    this.rebuild(() => {
+      if (experiment) this.session.startExperiment(experiment);
+      else this.session.reset(preset);
+    });
+  }
+
+  /** Applies the user's own compliance and restarts, like a preset change does. */
+  setMaterial(values: MaterialSettings): void {
+    this.rebuild(() => this.session.setMaterial(values));
+  }
+
+  /** Returns to the current preset's own values, leaving a custom material. */
+  restorePreset(): void {
+    this.rebuild(() => this.session.restorePreset());
+  }
+
+  getMaterial(): MaterialSettings {
+    return { ...this.session.material };
+  }
+
+  isCustomMaterial(): boolean {
+    return this.session.isCustomMaterial;
+  }
+
+  private rebuild(change: () => void): void {
     this.pointerInteraction.dispose();
     this.jelly.dispose();
     this.particleVisualizer.dispose();
-    if (experiment) this.session.startExperiment(experiment);
-    else this.session.reset(preset);
+    change();
     this.setupJelly();
     this.resetRecording();
     this.jelly.update();

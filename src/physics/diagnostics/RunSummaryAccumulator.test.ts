@@ -3,11 +3,13 @@ import { createDemoSimulation, DEMO_FLOOR_FRICTION } from "../createDemoSimulati
 import { GrabConstraint } from "../constraints/GrabConstraint";
 import { LiveDiagnostics } from "./LiveDiagnostics";
 import { createRunMetadata } from "./RunMetadata";
+import { materialOf } from "../materialPresets";
 import { RECENT_WINDOW_SECONDS, RunSummaryAccumulator } from "./RunSummaryAccumulator";
 
 function metadata(preset: "soft" | "standard" | "firm" = "standard") {
   return createRunMetadata({
     runId: "run-1", experiment: "push", manualInput: false, preset,
+    material: materialOf(preset),
     playbackSpeed: 1, fixedDeltaTime: 1 / 60, solverIterations: 5,
   });
 }
