@@ -148,7 +148,28 @@ export class PhysicsWorld {
   /** Rebuilt each step: the bodies whose constraints are worth solving. */
   private readonly awakeBodyIds: string[] = [];
 
+  /** Bodies that carry their own radius, because they grew. */
+  private readonly bodyRadius = new Map<string, number>();
+
   get bodyCollisionRadius(): number { return this._bodyCollisionRadius; }
+
+  /**
+   * How far this body holds others off.
+   *
+   * A grown jelly spreads its particles further apart, and particles are the
+   * only colliders: if the reach does not grow with them, the gaps between
+   * them open wide enough for another body to slip through.
+   */
+  setBodyCollisionRadius(bodyId: string, radius: number): void {
+    if (!Number.isFinite(radius) || radius <= 0) {
+      throw new Error("Body collision radius must be finite and positive");
+    }
+    this.bodyRadius.set(bodyId, radius);
+  }
+
+  bodyCollisionRadiusOf(bodyId: string): number {
+    return this.bodyRadius.get(bodyId) ?? this._bodyCollisionRadius;
+  }
 
   set bodyCollisionRadius(value: number) {
     if (!Number.isFinite(value) || value <= 0) {
@@ -298,6 +319,7 @@ export class PhysicsWorld {
         if (group.length === 0) {
           this.bodies.delete(bodyId);
           this.correctionDisabledBodies.delete(bodyId);
+          this.bodyRadius.delete(bodyId);
         }
       }
     }
@@ -401,6 +423,7 @@ export class PhysicsWorld {
   wakeAll(): void {
     this.asleepBodies.clear();
     this.quietSeconds.clear();
+    this.bodyRadius.clear();
   }
 
   private isAsleep(particle: Particle): boolean {
@@ -826,15 +849,17 @@ export class PhysicsWorld {
 
     const groups = this.bodyGroupList;
     const ids = this.bodyIdList;
-    const diameter = this._bodyCollisionRadius * 2;
 
-    this.computeBodyBounds(groups, this._bodyCollisionRadius);
+    this.computeBodyBounds(groups, ids);
 
     for (let a = 0; a < groups.length; a++) {
       for (let b = a + 1; b < groups.length; b++) {
         // Broad phase: most of the time the bodies are nowhere near each other.
         if (!this.boundsOverlap(a, b)) continue;
 
+        // Two spheres touch at the sum of their radii.
+        const diameter = this.bodyCollisionRadiusOf(ids[a])
+          + this.bodyCollisionRadiusOf(ids[b]);
         const rootA = this.componentRootOf(ids[a]);
         const rootB = this.componentRootOf(ids[b]);
         // Bonded bodies share a component, so their contact is an internal force.
@@ -865,8 +890,12 @@ export class PhysicsWorld {
         // another: a particle sitting in a cell of the other lattice is
         // surrounded on all sides, so the pushes cancel and it stays put.
         // Both directions every time: `||` would skip the second.
-        const pushedA = this.pushOutOfBody(groups[a], this.bodyTetList[b]);
-        const pushedB = this.pushOutOfBody(groups[b], this.bodyTetList[a]);
+        const pushedA = this.pushOutOfBody(
+          groups[a], this.bodyTetList[b], this.bodyCollisionRadiusOf(ids[b]),
+        );
+        const pushedB = this.pushOutOfBody(
+          groups[b], this.bodyTetList[a], this.bodyCollisionRadiusOf(ids[a]),
+        );
         const pushed = pushedA || pushedB;
 
         if (pushed && external) {
@@ -926,6 +955,7 @@ export class PhysicsWorld {
   private pushOutOfBody(
     intruders: readonly Particle[],
     tets: readonly VolumeConstraint[],
+    step: number,
   ): boolean {
     if (tets.length === 0) return false;
 
@@ -945,7 +975,6 @@ export class PhysicsWorld {
     centerY /= tets.length;
     centerZ /= tets.length;
 
-    const step = this._bodyCollisionRadius;
     let moved = false;
 
     for (const intruder of intruders) {
@@ -1072,12 +1101,16 @@ export class PhysicsWorld {
       && sign * orient(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, x, y, z) >= 0;
   }
 
-  /** Six numbers per body: min x, y, z then max x, y, z, grown by the radius. */
-  private computeBodyBounds(groups: readonly Particle[][], radius: number): void {
+  /** Six numbers per body: min x, y, z then max x, y, z, grown by its radius. */
+  private computeBodyBounds(
+    groups: readonly Particle[][],
+    ids: readonly string[],
+  ): void {
     this.bodyBounds.length = groups.length * 6;
 
     for (let i = 0; i < groups.length; i++) {
       const base = i * 6;
+      const radius = this.bodyCollisionRadiusOf(ids[i]);
       let minX = Infinity, minY = Infinity, minZ = Infinity;
       let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
 

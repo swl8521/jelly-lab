@@ -12,7 +12,7 @@ export class VolumeConstraint extends XPBDConstraint {
   public readonly particleC: Particle;
   public readonly particleD: Particle;
 
-  public readonly restVolume: number;
+  private _restVolume: number;
   private lambda = 0;
 
   private static readonly EPSILON = 1e-12;
@@ -51,7 +51,7 @@ export class VolumeConstraint extends XPBDConstraint {
     this.particleC = particleC;
     this.particleD = particleD;
 
-    this.restVolume = Tetrahedron.calculateSignedVolume(
+    this._restVolume = Tetrahedron.calculateSignedVolume(
       particleA.position,
       particleB.position,
       particleC.position,
@@ -59,13 +59,29 @@ export class VolumeConstraint extends XPBDConstraint {
     );
 
     if (
-      !Number.isFinite(this.restVolume) ||
-      this.restVolume === 0
+      !Number.isFinite(this._restVolume) ||
+      this._restVolume === 0
     ) {
       throw new Error(
         "Rest volume must be finite and non-zero",
       );
     }
+  }
+
+  /**
+   * Settable because a jelly that absorbs something grows: the shape it is
+   * trying to hold gets bigger. Zero has no sign, so the solver would not
+   * know which way to push the tetrahedron.
+   */
+  get restVolume(): number {
+    return this._restVolume;
+  }
+
+  set restVolume(value: number) {
+    if (!Number.isFinite(value) || value === 0) {
+      throw new Error("Rest volume must be finite and non-zero");
+    }
+    this._restVolume = value;
   }
 
   containsParticle(particle: Particle): boolean {

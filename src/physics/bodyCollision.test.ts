@@ -325,3 +325,57 @@ describe("two jellies in contact", () => {
     expect(maxAngularY).toBeGreaterThan(1e-3);
   }, 15000);
 });
+
+describe("a reach of its own per body", () => {
+  it("should fall back to the shared radius until one is set", () => {
+    const world = createWorld();
+
+    expect(world.bodyCollisionRadiusOf("a")).toBe(RADIUS);
+
+    world.setBodyCollisionRadius("a", 0.3);
+
+    expect(world.bodyCollisionRadiusOf("a")).toBe(0.3);
+    expect(world.bodyCollisionRadiusOf("b")).toBe(RADIUS);
+  });
+
+  it("should reject a radius that is not positive", () => {
+    const world = createWorld();
+
+    expect(() => world.setBodyCollisionRadius("a", 0)).toThrow("Body collision radius");
+    expect(() => world.setBodyCollisionRadius("a", -1)).toThrow("Body collision radius");
+    expect(() => world.setBodyCollisionRadius("a", NaN)).toThrow("Body collision radius");
+  });
+
+  it("should hold two bodies apart by the sum of their own radii", () => {
+    const world = createWorld();
+    const left = new Particle(new Vector3(-0.05, 1, 0));
+    const right = new Particle(new Vector3(0.05, 1, 0));
+
+    world.addParticle(left, "a");
+    world.addParticle(right, "b");
+    // A grown jelly spreads its particles out, so it has to hold others off
+    // further or they slip between them.
+    world.setBodyCollisionRadius("a", 0.4);
+    world.step(DELTA_TIME);
+
+    expect(distanceBetween(left, right)).toBeCloseTo(0.4 + RADIUS, 9);
+  });
+
+  it("should find a contact the shared radius would have missed", () => {
+    const world = createWorld();
+    const left = new Particle(new Vector3(-0.25, 1, 0));
+    const right = new Particle(new Vector3(0.25, 1, 0));
+
+    world.addParticle(left, "a");
+    world.addParticle(right, "b");
+    world.step(DELTA_TIME);
+
+    // Half a unit apart is well clear of two 0.1 radii.
+    expect(world.bodyContactActive).toBe(false);
+
+    world.setBodyCollisionRadius("a", 0.45);
+    world.step(DELTA_TIME);
+
+    expect(world.bodyContactActive).toBe(true);
+  });
+});
