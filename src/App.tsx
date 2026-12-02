@@ -1,15 +1,11 @@
 import { useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
-import { jellyAppearances } from "./objects/Jelly";
 import { deriveAttenuation } from "./objects/colorPreview";
+import { JellyColorMenu } from "./components/JellyColorMenu";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import "./App.css";
-
-function hexOf(color: number): string {
-  return `#${color.toString(16).padStart(6, "0")}`;
-}
 
 function App() {
   const canvasRef = useRef<JellyCanvasHandle>(null);
@@ -50,65 +46,32 @@ function App() {
         }}
       />
       {colorMenu && (
-        <>
-          {/* Clicking anywhere else closes the menu. */}
-          <div className="context-backdrop" onPointerDown={() => setColorMenu(null)} />
-          <div
-            className="jelly-context-menu"
-            style={{ left: colorMenu.x, top: colorMenu.y }}
-            role="menu"
-            aria-label="젤리 색 고르기"
-          >
-            <p className="context-title">색 바꾸기</p>
-            <div className="color-options">
-              {jellyAppearances.map((appearance) => (
-                <button
-                  key={appearance.label}
-                  type="button"
-                  role="menuitem"
-                  className="color-swatch"
-                  style={{ background: hexOf(appearance.color) }}
-                  onClick={() => {
-                    canvasRef.current?.setJellyColor(colorMenu.jelly, appearance);
-                    setColorMenu(null);
-                  }}
-                >
-                  <span className="visually-hidden">{appearance.label}</span>
-                </button>
-              ))}
-              <label className="color-swatch color-custom" title="직접 고르기">
-                <input
-                  type="color"
-                  value={hexOf(jellyAppearances[0].color)}
-                  onChange={(event) => {
-                    const picked = Number.parseInt(event.target.value.slice(1), 16);
-                    canvasRef.current?.setJellyColor(colorMenu.jelly, {
-                      label: "직접",
-                      color: picked,
-                      attenuationColor: deriveAttenuation(picked),
-                    });
-                  }}
-                />
-                <span className="visually-hidden">직접 고르기</span>
-              </label>
+        <JellyColorMenu
+          x={colorMenu.x}
+          y={colorMenu.y}
+          onClose={() => setColorMenu(null)}
+          onPick={(color) => canvasRef.current?.setJellyColor(colorMenu.jelly, {
+            label: "직접",
+            color,
+            attenuationColor: deriveAttenuation(color),
+          })}
+        >
+          {jellyCount > 0 && (
+            <div className="lab-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  if (canvasRef.current?.removeJelly(colorMenu.jelly)) {
+                    setJellyCount(canvasRef.current.getJellyCount());
+                  }
+                  setColorMenu(null);
+                }}
+              >
+                이 젤리 지우기
+              </button>
             </div>
-            {jellyCount > 0 && (
-              <div className="lab-actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (canvasRef.current?.removeJelly(colorMenu.jelly)) {
-                      setJellyCount(canvasRef.current.getJellyCount());
-                    }
-                    setColorMenu(null);
-                  }}
-                >
-                  이 젤리 지우기
-                </button>
-              </div>
-            )}
-          </div>
-        </>
+          )}
+        </JellyColorMenu>
       )}
       <button
         type="button"

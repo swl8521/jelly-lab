@@ -45,6 +45,7 @@ export class SnapshotBuffer {
       return {
         id: body.id,
         owner: body.owner,
+        color: body.color,
         positions: body.positions.map(
           (position, index) => start.positions[index] * (1 - alpha) + position * alpha,
         ),

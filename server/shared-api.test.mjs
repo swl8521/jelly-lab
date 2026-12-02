@@ -224,6 +224,42 @@ it("will not let one client pull another client's jelly", async () => {
   await Promise.all([ownerReader.cancel(), strangerReader.cancel()]);
 }, 10000);
 
+it("paints only the caller's own jelly", async () => {
+  const base = await start();
+
+  const owner = await fetch(`${base}/api/shared/events`);
+  const ownerCookie = cookieOf(owner);
+  const ownerReader = owner.body.getReader();
+  await readSnapshot(ownerReader, (s) => s.you !== undefined);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie: ownerCookie, "x-jelly-action": "jelly" },
+  });
+  await readSnapshot(ownerReader, (s) => s.bodies.length === 1);
+
+  const paint = (cookie, body) => fetch(`${base}/api/shared/color`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "color", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  expect((await paint(ownerCookie, { color: 0x112233 })).status).toBe(204);
+  const painted = await readSnapshot(ownerReader, (s) => s.bodies[0]?.color === 0x112233);
+  expect(painted.bodies[0].color).toBe(0x112233);
+
+  expect((await paint(ownerCookie, { color: "red" })).status).toBe(400);
+  expect((await paint(ownerCookie, { color: -5 })).status).toBe(409);
+
+  const stranger = await fetch(`${base}/api/shared/events`);
+  const strangerCookie = cookieOf(stranger);
+  const strangerReader = stranger.body.getReader();
+
+  // Having a token speaks for that client's own jelly and no other.
+  expect((await paint(strangerCookie, { color: 0x445566 })).status).toBe(409);
+
+  await Promise.all([ownerReader.cancel(), strangerReader.cancel()]);
+}, 10000);
+
 it("only lets the operator start the room over", async () => {
   const base = await start({ adminToken: "s3cret" });
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));

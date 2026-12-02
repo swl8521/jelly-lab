@@ -116,3 +116,8 @@ export function deriveAttenuation(color: number): number {
 
   return (deeper[0] << 16) | (deeper[1] << 8) | deeper[2];
 }
+
+/** `#rrggbb` for CSS, from the same integer the materials use. */
+export function hexOf(color: number): string {
+  return `#${color.toString(16).padStart(6, "0")}`;
+}

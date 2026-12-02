@@ -11,6 +11,7 @@ export function createSharedApi(
     beginGrab(token: string, point: { x: number; y: number; z: number }): boolean;
     moveGrab(token: string, point: { x: number; y: number; z: number }): boolean;
     endGrab(token: string): boolean;
+    setColor(token: string, color: number): boolean;
   },
   options?: { adminToken?: string },
 ): {

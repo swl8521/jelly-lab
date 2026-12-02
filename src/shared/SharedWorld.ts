@@ -8,6 +8,8 @@ export interface SharedBodySnapshot {
   id: string;
   /** Opaque number for the client that owns this jelly; 0 means nobody. */
   owner: number;
+  /** Chosen colour, or null to let the viewer use the owner's own. */
+  color: number | null;
   positions: number[];
 }
 
@@ -37,6 +39,7 @@ export class SharedWorld {
   private readonly session = new SimulationSession();
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<string, { bodyId: string; constraint: GrabConstraint }>();
+  private readonly colorByBody = new Map<string, number>();
   private readonly ownerNumbers = new Map<string, number>();
   private nextOwnerNumber = 1;
   private epoch = 0;
@@ -104,10 +107,22 @@ export class SharedWorld {
       if (index === -1 || !this.session.removeJelly(index)) continue;
 
       this.ownerByBody.delete(bodyId);
+      this.colorByBody.delete(bodyId);
       removed++;
     }
 
     return removed;
+  }
+
+  /** Paints this client's jelly, so everyone sees the same colour. */
+  setColor(token: string, color: number): boolean {
+    if (!Number.isSafeInteger(color) || color < 0 || color > 0xffffff) return false;
+
+    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
+    if (bodyId === undefined) return false;
+
+    this.colorByBody.set(bodyId, color);
+    return true;
   }
 
   /**
@@ -165,6 +180,7 @@ export class SharedWorld {
   /** Starts the room over. Everything owned is released with it. */
   reset(): void {
     this.grabs.clear();
+    this.colorByBody.clear();
     // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
@@ -188,6 +204,7 @@ export class SharedWorld {
       return {
         id: body.bodyId,
         owner: owner === undefined ? 0 : (this.ownerNumbers.get(owner) ?? 0),
+        color: this.colorByBody.get(body.bodyId) ?? null,
         positions: body.lattice.getParticles().flatMap(
           (particle) => [particle.position.x, particle.position.y, particle.position.z],
         ),
@@ -215,6 +232,8 @@ function isBody(value: unknown): value is SharedBodySnapshot {
 
   return typeof body.id === "string" && body.id.length > 0 && body.id.length < 64
     && Number.isSafeInteger(body.owner) && body.owner >= 0
+    && (body.color === null
+      || (Number.isSafeInteger(body.color) && body.color >= 0 && body.color <= 0xffffff))
     && Array.isArray(body.positions) && body.positions.length === 192
     && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
 }

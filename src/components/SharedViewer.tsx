@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import { isSharedSnapshot, type SharedSnapshot } from "../shared/SharedWorld";
 import { jellyAppearanceOf } from "../objects/Jelly";
+import { JellyColorMenu } from "./JellyColorMenu";
+import { hexOf } from "../objects/colorPreview";
 import "../App.css";
 
 export default function SharedViewer() {
@@ -11,6 +13,7 @@ export default function SharedViewer() {
   const [you, setYou] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
+  const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!container.current) return;
@@ -26,6 +29,18 @@ export default function SharedViewer() {
       if (container.current) manager.resize(container.current.clientWidth, container.current.clientHeight);
     });
     observer.observe(container.current);
+
+    // Right click paints, but only the jelly this client owns. The server
+    // checks again; this just keeps the menu from opening on someone else's.
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      const picked = manager.pickJellyAt(event.clientX, event.clientY);
+      const own = picked !== null && manager.isSharedJellyMine(picked);
+      setColorMenu(own ? { x: event.clientX, y: event.clientY } : null);
+    };
+
+    container.current.addEventListener("contextmenu", onContextMenu);
+    const canvas = container.current;
     // Dragging is sent to the room rather than solved here.
     let lastSent = 0;
     const post = (method: "POST" | "DELETE", point?: { x: number; y: number; z: number }) => {
@@ -85,13 +100,30 @@ export default function SharedViewer() {
         connect();
       } else if (performance.now() - lastMessage > 3000) setStatus("서버 응답 대기 중");
     }, 1000);
-    return () => { clearInterval(stale); events.close(); observer.disconnect(); manager.dispose(); };
+    return () => {
+      clearInterval(stale);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      events.close();
+      observer.disconnect();
+      manager.dispose();
+    };
   }, []);
 
 
   const connected = status === "연결됨";
   const mine = you !== null && snapshot?.bodies.some((body) => body.owner === you);
+  const myBody = you === null ? undefined : snapshot?.bodies.find((body) => body.owner === you);
   const myColor = you === null ? null : jellyAppearanceOf(you - 1);
+
+  async function paint(color: number) {
+    try {
+      await fetch("/api/shared/color", {
+        method: "POST",
+        headers: { "x-jelly-action": "color", "content-type": "application/json" },
+        body: JSON.stringify({ color }),
+      });
+    } catch { setError("서버에 연결할 수 없습니다."); }
+  }
 
   async function changeJelly(method: "POST" | "DELETE") {
     setError("");
@@ -109,6 +141,14 @@ export default function SharedViewer() {
 
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
+    {colorMenu && (
+      <JellyColorMenu
+        x={colorMenu.x}
+        y={colorMenu.y}
+        onClose={() => setColorMenu(null)}
+        onPick={(color) => { void paint(color); }}
+      />
+    )}
     <button
       type="button"
       className="panel-toggle"
@@ -131,8 +171,13 @@ export default function SharedViewer() {
       </div>
       {myColor && (
         <p className="lab-help">
-          <span className="color-dot" style={{ background: `#${myColor.color.toString(16).padStart(6, "0")}` }} />
-          내 젤리는 <strong>{myColor.label}</strong>이에요. {mine ? "방에 들어가 있어요." : "아직 넣지 않았어요."}
+          <span
+            className="color-dot"
+            style={{ background: hexOf(myBody?.color ?? myColor.color) }}
+          />
+          {mine
+            ? "내 젤리예요. 우클릭하면 색을 바꿀 수 있어요."
+            : `내 젤리 색은 ${myColor.label}이에요. 아직 넣지 않았어요.`}
         </p>
       )}
       {error && <p role="alert">{error}</p>}

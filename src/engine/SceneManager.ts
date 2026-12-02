@@ -6,6 +6,7 @@ import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
+import { deriveAttenuation } from "../objects/colorPreview";
 import { DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { TONE_MAPPING_EXPOSURE } from "../objects/colorPreview";
@@ -81,13 +82,15 @@ export class SceneManager {
       if (!this.addJelly()) break;
     }
 
-    const owners = bodies.map((body) => body.owner).join(",");
+    // Colour follows the owner unless that person picked one, so a change to
+    // either has to repaint.
+    const owners = bodies.map((body) => `${body.owner}:${body.color ?? "-"}`).join(",");
 
     if (owners !== this.sharedOwners) {
       this.sharedOwners = owners;
 
       bodies.forEach((body, index) => {
-        this.paintJelly(index, jellyAppearanceOf(Math.max(0, body.owner - 1)));
+        this.paintJelly(index, sharedAppearance(body));
       });
 
       this.repaintJellies();
@@ -709,6 +712,13 @@ export class SceneManager {
     this.colorMixingEnabled = enabled;
   }
 
+  /** Whether the jelly at this index belongs to this client in the room. */
+  isSharedJellyMine(index: number): boolean {
+    const bodyId = this.bodies[index]?.bodyId;
+    if (!bodyId) return false;
+    return this.sharedOwnerByBody.get(bodyId) === this.sharedOwnerNumber;
+  }
+
   /** Index of the jelly under these client coordinates, or null for none. */
   pickJellyAt(clientX: number, clientY: number): number | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -855,4 +865,16 @@ export class SceneManager {
 
     this.scene.add(ground);
   }
+}
+
+/** The colour a shared jelly is drawn in: the owner's, or the one they chose. */
+function sharedAppearance(body: SharedBodySnapshot): JellyAppearance {
+  const fallback = jellyAppearanceOf(Math.max(0, body.owner - 1));
+  if (body.color === null) return fallback;
+
+  return {
+    label: fallback.label,
+    color: body.color,
+    attenuationColor: deriveAttenuation(body.color),
+  };
 }

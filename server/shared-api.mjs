@@ -5,7 +5,7 @@ const COOKIE = "jelly_client";
 const ABANDON_MS = 120_000;
 
 /** Reads a small JSON body. Anything larger than a point is refused. */
-async function readPoint(request) {
+async function readBody(request) {
   let size = 0;
   const chunks = [];
 
@@ -17,13 +17,17 @@ async function readPoint(request) {
 
   try {
     const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (!value || typeof value !== "object") return null;
-    const { x, y, z } = value;
-    if (![x, y, z].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
-    return { x, y, z };
+    return value && typeof value === "object" ? value : null;
   } catch {
     return null;
   }
+}
+
+function asPoint(value) {
+  if (!value) return null;
+  const { x, y, z } = value;
+  if (![x, y, z].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return { x, y, z };
 }
 
 function readToken(request) {
@@ -155,6 +159,31 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
+      if (path === "/api/shared/color" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "color")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const color = value?.color;
+
+          if (typeof color !== "number") {
+            response.writeHead(400).end();
+            return;
+          }
+
+          const painted = world.setColor(token, color);
+          response.writeHead(painted ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
       if (path === "/api/shared/grab") {
         const token = readToken(request);
 
@@ -176,7 +205,9 @@ export function createSharedApi(world, options = {}) {
           return true;
         }
 
-        readPoint(request).then((point) => {
+        readBody(request).then((value) => {
+          const point = asPoint(value);
+
           if (!point) {
             response.writeHead(400).end();
             return;

@@ -164,6 +164,57 @@ describe("who owns which jelly", () => {
   });
 });
 
+describe("painting a jelly", () => {
+  it("starts with no colour of its own, so the owner's is used", () => {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+
+    expect(world.snapshot().bodies[0].color).toBeNull();
+  });
+
+  it("shows the chosen colour to everyone", () => {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+
+    expect(world.setColor("mine", 0x112233)).toBe(true);
+    expect(world.snapshot().bodies[0].color).toBe(0x112233);
+  });
+
+  it("refuses a colour from someone without a jelly here", () => {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+
+    expect(world.setColor("someone-else", 0x112233)).toBe(false);
+    expect(world.snapshot().bodies[0].color).toBeNull();
+  });
+
+  it("refuses anything that is not a colour", () => {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+
+    expect(world.setColor("mine", -1)).toBe(false);
+    expect(world.setColor("mine", 0x1000000)).toBe(false);
+    expect(world.setColor("mine", 1.5)).toBe(false);
+    expect(world.setColor("mine", NaN)).toBe(false);
+  });
+
+  it("forgets the colour when the jelly leaves or the room restarts", () => {
+    const world = new SharedWorld();
+    world.addJelly("mine");
+    world.setColor("mine", 0x112233);
+    world.removeJellies("mine");
+    world.addJelly("mine");
+
+    // A fresh jelly is not quietly wearing the last one's colour.
+    expect(world.snapshot().bodies[0].color).toBeNull();
+
+    world.setColor("mine", 0x445566);
+    world.reset();
+    world.addJelly("mine");
+    expect(world.snapshot().bodies[0].color).toBeNull();
+  });
+});
+
 describe("pulling a jelly", () => {
   function roomWithJelly() {
     const world = new SharedWorld();
