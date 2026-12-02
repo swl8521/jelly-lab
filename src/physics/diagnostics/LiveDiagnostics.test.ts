@@ -8,11 +8,11 @@ import { materialOf, type MaterialPreset } from "../materialPresets";
 
 function metadata(overrides: Partial<{
   runId: string; experiment: RunKind; manualInput: boolean; preset: MaterialPreset;
-  playbackSpeed: number; fixedDeltaTime: number; solverIterations: number;
+  jellyCount: number; playbackSpeed: number; fixedDeltaTime: number; solverIterations: number;
 }> = {}) {
   const preset = overrides.preset ?? "standard";
   return createRunMetadata({
-    runId: "run-1", experiment: "free", manualInput: false, preset,
+    runId: "run-1", experiment: "free", manualInput: false, preset, jellyCount: 1,
     material: materialOf(preset),
     playbackSpeed: 1, fixedDeltaTime: 1 / 60, solverIterations: 5, ...overrides,
   });

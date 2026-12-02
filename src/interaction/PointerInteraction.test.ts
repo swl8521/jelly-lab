@@ -22,10 +22,10 @@ it("releases pointer capture and grab constraints when paused, and can grab agai
   mesh.updateMatrixWorld();
   const world = new PhysicsWorld();
   const particle = new Particle(new Vector3());
-  world.addParticle(particle);
+  world.addParticle(particle, "jelly");
   const onGrab = vi.fn();
   const interaction = new PointerInteraction(
-    camera, canvas as unknown as HTMLElement, mesh, () => ({ particles: [particle], weights: [1] }), world, onGrab,
+    camera, canvas as unknown as HTMLElement, [mesh], () => ({ particles: [particle], weights: [1] }), world, onGrab,
   );
   const press = () => canvas.dispatchEvent(Object.assign(new Event("pointerdown"), {
     button: 0, pointerId: 7, clientX: 50, clientY: 50,
@@ -37,7 +37,8 @@ it("releases pointer capture and grab constraints when paused, and can grab agai
     interaction.setEnabled(false);
     expect(world.constraintCount).toBe(0);
     expect(canvas.captured).toBeNull();
-    expect(onGrab.mock.calls).toEqual([[true], [false]]);
+    // The grabbed body is reported both ways, so only that body is affected.
+    expect(onGrab.mock.calls).toEqual([[true, "jelly"], [false, "jelly"]]);
     press();
     expect(world.constraintCount).toBe(0);
     interaction.setEnabled(true);
