@@ -77,12 +77,22 @@ export class PhysicsWorld {
    * On, it keeps the shape it is pushed into and rounds its corners out, so a
    * merged pair settles into one lump instead of two blocks stuck together.
    */
-  public shapeRelaxationEnabled: boolean = false;
+  private _shapeRelaxationEnabled: boolean = false;
   private _shapeRelaxationRate: number = 2;
   private relaxationLinks: readonly DistanceConstraint[] = [];
   private readonly relaxIndex = new Map<Particle, number>();
   private relaxSums = new Float64Array(0);
   private relaxCounts = new Float64Array(0);
+
+  get shapeRelaxationEnabled(): boolean { return this._shapeRelaxationEnabled; }
+
+  set shapeRelaxationEnabled(enabled: boolean) {
+    if (this._shapeRelaxationEnabled === enabled) return;
+    this._shapeRelaxationEnabled = enabled;
+    // A material change must resume prediction and volume solving before
+    // relaxation moves particles, including when selected while paused.
+    this.wakeAll();
+  }
 
   get shapeRelaxationRate(): number { return this._shapeRelaxationRate; }
 
@@ -120,7 +130,6 @@ export class PhysicsWorld {
   private readonly tetCache = new Map<string, VolumeConstraint[]>();
   private readonly bodyDistanceCache = new Map<string, DistanceConstraint[]>();
   private readonly bodyVolumeCache = new Map<string, VolumeConstraint[]>();
-  private cacheKey = "";
 
   /**
    * Bodies that have stopped moving are skipped entirely.
@@ -194,6 +203,7 @@ export class PhysicsWorld {
 
     this.constraints.push(constraint);
     this.bucketOf(constraint).push(constraint as never);
+    this.invalidateConstraintCache();
     // A grab or any other new constraint can disturb anything; waking all is
     // cheap because adding a constraint is rare.
     this.wakeAll();
@@ -214,6 +224,7 @@ export class PhysicsWorld {
     const bucket = this.bucketOf(constraint);
     const inBucket = bucket.indexOf(constraint);
     if (inBucket !== -1) bucket.splice(inBucket, 1);
+    this.invalidateConstraintCache();
   }
 
   getConstraints(): readonly Constraint[] {
@@ -235,6 +246,7 @@ export class PhysicsWorld {
 
     this.particles.push(particle);
     this.bodyOf.set(particle, bodyId);
+    this.invalidateConstraintCache();
     this.wakeAll();
 
     const group = this.bodies.get(bodyId);
@@ -264,6 +276,7 @@ export class PhysicsWorld {
     }
 
     this.particles.splice(index, 1);
+    this.invalidateConstraintCache();
     this.floorNormalCorrections.delete(particle);
     this.dropBondsOf(particle);
     this.wakeAll();
@@ -398,7 +411,9 @@ export class PhysicsWorld {
 
   /** Counts quiet time and parks bodies that have been still long enough. */
   private updateSleep(deltaTime: number): void {
-    if (!this.sleepEnabled) return;
+    // Relaxation can change shape without a large reconstructed velocity.
+    // Clay therefore stays awake even when it satisfies the speed threshold.
+    if (!this.sleepEnabled || this.shapeRelaxationEnabled) return;
 
     const limit = this.sleepSpeed * this.sleepSpeed;
 
@@ -468,6 +483,7 @@ export class PhysicsWorld {
   }
 
   clear(): void {
+    this.invalidateConstraintCache();
     this.constraints.length = 0;
     this.distanceConstraints.length = 0;
     this.volumeConstraints.length = 0;
@@ -875,16 +891,15 @@ export class PhysicsWorld {
     return this.tetCache.get(bodyId) ?? [];
   }
 
+  private invalidateConstraintCache(): void {
+    // Counts do not identify topology: replacements may have exactly the same
+    // sizes while referring to entirely different constraints and particles.
+    this.tetCache.clear();
+    this.bodyDistanceCache.clear();
+    this.bodyVolumeCache.clear();
+  }
+
   private refreshConstraintCache(bodyId: string, group: readonly Particle[]): void {
-    const key = `${this.distanceConstraints.length}:${this.volumeConstraints.length}:${this.bodies.size}`;
-
-    if (this.cacheKey !== key) {
-      this.tetCache.clear();
-      this.bodyDistanceCache.clear();
-      this.bodyVolumeCache.clear();
-      this.cacheKey = key;
-    }
-
     if (this.tetCache.has(bodyId)) return;
 
     const owned = new Set(group);

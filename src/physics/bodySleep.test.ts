@@ -5,6 +5,7 @@ import { Vector3 } from "./math/Vector3";
 import { createDemoSimulation } from "./createDemoSimulation";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 import { DistanceConstraint } from "./constraints/DistanceConstraint";
+import { SimulationSession } from "../engine/SimulationSession";
 
 const DELTA_TIME = 1 / 60;
 
@@ -14,6 +15,36 @@ function settle(world: PhysicsWorld, seconds = 8): void {
 }
 
 describe("sleeping bodies", () => {
+  it.each([false, true])("should wake settled jelly when switching to clay while paused=%s", (paused) => {
+    const session = new SimulationSession();
+    const { world, bodyId } = session.simulation;
+    settle(world, 10);
+    expect(world.isBodySleeping(bodyId)).toBe(true);
+    session.setPaused(paused);
+    session.setShapeRelaxationEnabled(true);
+    session.setBondingEnabled(true);
+    expect(world.isBodySleeping(bodyId)).toBe(false);
+    expect(session.paused).toBe(paused);
+    session.setPaused(false);
+    for (let i = 0; i < 120; i++) session.advance(DELTA_TIME);
+    expect(world.isBodySleeping(bodyId)).toBe(false);
+    const volume = PhysicsDiagnostics.calculateVolumeConstraintErrors(world.getConstraints());
+    expect(volume.totalCurrentSignedVolume / volume.totalRestVolume).toBeGreaterThan(0.95);
+    expect(volume.invertedTetrahedronCount).toBe(0);
+    session.setShapeRelaxationEnabled(false);
+    session.setBondingEnabled(false);
+    settle(world, 15);
+    expect(world.isBodySleeping(bodyId)).toBe(true);
+  }, 20000);
+
+  it("should not sleep active relaxation even when velocity is below the sleep threshold", () => {
+    const { world } = createDemoSimulation();
+    world.shapeRelaxationEnabled = true;
+    world.sleepSpeed = 100;
+    world.sleepDelay = DELTA_TIME;
+    world.step(DELTA_TIME);
+    expect(world.sleepingBodyCount).toBe(0);
+  });
   it("should be off by default and on in the demo", () => {
     expect(new PhysicsWorld().sleepEnabled).toBe(false);
     expect(createDemoSimulation("standard", 1).world.sleepEnabled).toBe(true);
