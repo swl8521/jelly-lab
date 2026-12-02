@@ -9,6 +9,13 @@ export const DEMO_FLOOR_FRICTION = 0.45;
 export const DEMO_BODY_ID = "jelly";
 
 /**
+ * Contact radius of one particle, about 0.3 of the lattice spacing (0.333).
+ * The particles are the only colliders at this resolution, so this trades a
+ * small gap when the surfaces align against a small overlap when they do not.
+ */
+export const DEMO_BODY_COLLISION_RADIUS = 0.1;
+
+/**
  * Where each jelly starts. There is no jelly-to-jelly collision yet, so the
  * centers are kept more than one jelly apart and no jelly is given horizontal
  * velocity toward another.
@@ -85,6 +92,8 @@ export function createDemoSimulation(
   world.floorFriction = DEMO_FLOOR_FRICTION;
   world.solverIterations = 5;
   world.angularMomentumCorrectionEnabled = true;
+  world.bodyCollisionRadius = DEMO_BODY_COLLISION_RADIUS;
+  world.bodyCollisionEnabled = true;
 
   const bodies: JellyBody[] = [];
 
