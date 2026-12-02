@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+import { PhysicsWorld } from "./PhysicsWorld";
+import { Particle } from "./Particle";
+import { Vector3 } from "./math/Vector3";
+import { createDemoSimulation, DEMO_BODY_COLLISION_RADIUS } from "./createDemoSimulation";
+import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
+
+const DELTA_TIME = 1 / 60;
+const RADIUS = DEMO_BODY_COLLISION_RADIUS;
+
+function createWorld(): PhysicsWorld {
+  const world = new PhysicsWorld(new Vector3(0, 0, 0));
+
+  world.bodyCollisionEnabled = true;
+  world.bodyCollisionRadius = RADIUS;
+
+  return world;
+}
+
+function distanceBetween(a: Particle, b: Particle): number {
+  return Math.hypot(
+    a.position.x - b.position.x,
+    a.position.y - b.position.y,
+    a.position.z - b.position.z,
+  );
+}
+
+describe("body collision settings", () => {
+  it("should be off by default", () => {
+    const world = new PhysicsWorld();
+
+    expect(world.bodyCollisionEnabled).toBe(false);
+    expect(world.bodyContactActive).toBe(false);
+  });
+
+  it("should reject a radius that is not positive", () => {
+    const world = new PhysicsWorld();
+
+    expect(() => { world.bodyCollisionRadius = 0; }).toThrow("Body collision radius");
+    expect(() => { world.bodyCollisionRadius = -1; }).toThrow("Body collision radius");
+    expect(() => { world.bodyCollisionRadius = NaN; }).toThrow("Body collision radius");
+  });
+
+  it("should be enabled with a radius by the demo", () => {
+    const { world } = createDemoSimulation("standard", 2);
+
+    expect(world.bodyCollisionEnabled).toBe(true);
+    expect(world.bodyCollisionRadius).toBe(RADIUS);
+  });
+});
+
+describe("particle contact between bodies", () => {
+  it("should push two overlapping particles apart to one diameter", () => {
+    const world = createWorld();
+    const left = new Particle(new Vector3(-0.05, 1, 0));
+    const right = new Particle(new Vector3(0.05, 1, 0));
+
+    world.addParticle(left, "a");
+    world.addParticle(right, "b");
+    world.step(DELTA_TIME);
+
+    expect(distanceBetween(left, right)).toBeCloseTo(RADIUS * 2, 9);
+    // Equal masses share the correction, so the midpoint does not move.
+    expect((left.position.x + right.position.x) / 2).toBeCloseTo(0, 9);
+    expect(world.bodyContactActive).toBe(true);
+    expect(world.wasBodyInContact("a")).toBe(true);
+  });
+
+  it("should leave particles that are already apart alone", () => {
+    const world = createWorld();
+    const left = new Particle(new Vector3(-1, 1, 0));
+    const right = new Particle(new Vector3(1, 1, 0));
+
+    world.addParticle(left, "a");
+    world.addParticle(right, "b");
+    world.step(DELTA_TIME);
+
+    expect(left.position.x).toBeCloseTo(-1, 12);
+    expect(right.position.x).toBeCloseTo(1, 12);
+    expect(world.bodyContactActive).toBe(false);
+  });
+
+  it("should never touch particles of the same body", () => {
+    const world = createWorld();
+    const first = new Particle(new Vector3(0, 1, 0));
+    const second = new Particle(new Vector3(0.01, 1, 0));
+
+    world.addBody("one", [first, second]);
+    world.step(DELTA_TIME);
+
+    // Within a lattice the particles sit closer than one diameter at rest.
+    expect(distanceBetween(first, second)).toBeCloseTo(0.01, 12);
+    expect(world.bodyContactActive).toBe(false);
+  });
+
+  it("should move only the free particle when the other is fixed", () => {
+    const world = createWorld();
+    const fixed = new Particle(new Vector3(0, 1, 0), 0);
+    const free = new Particle(new Vector3(0.05, 1, 0));
+
+    world.addParticle(fixed, "wall");
+    world.addParticle(free, "jelly");
+    world.step(DELTA_TIME);
+
+    expect(fixed.position.x).toBe(0);
+    expect(free.position.x).toBeCloseTo(RADIUS * 2, 9);
+  });
+
+  it("should separate exactly coincident particles instead of dividing by zero", () => {
+    const world = createWorld();
+    const first = new Particle(new Vector3(0, 1, 0));
+    const second = new Particle(new Vector3(0, 1, 0));
+
+    world.addParticle(first, "a");
+    world.addParticle(second, "b");
+    world.step(DELTA_TIME);
+
+    expect(Number.isFinite(first.position.y)).toBe(true);
+    expect(distanceBetween(first, second)).toBeCloseTo(RADIUS * 2, 9);
+  });
+
+  it("should keep a contact particle above the floor", () => {
+    const world = createWorld();
+
+    world.floorCollisionEnabled = true;
+    world.floorHeight = 0;
+
+    const low = new Particle(new Vector3(0, 0, 0));
+    const above = new Particle(new Vector3(0, 0.05, 0));
+
+    world.addParticle(low, "a");
+    world.addParticle(above, "b");
+
+    for (let i = 0; i < 10; i++) {
+      world.step(DELTA_TIME);
+      // The floor is solved last, so contact can never push a particle under it.
+      expect(low.position.y).toBeGreaterThanOrEqual(0);
+      expect(above.position.y).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
+describe("collision and a single jelly", () => {
+  it("should not change a single jelly's drop at all", () => {
+    const withCollision = createDemoSimulation("standard", 1);
+    const without = createDemoSimulation("standard", 1);
+
+    without.world.bodyCollisionEnabled = false;
+
+    for (let i = 0; i < 60 * 10; i++) {
+      withCollision.world.step(DELTA_TIME);
+      without.world.step(DELTA_TIME);
+    }
+
+    const a = PhysicsDiagnostics.calculateCenterOfMass(withCollision.lattice.getParticles());
+    const b = PhysicsDiagnostics.calculateCenterOfMass(without.lattice.getParticles());
+
+    // A single body has nothing to collide with, so the paths must be identical.
+    expect(a.x).toBe(b.x);
+    expect(a.y).toBe(b.y);
+    expect(a.z).toBe(b.z);
+  }, 15000);
+});
+
+describe("two jellies in contact", () => {
+  it("should not let one jelly pass through the other", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+    const [pushed, resting] = bodies;
+    const startX = PhysicsDiagnostics.calculateCenterOfMass(
+      resting.lattice.getParticles(),
+    ).x;
+
+    // Drive the right jelly left, into the other one.
+    for (const particle of pushed.lattice.getParticles()) {
+      particle.velocity.set(-4, 0, 0);
+    }
+
+    for (let i = 0; i < 60 * 3; i++) {
+      world.step(DELTA_TIME);
+    }
+
+    const pushedCenter = PhysicsDiagnostics.calculateCenterOfMass(
+      pushed.lattice.getParticles(),
+    );
+    const restingCenter = PhysicsDiagnostics.calculateCenterOfMass(
+      resting.lattice.getParticles(),
+    );
+
+    // The struck jelly was moved along, and the order of the two is unchanged.
+    expect(restingCenter.x).toBeLessThan(startX - 0.05);
+    expect(pushedCenter.x).toBeGreaterThan(restingCenter.x);
+
+    for (const body of bodies) {
+      for (const particle of body.lattice.getParticles()) {
+        expect(Number.isFinite(particle.position.x)).toBe(true);
+        expect(Number.isFinite(particle.position.y)).toBe(true);
+      }
+    }
+  }, 15000);
+
+  it("should pass through when collision is off", () => {
+    const hit = createDemoSimulation("standard", 2);
+    // The same scene with nothing thrown at the resting jelly.
+    const control = createDemoSimulation("standard", 2);
+
+    hit.world.bodyCollisionEnabled = false;
+    control.world.bodyCollisionEnabled = false;
+
+    for (const particle of hit.bodies[0].lattice.getParticles()) {
+      particle.velocity.set(-4, 0, 0);
+    }
+
+    for (let i = 0; i < 60 * 3; i++) {
+      hit.world.step(DELTA_TIME);
+      control.world.step(DELTA_TIME);
+    }
+
+    const restingCenter = PhysicsDiagnostics.calculateCenterOfMass(
+      hit.bodies[1].lattice.getParticles(),
+    );
+    const untouched = PhysicsDiagnostics.calculateCenterOfMass(
+      control.bodies[1].lattice.getParticles(),
+    );
+
+    // With collision off the thrown jelly leaves no trace at all: the resting
+    // jelly follows exactly the path it takes when nothing is thrown.
+    expect(restingCenter.x).toBe(untouched.x);
+    expect(restingCenter.y).toBe(untouched.y);
+
+    // And it was overtaken, because nothing stopped the thrown jelly.
+    const pushedCenter = PhysicsDiagnostics.calculateCenterOfMass(
+      hit.bodies[0].lattice.getParticles(),
+    );
+    expect(pushedCenter.x).toBeLessThan(restingCenter.x);
+  }, 15000);
+
+  it("should keep the rotation a contact produced instead of correcting it away", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+    const [pushed, resting] = bodies;
+
+    world.floorCollisionEnabled = false;
+
+    // An off-centre hit along z gives the struck jelly a real Y-axis torque.
+    for (const particle of pushed.lattice.getParticles()) {
+      particle.velocity.set(-4, 0, 0);
+      particle.position.z += 0.6;
+      particle.predictedPosition.z += 0.6;
+    }
+
+    let contactSeen = false;
+    let maxAngularY = 0;
+
+    for (let i = 0; i < 60 * 3; i++) {
+      world.step(DELTA_TIME);
+      if (world.bodyContactActive) contactSeen = true;
+      maxAngularY = Math.max(
+        maxAngularY,
+        Math.abs(
+          PhysicsDiagnostics.calculateAngularMomentum(resting.lattice.getParticles()).y,
+        ),
+      );
+    }
+
+    expect(contactSeen).toBe(true);
+    // Without skipping the correction on contact this stays at zero.
+    expect(maxAngularY).toBeGreaterThan(1e-3);
+  }, 15000);
+});
