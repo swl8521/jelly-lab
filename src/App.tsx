@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
 import { jellyAppearances } from "./objects/Jelly";
+import { toneMappedPreview } from "./objects/colorPreview";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
@@ -16,7 +17,6 @@ function App() {
   const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
   const [showParticles, setShowParticles] = useState(true);
   const [diagnostic, setDiagnostic] = useState<PhysicsRecord | null>(null);
-  const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
   const [clayMode, setClayMode] = useState(false);
@@ -101,7 +101,7 @@ function App() {
                   type="button"
                   role="menuitem"
                   className="color-swatch"
-                  style={{ background: `#${appearance.color.toString(16).padStart(6, "0")}` }}
+                  style={{ background: toneMappedPreview(appearance.color) }}
                   onClick={() => {
                     canvasRef.current?.setJellyColor(colorMenu.jelly, appearance);
                     setColorMenu(null);
@@ -214,13 +214,6 @@ function App() {
         <p className="lab-help">
           {paused ? "한 스텝은 1/60초씩 진행해요. 카메라도 돌려 살펴보세요." : "젤리는 드래그로, 카메라는 빈 공간을 드래그해 움직여요."}
         </p>
-        <label className="view-toggle">
-          <input type="checkbox" checked={frictionEnabled} onChange={(event) => {
-            setFrictionEnabled(event.target.checked);
-            canvasRef.current?.setFrictionEnabled(event.target.checked);
-          }} />
-          바닥 마찰
-        </label>
         <label className="view-toggle">
           <input type="checkbox" checked={diagnosticsEnabled} onChange={(event) => toggleDiagnostics(event.target.checked)} />
           진단 보기

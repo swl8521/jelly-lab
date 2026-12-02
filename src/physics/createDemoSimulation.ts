@@ -17,7 +17,7 @@ export const DEMO_BODY_ID = "jelly";
 export const DEMO_BODY_COLLISION_RADIUS = 0.1;
 
 /** Half the width of the walled arena, in jelly widths. */
-export const DEMO_WALL_HALF_EXTENT = 4;
+export const DEMO_WALL_HALF_EXTENT = 7;
 
 /**
  * A fresh bond is this many times softer than the jelly's own structure.
