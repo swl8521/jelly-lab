@@ -36,6 +36,16 @@ export interface BondSettings {
    * not something a pull can do.
    */
   maturedBreakStretch: number;
+  /**
+   * Rest length of a fully matured bond, as a fraction of the distance the
+   * contact settled at. Zero pulls the two surfaces flush.
+   *
+   * Contact alone holds the surfaces one particle diameter apart, which leaves
+   * a visible gap down the seam: the merged pair measures longer than the two
+   * jellies put together even though their volume is unchanged. Pressing clay
+   * together squeezes that gap out, so a maturing bond shortens toward it.
+   */
+  maturedRestLengthRatio: number;
 }
 
 export const defaultBondSettings: BondSettings = {
@@ -44,6 +54,7 @@ export const defaultBondSettings: BondSettings = {
   maturitySeconds: 3,
   initialBreakStretch: 1.5,
   maturedBreakStretch: Infinity,
+  maturedRestLengthRatio: 0,
 };
 
 export function validateBondSettings(settings: BondSettings): void {
@@ -68,6 +79,11 @@ export function validateBondSettings(settings: BondSettings): void {
     || settings.maturedBreakStretch < settings.initialBreakStretch) {
     throw new Error("Bond maturedBreakStretch must be at least initialBreakStretch");
   }
+
+  if (!Number.isFinite(settings.maturedRestLengthRatio)
+    || settings.maturedRestLengthRatio < 0 || settings.maturedRestLengthRatio > 1) {
+    throw new Error("Bond maturedRestLengthRatio must be between 0 and 1");
+  }
 }
 
 function mix(from: number, to: number, ratio: number): number {
@@ -76,6 +92,8 @@ function mix(from: number, to: number, ratio: number): number {
 
 export class BondConstraint extends DistanceConstraint {
   private readonly settings: BondSettings;
+  /** The distance the contact settled at. Breaking is measured against this. */
+  public readonly contactLength: number;
   private age = 0;
 
   constructor(
@@ -86,6 +104,7 @@ export class BondConstraint extends DistanceConstraint {
     validateBondSettings(settings);
     super(particleA, particleB, settings.initialCompliance);
     this.settings = settings;
+    this.contactLength = this.restLength;
   }
 
   /** 0 on contact, 1 once fully merged. */
@@ -110,6 +129,9 @@ export class BondConstraint extends DistanceConstraint {
       this.settings.maturedCompliance,
       this.maturity,
     );
+    // Shortening pulls the two surfaces flush, closing the seam.
+    this.restLength = this.contactLength
+      * mix(1, this.settings.maturedRestLengthRatio, this.maturity);
   }
 
   get breakStretch(): number {
@@ -126,7 +148,13 @@ export class BondConstraint extends DistanceConstraint {
     return maturity >= 1 ? Infinity : initialBreakStretch / (1 - maturity);
   }
 
-  /** Current length over rest length. */
+  /**
+   * Current length over the distance the contact settled at.
+   *
+   * Measured against the contact length, not the shrinking rest length:
+   * breaking is about being pulled apart, and a bond that is busy drawing the
+   * surfaces together must not read as over-stretched while it does so.
+   */
   get stretch(): number {
     const length = Math.hypot(
       this.particleB.position.x - this.particleA.position.x,
@@ -135,7 +163,7 @@ export class BondConstraint extends DistanceConstraint {
     );
 
     // A bond created between coincident particles would divide by zero.
-    return length / Math.max(this.restLength, 1e-6);
+    return length / Math.max(this.contactLength, 1e-6);
   }
 
   isBroken(): boolean {

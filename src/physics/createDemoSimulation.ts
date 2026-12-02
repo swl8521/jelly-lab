@@ -35,6 +35,9 @@ export function bondSettingsFor(material: MaterialSettings): BondSettings {
     // A fully matured bond does not break: the lattice it matches cannot
     // either. Releasing a merged pair is an explicit action.
     maturedBreakStretch: Infinity,
+    // Closes the seam, so a merged pair is as long as the two jellies are
+    // rather than carrying a gap between their surfaces.
+    maturedRestLengthRatio: 0,
   };
 }
 

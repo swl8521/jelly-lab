@@ -614,6 +614,11 @@ export class PhysicsWorld {
     const distanceSquared = dx * dx + dy * dy + dz * dz;
     if (distanceSquared >= diameter * diameter) return false;
 
+    // A bonded pair is held by its bond, which shortens as it matures to pull
+    // the surfaces flush. Contact would push the same pair back apart and the
+    // two would fight. Checked only for overlapping pairs, which are few.
+    if (this.bondPartners.get(first)?.has(second)) return false;
+
     let distance = Math.sqrt(distanceSquared);
 
     if (distance < 1e-9) {

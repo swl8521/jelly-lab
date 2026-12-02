@@ -174,10 +174,10 @@ describe("bond lifecycle", () => {
     world.step(DELTA_TIME);
     expect(world.bondCount).toBe(1);
 
-    const restLength = world.getBonds()[0].restLength;
+    const contactLength = world.getBonds()[0].contactLength;
 
     // Move one particle well past the fresh break threshold and settle.
-    right.position.x = left.position.x + restLength * 3;
+    right.position.x = left.position.x + contactLength * 3;
     right.predictedPosition.copy(right.position);
     world.step(DELTA_TIME);
 
@@ -197,7 +197,7 @@ describe("bond lifecycle", () => {
     // matches the bulk must not be the weak point.
     expect(bond.breakStretch).toBe(Infinity);
 
-    right.position.x = left.position.x + bond.restLength * 50;
+    right.position.x = left.position.x + bond.contactLength * 50;
     right.predictedPosition.copy(right.position);
 
     expect(bond.isBroken()).toBe(false);
@@ -239,7 +239,7 @@ describe("bond lifecycle", () => {
     const bond = world.getBonds()[0];
     expect(bond.breakStretch).toBeCloseTo(2.5, 9);
 
-    right.position.x = left.position.x + bond.restLength * 3;
+    right.position.x = left.position.x + bond.contactLength * 3;
     right.predictedPosition.copy(right.position);
 
     expect(bond.isBroken()).toBe(true);
@@ -286,6 +286,103 @@ describe("bond lifecycle", () => {
 
     expect(world.bondCount).toBe(0);
   });
+});
+
+describe("closing the seam", () => {
+  it("should shorten the bond toward flush as it matures", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 1 };
+    const { world } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    const contact = bond.contactLength;
+
+    expect(contact).toBeGreaterThan(0);
+    expect(bond.restLength).toBeCloseTo(contact, 9);
+
+    for (let i = 0; i < 70; i++) world.step(DELTA_TIME);
+
+    expect(bond.maturity).toBe(1);
+    expect(bond.restLength).toBeCloseTo(0, 9);
+  });
+
+  it("should honour a configured matured rest length", () => {
+    const settings = {
+      ...defaultBondSettings, maturitySeconds: 0.5, maturedRestLengthRatio: 0.5,
+    };
+    const { world } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+    for (let i = 0; i < 40; i++) world.step(DELTA_TIME);
+
+    const bond = world.getBonds()[0];
+    expect(bond.restLength).toBeCloseTo(bond.contactLength * 0.5, 9);
+  });
+
+  it("should reject a rest length ratio outside zero to one", () => {
+    const a = new Particle(new Vector3(0, 0, 0));
+    const b = new Particle(new Vector3(1, 0, 0));
+
+    expect(() => new BondConstraint(a, b, {
+      ...defaultBondSettings, maturedRestLengthRatio: -0.1,
+    })).toThrow("maturedRestLengthRatio");
+    expect(() => new BondConstraint(a, b, {
+      ...defaultBondSettings, maturedRestLengthRatio: 1.5,
+    })).toThrow("maturedRestLengthRatio");
+  });
+
+  it("should let a bonded pair come closer than contact alone allows", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 0.5 };
+    const { world, left, right } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+    for (let i = 0; i < 120; i++) world.step(DELTA_TIME);
+
+    const distance = Math.abs(right.position.x - left.position.x);
+
+    // Contact would hold them one diameter apart; the bond overrides that for
+    // the pair it joins, which is what closes a seam.
+    expect(distance).toBeLessThan(world.bodyCollisionRadius);
+    expect(world.bondCount).toBe(1);
+  });
+
+  it("should close the seam of a merged pair without losing volume", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+
+    for (const particle of bodies[1].lattice.getParticles()) {
+      particle.position.x += 1.21;
+      particle.predictedPosition.x += 1.21;
+    }
+
+    const spanAndGap = () => {
+      const a = bodies[0].lattice.getParticles().map((p) => p.position.x);
+      const b = bodies[1].lattice.getParticles().map((p) => p.position.x);
+      const [lo, hi] = Math.min(...a) < Math.min(...b) ? [a, b] : [b, a];
+      return {
+        gap: Math.min(...hi) - Math.max(...lo),
+        span: Math.max(...hi) - Math.min(...lo),
+      };
+    };
+
+    for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
+    const early = spanAndGap();
+    expect(early.gap).toBeGreaterThan(0.05);
+
+    for (let i = 0; i < 60 * 6; i++) world.step(DELTA_TIME);
+    const settled = spanAndGap();
+
+    // The surfaces end up flush, so the pair measures about two jellies rather
+    // than two jellies plus a gap.
+    expect(settled.gap).toBeLessThan(0.02);
+    expect(settled.span).toBeLessThan(early.span - 0.1);
+    expect(settled.span).toBeLessThan(2.1);
+
+    const snapshot = PhysicsDiagnostics.capture(world.getParticles(), world.getConstraints());
+    // Volume is the sum of the two jellies, as it was before they met.
+    expect(snapshot.totalCurrentSignedVolume).toBeCloseTo(2, 2);
+    expect(snapshot.invertedTetrahedronCount).toBe(0);
+  }, 20000);
 });
 
 describe("bonded bodies and the angular momentum correction", () => {

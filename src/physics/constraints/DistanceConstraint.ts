@@ -6,8 +6,24 @@ export class DistanceConstraint extends XPBDConstraint {
   public readonly particleA: Particle;
   public readonly particleB: Particle;
 
-  public readonly restLength: number;
+  private _restLength: number;
   private lambda = 0;
+
+  /**
+   * Settable because a bond shortens as it matures, pulling the two surfaces
+   * flush. Constraints built from the lattice keep the length they were made
+   * with.
+   */
+  get restLength(): number {
+    return this._restLength;
+  }
+
+  set restLength(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error("Rest length must be finite and non-negative");
+    }
+    this._restLength = value;
+  }
 
   private readonly direction = new Vector3();
 
@@ -26,7 +42,7 @@ export class DistanceConstraint extends XPBDConstraint {
     this.particleA = particleA;
     this.particleB = particleB;
 
-    this.restLength = this.direction
+    this._restLength = this.direction
       .copy(particleB.position)
       .sub(particleA.position)
       .length();
