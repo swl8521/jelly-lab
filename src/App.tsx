@@ -23,6 +23,7 @@ function App() {
   const [jellyCount, setJellyCount] = useState(1);
   const [bodyCollisionEnabled, setBodyCollisionEnabled] = useState(true);
   const [bondingEnabled, setBondingEnabled] = useState(true);
+  const [colorMixingEnabled, setColorMixingEnabled] = useState(true);
   const [polledBonds, setBondState] = useState({ count: 0, maturity: 0 });
   // Nothing can be bonded unless bonding is on with more than one jelly, and
   // the poll below stops in that case, so the last value must not linger.
@@ -246,6 +247,13 @@ function App() {
                 canvasRef.current?.setBondingEnabled(event.target.checked);
               }} />
               붙기
+            </label>
+            <label className="view-toggle">
+              <input type="checkbox" checked={colorMixingEnabled} disabled={!bondingEnabled} onChange={(event) => {
+                setColorMixingEnabled(event.target.checked);
+                canvasRef.current?.setColorMixingEnabled(event.target.checked);
+              }} />
+              색 섞이기
             </label>
             <div className="lab-actions">
               <button type="button" disabled={bondState.count === 0} onClick={() => {

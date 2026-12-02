@@ -3,6 +3,7 @@ import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf } from "../objects/Jelly";
+import { ParticleColorField } from "../objects/ParticleColorField";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
 import type { PlaybackSpeed, ExperimentKind } from "./SimulationSession";
@@ -19,6 +20,8 @@ export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
   /** One entry per jelly, in the same order as the simulation's bodies. */
   private jellies: Jelly[] = [];
+  private colorField = new ParticleColorField();
+  private colorMixingEnabled = true;
   private readonly controls: OrbitControls;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
 
@@ -133,6 +136,14 @@ export class SceneManager {
       return jelly;
     });
 
+    // Every jelly starts its own colour; bonds are what spread them.
+    this.colorField = new ParticleColorField(
+      this.jellies.map((jelly, index) => ({
+        particles: this.bodies[index].lattice.getParticles(),
+        color: jelly.appearanceColor,
+      })),
+    );
+
     this.pointerInteraction = new PointerInteraction(
       this.camera,
       this.renderer.domElement,
@@ -167,6 +178,17 @@ export class SceneManager {
     this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
   }
 
+  /** Repaints only the jellies whose colours actually moved. */
+  private repaintJellies(): void {
+    this.jellies.forEach((jelly, index) => {
+      jelly.updateColors(this.colorField, this.bodies[index].lattice.getParticles());
+    });
+  }
+
+  setColorMixingEnabled(enabled: boolean): void {
+    this.colorMixingEnabled = enabled;
+  }
+
   private get particlesVisible(): boolean {
     return this.diagnosticsEnabled && this.showParticles;
   }
@@ -196,6 +218,11 @@ export class SceneManager {
   private readonly onPhysicsStep = (dt: number): void => {
     this.physicsStep++;
     this.simulationTime += dt;
+    // Mixing follows the physics step, not the frame rate, so it is the same
+    // at any playback speed.
+    if (this.colorMixingEnabled) {
+      this.colorField.diffuse(this.physicsWorld.getBonds(), dt);
+    }
     if (this.diagnosticsEnabled) {
       this.runSummary.recordStep(
         this.physicsWorld, this.physicsStep, this.simulationTime, this.session.describeRun(),
@@ -251,6 +278,7 @@ export class SceneManager {
     this.setupJellies();
     this.resetRecording();
     for (const jelly of this.jellies) jelly.update();
+    this.repaintJellies();
     for (const visualizer of this.particleVisualizers) visualizer.update();
     this.lastMeshStep = this.physicsStep;
     this.render();
@@ -293,6 +321,7 @@ export class SceneManager {
           if (visualizer.mesh.visible) visualizer.update();
         }
         for (const jelly of this.jellies) jelly.update();
+        this.repaintJellies();
         this.lastMeshStep = this.physicsStep;
       }
 
