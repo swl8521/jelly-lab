@@ -245,6 +245,9 @@
   background: rgba(255, 255, 255, 0.92);
   color: #3d4a5c;
   font-size: 12px;
+  /* The default line box leaves its spare room under the glyphs, so the text
+     sits low inside the pill however even the padding is. */
+  line-height: 1;
   white-space: nowrap;
 }
 
