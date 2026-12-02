@@ -231,6 +231,7 @@ export default function SharedViewer() {
       <p className="hud-badge count-badge">현재 젤리 {snapshot.bodies.length}</p>
     )}
     <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
+      <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
       <h1>1번 방</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
@@ -291,7 +292,6 @@ export default function SharedViewer() {
         </button>
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
-      <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
     </section>
   </main>;
 }

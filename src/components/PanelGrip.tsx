@@ -41,7 +41,9 @@ export function PanelGrip({ open, controls, onChange }: PanelGripProps) {
         // One decision per pull: let go and take hold again for the next.
         startY.current = null;
         pulled.current = true;
-        onChange(moved > 0);
+        // The panel sits at the bottom: pulling up brings it out, pushing
+        // down puts it away.
+        onChange(moved < 0);
       }}
       onPointerUp={() => { startY.current = null; }}
       onPointerCancel={() => { startY.current = null; }}
@@ -53,7 +55,7 @@ export function PanelGrip({ open, controls, onChange }: PanelGripProps) {
     >
       <span className="panel-grip-bar" aria-hidden="true" />
       <span className="visually-hidden">
-        {open ? "조작판 올리기" : "조작판 내리기"}
+        {open ? "조작판 내리기" : "조작판 올리기"}
       </span>
     </button>
   );

@@ -81,6 +81,7 @@ function App() {
         className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}
         aria-labelledby="lab-title"
       >
+        <PanelGrip open={panelOpen} controls="lab-panel" onChange={setPanelOpen} />
         <div className="lab-heading">
           <div>
             <p className="lab-eyebrow">JELLY LAB</p>
@@ -193,7 +194,6 @@ function App() {
         <div className="lab-actions">
           <a className="action-link" href="/">공유방 입장</a>
         </div>
-        <PanelGrip open={panelOpen} controls="lab-panel" onChange={setPanelOpen} />
       </section>
     </main>
   );

@@ -20,7 +20,9 @@
 
 .lab-panel {
   position: absolute;
-  top: 24px;
+  /* A sheet at the bottom: it is pulled up to open and pushed down to put
+     away, so the gesture and the direction it moves agree. */
+  bottom: 24px;
   left: 24px;
   width: min(340px, calc(100% - 48px));
   padding: 24px;
@@ -206,20 +208,20 @@
 }
 
 /* The panel can be folded away; only worth offering where space is tight. */
-/* The handle sits at the panel's bottom edge and stays put while the panel
-   scrolls, so the strip left behind when the panel is pushed up is the
+/* The handle sits at the panel's top edge and stays put while the panel
+   scrolls, so the strip left behind when the panel is pushed down is the
    handle itself: it is always the thing you take hold of. */
 .panel-grip {
   position: sticky;
-  bottom: -24px;
+  top: -24px;
   z-index: 1;
   display: block;
   width: calc(100% + 48px);
-  margin: 18px -24px -24px;
-  padding: 12px 0 14px;
+  margin: -24px -24px 16px;
+  padding: 14px 0 12px;
   border: 0;
-  border-top: 1px solid #efe8ed;
-  border-radius: 0 0 21px 21px;
+  border-bottom: 1px solid #efe8ed;
+  border-radius: 21px 21px 0 0;
   background: rgba(255, 255, 255, 0.96);
   cursor: grab;
   /* Without this a pull on a touch screen scrolls the page instead. */
@@ -239,8 +241,23 @@
 }
 
 .lab-panel.is-collapsed {
-  /* Up by its own height, less the handle, so the handle stays on screen. */
-  transform: translateY(calc(-100% + 31px));
+  /* Down by its own height, less the handle, which stays on screen. */
+  transform: translateY(calc(100% - 31px));
+}
+
+/* On a narrow screen it takes the full width, as a sheet rather than a card
+   floating in a corner there is no room for. */
+@media (max-width: 600px), (max-height: 500px) {
+  .lab-panel {
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 72%;
+    border-width: 1px 0 0;
+    border-radius: 22px 22px 0 0;
+  }
+
+  .panel-grip { border-radius: 21px 21px 0 0; }
 }
 
 /* Navigation stays a link so it can be opened in a new tab, but reads as a button. */
