@@ -164,10 +164,13 @@ export default function SharedViewer() {
         onPick={(color) => { void paint(color); }}
       />
     )}
-    <p className={`connection-badge is-${status.tone}`} role="status">
+    <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
       <span className="connection-dot" aria-hidden="true" />
       {status.text}
     </p>
+    {snapshot && (
+      <p className="hud-badge count-badge">현재 젤리 {snapshot.bodies.length}</p>
+    )}
     <button
       type="button"
       className="panel-toggle"
@@ -181,10 +184,10 @@ export default function SharedViewer() {
       <h1>1번 방</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
-          내 젤리 넣기
+          젤리 추가
         </button>
         <button type="button" onClick={() => changeJelly("DELETE")} disabled={!connected || !mine}>
-          내 젤리 빼기
+          젤리 빼기
         </button>
       </div>
       {myColor && (
@@ -193,9 +196,7 @@ export default function SharedViewer() {
             className="color-dot"
             style={{ background: hexOf(myBody?.color ?? myColor.color) }}
           />
-          {mine
-            ? "내 젤리예요. 우클릭하면 색을 바꿀 수 있어요."
-            : `내 젤리 색은 ${myColor.label}이에요. 아직 넣지 않았어요.`}
+          내 젤리 색상
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -203,9 +204,6 @@ export default function SharedViewer() {
         내 젤리는 드래그로 움직여요. 빈 공간을 끌면 화면이 돌고,
         Ctrl을 누른 채 끌면 보는 위치를 옮겨요.
       </p>
-      {snapshot && <dl className="diagnostic-values">
-        <div><dt>방 안의 젤리</dt><dd>{snapshot.bodies.length}개</dd></div>
-      </dl>}
       <div className="lab-actions">
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>

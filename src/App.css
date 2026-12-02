@@ -230,13 +230,11 @@
   box-sizing: border-box;
 }
 
-/* Connection state sits above the scene, away from the panel. */
-.connection-badge {
+/* Small readouts above the scene, away from the panel. */
+.hud-badge {
   position: fixed;
   z-index: 13;
   top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -248,6 +246,15 @@
   color: #3d4a5c;
   font-size: 12px;
   white-space: nowrap;
+}
+
+.connection-badge {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.count-badge {
+  right: 12px;
 }
 
 .connection-dot {
