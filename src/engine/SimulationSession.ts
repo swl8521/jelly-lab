@@ -1,4 +1,6 @@
-import { createDemoSimulation, DEMO_FLOOR_FRICTION } from "../physics/createDemoSimulation";
+import {
+  createDemoSimulation, DEMO_FLOOR_FRICTION, MAX_DEMO_JELLY_COUNT,
+} from "../physics/createDemoSimulation";
 import {
   clampMaterial, materialOf, matchingPreset,
   type MaterialPreset, type MaterialSettings,
@@ -12,6 +14,8 @@ export type ExperimentKind = "push" | "spin";
 /** Physics lifecycle independent of rendering, so pause/reset can be verified headlessly. */
 export class SimulationSession {
   simulation = createDemoSimulation();
+  /** Jellies in the world. There is no jelly-to-jelly collision yet. */
+  jellyCount = 1;
   preset: MaterialPreset = "standard";
   /** The compliance actually in use. Equals the preset's values until the user edits them. */
   material: MaterialSettings = materialOf("standard");
@@ -68,6 +72,7 @@ export class SimulationSession {
       experiment: this.runKind,
       manualInput: this.manualInput,
       preset: this.isCustomMaterial ? "custom" : this.preset,
+      jellyCount: this.jellyCount,
       material: { ...this.material },
       playbackSpeed: this.playbackSpeed,
       fixedDeltaTime: this.simulation.timestep.fixedDeltaTime,
@@ -80,16 +85,20 @@ export class SimulationSession {
     if (kind !== "push" && kind !== "spin") throw new Error("Unsupported experiment");
     this.reset();
     this.runKind = kind;
-    const particles = this.simulation.world.getParticles();
-    const center = PhysicsDiagnostics.calculateCenterOfMass(particles);
-    for (const particle of particles) {
-      if (particle.isFixed) continue;
-      if (kind === "push") {
-        particle.velocity.set(-1.5, 0, 0);
-      } else {
-        const rx = particle.position.x - center.x;
-        const rz = particle.position.z - center.z;
-        particle.velocity.set(2 * rz, 0, -2 * rx);
+    // Seeded per jelly: a spin about the whole scene's center of mass would
+    // throw the jellies sideways instead of spinning each one in place.
+    for (const body of this.simulation.bodies) {
+      const particles = body.lattice.getParticles();
+      const center = PhysicsDiagnostics.calculateCenterOfMass(particles);
+      for (const particle of particles) {
+        if (particle.isFixed) continue;
+        if (kind === "push") {
+          particle.velocity.set(-1.5, 0, 0);
+        } else {
+          const rx = particle.position.x - center.x;
+          const rz = particle.position.z - center.z;
+          particle.velocity.set(2 * rz, 0, -2 * rx);
+        }
       }
     }
     return true;
@@ -132,10 +141,19 @@ export class SimulationSession {
    * Restarts with a preset, or with explicit compliance values. Passing only a preset
    * returns to that preset's values, which is how the user leaves a custom material.
    */
+  /** Changes how many jellies the world holds and restarts, like a preset change does. */
+  setJellyCount(count: number): void {
+    if (!Number.isInteger(count) || count < 1 || count > MAX_DEMO_JELLY_COUNT) {
+      throw new Error(`Jelly count must be an integer from 1 to ${MAX_DEMO_JELLY_COUNT}`);
+    }
+    this.jellyCount = count;
+    this.reset();
+  }
+
   reset(preset: MaterialPreset = this.preset, material?: MaterialSettings): void {
     const next = material ?? (preset === this.preset ? this.material : materialOf(preset));
     this.simulation.world.clear();
-    this.simulation = createDemoSimulation(next);
+    this.simulation = createDemoSimulation(next, this.jellyCount);
     this.setFrictionEnabled(this.frictionEnabled);
     this.preset = preset;
     this.material = next;

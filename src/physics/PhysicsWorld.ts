@@ -23,7 +23,10 @@ export class PhysicsWorld {
   /** Particles grouped by body, in the order the bodies were first seen. */
   private readonly bodies = new Map<string, Particle[]>();
   private readonly bodyOf = new Map<Particle, string>();
-  /** Reused every step, aligned with the iteration order of `bodies`. */
+  /** Bodies whose rotation is left alone, such as the one the user is pulling. */
+  private readonly correctionDisabledBodies = new Set<string>();
+  /** Reused every step: the bodies corrected this step and their targets. */
+  private readonly correctedGroups: Particle[][] = [];
   private readonly angularTargetsY: number[] = [];
 
   private readonly constraints: Constraint[] = [];
@@ -138,6 +141,7 @@ export class PhysicsWorld {
 
         if (group.length === 0) {
           this.bodies.delete(bodyId);
+          this.correctionDisabledBodies.delete(bodyId);
         }
       }
     }
@@ -179,6 +183,36 @@ export class PhysicsWorld {
     return this.bodyOf.get(particle) ?? null;
   }
 
+  /**
+   * Leaves one body's rotation alone while the master switch stays on. Grabbing
+   * a jelly must not stop the other jellies from being corrected.
+   */
+  setBodyCorrectionEnabled(bodyId: string, enabled: boolean): void {
+    if (enabled) {
+      this.correctionDisabledBodies.delete(bodyId);
+    } else {
+      this.correctionDisabledBodies.add(bodyId);
+    }
+  }
+
+  isBodyCorrectionEnabled(bodyId: string): boolean {
+    return !this.correctionDisabledBodies.has(bodyId);
+  }
+
+  /**
+   * True when every body is being corrected. Diagnostics record this, because a
+   * partially corrected world changes how the angular momentum columns read.
+   */
+  get correctionActiveForAllBodies(): boolean {
+    if (!this.angularMomentumCorrectionEnabled) return false;
+
+    for (const bodyId of this.bodies.keys()) {
+      if (this.correctionDisabledBodies.has(bodyId)) return false;
+    }
+
+    return true;
+  }
+
   get bodyCount(): number {
     return this.bodies.size;
   }
@@ -192,6 +226,7 @@ export class PhysicsWorld {
     this.particles.length = 0;
     this.bodies.clear();
     this.bodyOf.clear();
+    this.correctionDisabledBodies.clear();
     this.floorNormalCorrections.clear();
   }
 
@@ -204,10 +239,15 @@ export class PhysicsWorld {
 
     // One target per body. A body must never be corrected against another
     // body's momentum: that would couple bodies which never touched.
+    this.correctedGroups.length = 0;
     this.angularTargetsY.length = 0;
 
     if (this.angularMomentumCorrectionEnabled) {
-      for (const group of this.bodies.values()) {
+      for (const [bodyId, group] of this.bodies) {
+        if (this.correctionDisabledBodies.has(bodyId)) continue;
+
+        this.correctedGroups.push(group);
+
         this.angularTargetsY.push(
           PhysicsDiagnostics.calculateAngularMomentum(group).y,
         );
@@ -225,17 +265,11 @@ export class PhysicsWorld {
 
     this.updatePositions(deltaTime);
 
-    if (this.angularTargetsY.length > 0) {
-      let index = 0;
-
-      for (const group of this.bodies.values()) {
-        AngularMomentumCorrector.correctY(
-          group,
-          this.angularTargetsY[index],
-        );
-
-        index++;
-      }
+    for (let i = 0; i < this.correctedGroups.length; i++) {
+      AngularMomentumCorrector.correctY(
+        this.correctedGroups[i],
+        this.angularTargetsY[i],
+      );
     }
     // Friction is an external torque. Apply it after correcting internal solver drift,
     // so its change to angular momentum becomes the next step's target.
