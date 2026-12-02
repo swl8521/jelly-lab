@@ -25,7 +25,7 @@ export class SimulationSession {
   /** Body-to-body contact. Off makes the jellies pass through each other. */
   bodyCollisionEnabled = true;
   /** Bonds stick touching jellies together and mature toward a full merge. */
-  bondingEnabled = true;
+  bondingEnabled = false;
   /** Clay mode: keeps the pushed shape and rounds it out instead of springing back. */
   shapeRelaxationEnabled = false;
   playbackSpeed: PlaybackSpeed = 1;

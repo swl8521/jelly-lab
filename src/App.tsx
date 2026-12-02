@@ -19,14 +19,8 @@ function App() {
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
-  const [bondingEnabled, setBondingEnabled] = useState(true);
-  const [colorMixingEnabled, setColorMixingEnabled] = useState(true);
   const [clayMode, setClayMode] = useState(false);
   const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
-  const [polledBonds, setBondState] = useState({ count: 0, maturity: 0 });
-  // Nothing can be bonded unless bonding is on with more than one jelly, and
-  // the poll below stops in that case, so the last value must not linger.
-  const bondState = jellyCount > 1 && bondingEnabled ? polledBonds : { count: 0, maturity: 0 };
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [slots, setSlots] = useState<{ A: RunSummary | null; B: RunSummary | null }>({ A: null, B: null });
 
@@ -35,15 +29,6 @@ function App() {
     setSummary(canvasRef.current?.getRunSummary() ?? null);
   }, [diagnostic]);
 
-  // Bonds form and mature on their own, so the panel polls while that can happen.
-  // Only then: a single jelly or bonding off cannot change this state by itself.
-  useEffect(() => {
-    if (jellyCount < 2 || !bondingEnabled) return;
-    const timer = window.setInterval(() => {
-      setBondState(canvasRef.current?.getBondState() ?? { count: 0, maturity: 0 });
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [jellyCount, bondingEnabled]);
 
   function saveSlot(slot: "A" | "B") {
     if (!summary) return;
@@ -166,8 +151,8 @@ function App() {
           <legend>젤리의 재질</legend>
           <div className="preset-options">
             {([
-              ["기본", false, "눌러도 원래 모양으로 돌아와요."],
-              ["찰흙", true, "눌린 모양을 기억하고, 붙으면 하나로 뭉쳐요."],
+              ["기본", false],
+              ["찰흙", true],
             ] as const).map(([label, clay]) => (
               <label className={`preset-option${clayMode === clay ? " is-selected" : ""}`} key={label}>
                 <input
@@ -183,8 +168,8 @@ function App() {
         </fieldset>
         <p className="material-description">
           {clayMode
-            ? "눌린 모양을 기억하고, 붙으면 하나로 뭉쳐요."
-            : "눌러도 원래 모양으로 돌아와요."}
+            ? "눌린 모양을 기억해요. 젤리끼리 붙어 하나로 뭉치고 색도 섞여요."
+            : "눌러도 원래 모양으로 돌아와요. 서로 부딪히지만 붙지는 않아요."}
         </p>
         <div className="playback-controls">
           <label htmlFor="jelly-count">젤리 수</label>
@@ -199,9 +184,11 @@ function App() {
           </select>
         </div>
         <p className="lab-help">
-          {jellyCount > 1
-            ? "서로 떨어진 자리에서 시작해요. 하나를 끌어다 붙여 보세요."
-            : "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."}
+          {jellyCount < 2
+            ? "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."
+            : clayMode
+              ? "하나를 끌어다 붙이면 뭉치고 색도 섞여요."
+              : "서로 부딪히지만 붙지는 않아요. 찰흙으로 바꾸면 붙어요."}
         </p>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
@@ -234,34 +221,6 @@ function App() {
           }} />
           바닥 마찰
         </label>
-        {jellyCount > 1 && (
-          <fieldset className="experiment-controls">
-            <legend>젤리끼리</legend>
-            <label className="view-toggle">
-              <input type="checkbox" checked={bondingEnabled} onChange={(event) => {
-                setBondingEnabled(event.target.checked);
-                canvasRef.current?.setBondingEnabled(event.target.checked);
-              }} />
-              붙기
-            </label>
-            <label className="view-toggle">
-              <input type="checkbox" checked={colorMixingEnabled} disabled={!bondingEnabled} onChange={(event) => {
-                setColorMixingEnabled(event.target.checked);
-                canvasRef.current?.setColorMixingEnabled(event.target.checked);
-              }} />
-              색 섞이기
-            </label>
-            <p className="lab-help">
-              {bondState.count === 0
-                ? "닿으면 약하게 붙고, 붙어 있는 동안 점점 단단해져요."
-                : `${bondState.count}곳이 붙었어요. 굳기 ${Math.round(bondState.maturity * 100)}%${
-                  bondState.maturity >= 1
-                    ? " — 완전히 하나예요. 당겨서는 떨어지지 않아요."
-                    : " — 아직 당기면 떨어져요."
-                }`}
-            </p>
-          </fieldset>
-        )}
         <label className="view-toggle">
           <input type="checkbox" checked={diagnosticsEnabled} onChange={(event) => toggleDiagnostics(event.target.checked)} />
           진단 보기

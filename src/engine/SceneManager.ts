@@ -121,6 +121,8 @@ export class SceneManager {
     this.setupGround();
 
     this.setupJellies();
+    // Elastic to begin with, so nothing sticks or mixes until clay is chosen.
+    this.setShapeRelaxationEnabled(this.session.shapeRelaxationEnabled);
     this.onVisibilityChange();
     document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
@@ -430,8 +432,17 @@ export class SceneManager {
     this.session.setBondingEnabled(enabled);
   }
 
+  /**
+   * Switches the jelly between elastic and clay.
+   *
+   * Sticking and colour mixing belong to clay: elastic jelly springs back and
+   * keeps its own colour, so the two settings follow the material rather than
+   * being separate switches.
+   */
   setShapeRelaxationEnabled(enabled: boolean): void {
     this.session.setShapeRelaxationEnabled(enabled);
+    this.session.setBondingEnabled(enabled);
+    this.colorMixingEnabled = enabled;
   }
 
   /** Index of the jelly under these client coordinates, or null for none. */
@@ -454,16 +465,28 @@ export class SceneManager {
     return index === -1 ? null : index;
   }
 
-  /** Repaints one jelly, discarding whatever colour it had mixed. */
+  /**
+   * Repaints the jelly, discarding whatever colour it had mixed.
+   *
+   * Jellies bonded into one lump are repainted together: once they read as a
+   * single body, colouring half of it would be surprising.
+   */
   setJellyColor(index: number, appearance: JellyAppearance): void {
-    const jelly = this.jellies[index];
-    if (!jelly) return;
+    const target = this.bodies[index];
+    if (!target) return;
 
-    jelly.setAppearance(appearance);
-    this.colorField.assign(
-      this.bodies[index].lattice.getParticles(),
-      jelly.appearanceColor,
-    );
+    const component = this.physicsWorld.componentIdOf(target.bodyId);
+
+    this.bodies.forEach((body, i) => {
+      if (this.physicsWorld.componentIdOf(body.bodyId) !== component) return;
+
+      const jelly = this.jellies[i];
+      if (!jelly) return;
+
+      jelly.setAppearance(appearance);
+      this.colorField.assign(body.lattice.getParticles(), jelly.appearanceColor);
+    });
+
     this.repaintJellies();
     this.render();
   }
