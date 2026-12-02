@@ -271,9 +271,13 @@ export class SharedWorld {
     this.stepMs = this.session.lastStepMs;
 
     const world = this.session.simulation.world;
+    // A jelly that cannot grow any further does not eat: the morsel would
+    // vanish for nothing and is worth more left for someone else.
     const fed = this.pieces.collect(
       world,
-      this.session.simulation.bodies.map((body) => body.bodyId),
+      this.session.simulation.bodies
+        .map((body) => body.bodyId)
+        .filter((bodyId) => !this.growth.isFull(bodyId)),
     );
 
     for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);

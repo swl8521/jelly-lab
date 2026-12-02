@@ -519,6 +519,26 @@ describe("growing on the morsels in the room", () => {
     expect(world.snapshot().pieces.map((piece) => piece.id)).toEqual(ids);
   }, 20000);
 
+  it("stops eating once it is full, and leaves the morsels where they are", () => {
+    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    world.addJelly("mine");
+
+    // Every morsel lands on this jelly, so it fills up in a few seconds.
+    for (let i = 0; i < 60 * 20; i++) world.advance(1 / 60);
+
+    const full = world.snapshot();
+    expect(full.bodies[0].fed).toBe(full.piecesToFull);
+    expect(full.bodies[0].scale).toBeCloseTo(full.scaleLimit, 3);
+
+    const ids = full.pieces.map((piece) => piece.id);
+    for (let i = 0; i < 60; i++) world.advance(1 / 60);
+    const later = world.snapshot();
+
+    // Eating them for nothing would clear the floor for everyone else.
+    expect(later.pieces.map((piece) => piece.id)).toEqual(ids);
+    expect(later.bodies[0].fed).toBe(full.bodies[0].fed);
+  }, 30000);
+
   it("scatters a fresh floor on reset", () => {
     const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
     world.addJelly("mine");

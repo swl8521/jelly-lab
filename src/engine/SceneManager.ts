@@ -504,9 +504,13 @@ export class SceneManager {
     if (!this.sharedBuffer) {
       this.growth.advance(this.physicsWorld, dt, DEMO_BODY_COLLISION_RADIUS);
 
+      // A jelly that cannot grow any further does not eat: the morsel would
+      // vanish for nothing and is worth more left for another jelly.
       const fed = this.pieces.collect(
         this.physicsWorld,
-        this.bodies.map((body) => body.bodyId),
+        this.bodies
+          .map((body) => body.bodyId)
+          .filter((bodyId) => !this.growth.isFull(bodyId)),
       );
 
       for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);

@@ -273,7 +273,7 @@ export default function SharedViewer() {
           </div>
           <p className="lab-help">
             {myBody.fed >= snapshot.piecesToFull
-              ? "다 자랐어요. 더 먹어도 커지지 않아요."
+              ? "다 자랐어요. 남은 조각은 다른 젤리 몫이에요."
               : `먹은 조각 ${myBody.fed} / ${snapshot.piecesToFull}`}
           </p>
         </div>
