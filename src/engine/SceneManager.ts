@@ -57,6 +57,12 @@ export class SceneManager {
       this.repaintJellies();
     }
 
+    // The lab always keeps one jelly, so an empty room has a spare slot left
+    // over. Hide it rather than leave the last shape standing there.
+    this.jellies.forEach((jelly, index) => {
+      jelly.mesh.visible = index < bodies.length;
+    });
+
     bodies.forEach((body, index) => {
       const particles = this.bodies[index]?.lattice.getParticles();
       if (!particles) return;

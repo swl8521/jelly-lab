@@ -17,6 +17,12 @@ export class SimulationSession {
   simulation = createDemoSimulation();
   /** Jellies in the world. There is no jelly-to-jelly collision yet. */
   jellyCount = 1;
+  /**
+   * How few jellies the scene may hold. The lab always keeps one so there is
+   * something to play with; the shared room starts empty and fills up with
+   * whatever people bring.
+   */
+  minimumJellies = 1;
   preset: MaterialPreset = "standard";
   /** The compliance actually in use. Equals the preset's values until the user edits them. */
   material: MaterialSettings = materialOf("standard");
@@ -200,7 +206,7 @@ export class SimulationSession {
 
   /** Takes one jelly out, leaving the rest as they are. */
   removeJelly(index: number): boolean {
-    if (this.simulation.bodies.length <= 1) return false;
+    if (this.simulation.bodies.length <= this.minimumJellies) return false;
 
     const [removed] = this.simulation.bodies.splice(index, 1);
     if (!removed) return false;

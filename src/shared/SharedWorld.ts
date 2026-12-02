@@ -40,6 +40,12 @@ export class SharedWorld {
   private step = 0;
   private stepMs = 0;
 
+  constructor() {
+    // The room belongs to whoever is in it: it starts with nothing of its own.
+    this.session.minimumJellies = 0;
+    this.session.removeJelly(0);
+  }
+
   /** The number other clients see for this token, assigned on first sight. */
   ownerNumber(token: string): number {
     const existing = this.ownerNumbers.get(token);
@@ -97,8 +103,9 @@ export class SharedWorld {
 
   /** Starts the room over. Everything owned is released with it. */
   reset(): void {
-    // Back to the room's own single jelly, not however many were added.
+    // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
+    this.session.removeJelly(0);
     this.ownerByBody.clear();
     this.epoch++;
     this.step = 0;

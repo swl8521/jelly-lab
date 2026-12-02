@@ -96,8 +96,9 @@ it("lets a client add and take back its own jelly", async () => {
 
   expect((await add()).status).toBe(204);
 
-  const withMine = await readSnapshot(reader, (s) => s.bodies.length === 2);
-  expect(withMine.bodies[1].owner).toBe(hello.you);
+  // The room starts empty, so this is the only jelly in it.
+  const withMine = await readSnapshot(reader, (s) => s.bodies.length === 1);
+  expect(withMine.bodies[0].owner).toBe(hello.you);
 
   // One each, so the room stays usable.
   expect((await add()).status).toBe(409);
@@ -107,7 +108,7 @@ it("lets a client add and take back its own jelly", async () => {
   });
   expect(remove.status).toBe(204);
 
-  await readSnapshot(reader, (s) => s.bodies.length === 1);
+  await readSnapshot(reader, (s) => s.bodies.length === 0);
   await reader.cancel();
 }, 10000);
 

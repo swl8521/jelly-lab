@@ -8,6 +8,8 @@ describe("authoritative shared world", () => {
     const world = new SharedWorld();
     world.advance(1 / 60);
 
+    world.addJelly("token-a");
+
     const a = world.snapshot();
     const b = world.snapshot();
 
@@ -51,17 +53,20 @@ describe("who owns which jelly", () => {
     expect(world.ownerNumber("token-a")).toBe(mine);
   });
 
-  it("marks a jelly with its owner and leaves the room's own unowned", () => {
+  it("starts empty and holds only what people bring", () => {
     const world = new SharedWorld();
 
-    expect(world.snapshot().bodies[0].owner).toBe(0);
+    // Nothing of the room's own, so an empty room looks empty.
+    expect(world.jellyCount).toBe(0);
+    expect(world.snapshot().bodies).toEqual([]);
+    expect(isSharedSnapshot(world.snapshot())).toBe(true);
 
     const added = world.addJelly("token-a");
     expect(added).not.toBeNull();
 
     const bodies = world.snapshot().bodies;
-    expect(bodies).toHaveLength(2);
-    expect(bodies[1].owner).toBe(world.ownerNumber("token-a"));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].owner).toBe(world.ownerNumber("token-a"));
   });
 
   it("never sends the token itself", () => {
@@ -110,7 +115,7 @@ describe("who owns which jelly", () => {
     world.reset();
 
     expect(world.countOwnedBy("token-a")).toBe(0);
-    expect(world.jellyCount).toBe(1);
+    expect(world.jellyCount).toBe(0);
     // A returning client keeps its number, so its colour does not jump.
     expect(world.ownerNumber("token-a")).toBe(1);
   });
@@ -119,6 +124,7 @@ describe("who owns which jelly", () => {
 describe("running the view between snapshots", () => {
   it("interpolates by body, holds on disconnection and snaps resets", () => {
     const world = new SharedWorld();
+    world.addJelly("token-a");
     const a = world.snapshot();
     const b = {
       ...world.snapshot(),
@@ -139,14 +145,16 @@ describe("running the view between snapshots", () => {
     world.reset();
     const reset = world.snapshot();
     buffer.push(reset, 1000);
-    expect(buffer.sample(1000)?.[0].positions).toEqual(reset.bodies[0].positions);
+    // Starting over empties the room, so there is nothing left to draw.
+    expect(buffer.sample(1000)).toEqual([]);
   });
 
   it("shows a jelly that just arrived where it is, not where another was", () => {
     const world = new SharedWorld();
+    world.addJelly("token-a");
     const before = world.snapshot();
 
-    world.addJelly("token-a");
+    world.addJelly("token-b");
     const after = world.snapshot();
 
     const buffer = new SnapshotBuffer();
