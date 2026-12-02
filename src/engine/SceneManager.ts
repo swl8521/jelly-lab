@@ -26,12 +26,13 @@ export class SceneManager {
     this.sharedBuffer = new SnapshotBuffer();
     this.physicsExcluded = true;
     this.pointerInteraction.setEnabled(false);
-    // Nothing is shown until the room says what it holds. The scene always
-    // keeps one local jelly, and without this it flashes on screen before the
-    // first snapshot arrives to hide it.
     this.sharedOwners = "";
-    for (const jelly of this.jellies) jelly.mesh.visible = false;
-    for (const visualizer of this.particleVisualizers) visualizer.mesh.visible = false;
+
+    // The scene holds only what the room says it holds. The lab keeps a jelly
+    // of its own so there is always something to play with; here that one
+    // would appear for the moment before the first snapshot arrives.
+    this.session.minimumJellies = 0;
+    while (this.jellies.length > 0) this.removeJelly(this.jellies.length - 1);
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
@@ -46,7 +47,7 @@ export class SceneManager {
    * reapplied whenever the owners change rather than every frame.
    */
   private applySharedBodies(bodies: readonly SharedBodySnapshot[]): void {
-    while (this.jellies.length > Math.max(1, bodies.length)) {
+    while (this.jellies.length > bodies.length) {
       this.removeJelly(this.jellies.length - 1);
     }
     while (this.jellies.length < bodies.length) {
@@ -64,12 +65,6 @@ export class SceneManager {
 
       this.repaintJellies();
     }
-
-    // The lab always keeps one jelly, so an empty room has a spare slot left
-    // over. Hide it rather than leave the last shape standing there.
-    this.jellies.forEach((jelly, index) => {
-      jelly.mesh.visible = index < bodies.length;
-    });
 
     bodies.forEach((body, index) => {
       const particles = this.bodies[index]?.lattice.getParticles();
