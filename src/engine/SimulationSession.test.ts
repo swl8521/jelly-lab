@@ -4,6 +4,7 @@ import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { createDemoSimulation } from "../physics/createDemoSimulation";
 import { PhysicsDiagnostics } from "../physics/diagnostics/PhysicsDiagnostics";
 import { RECORD_FORMAT_VERSION } from "../physics/diagnostics/RunMetadata";
+import { complianceLimits, materialOf } from "../physics/materialPresets";
 
 describe("Simulation session", () => {
   it.each(["push", "spin"] as const)("restarts %s experiments from identical positions and velocities", (kind) => {
@@ -232,5 +233,56 @@ describe("Simulation session", () => {
     expect(session.startExperiment("push")).toBe(true);
     expect(session.describeRun().experiment).toBe("push");
     expect(session.describeRun().runId).not.toBe(spin.runId);
+  });
+  it("applies a custom material, records it, and returns to the preset on request", () => {
+    const session = new SimulationSession();
+    session.reset("firm");
+    expect(session.isCustomMaterial).toBe(false);
+    const presetRunId = session.runId;
+
+    session.setMaterial({ ...materialOf("firm"), structural: 0.004, bending: 0.02 });
+    expect(session.isCustomMaterial).toBe(true);
+    expect(session.preset).toBe("firm");
+    expect(session.material.structural).toBe(0.004);
+    expect(session.material.shear).toBe(materialOf("firm").shear);
+    // Changing the material restarts the run, like a preset change does.
+    expect(session.runId).not.toBe(presetRunId);
+    expect(session.simulation.constraints.structural[0].compliance).toBe(0.004);
+    expect(session.simulation.constraints.bending[0].compliance).toBe(0.02);
+
+    const custom = session.describeRun();
+    expect(custom.preset).toBe("custom");
+    expect(custom.complianceStructural).toBe(0.004);
+    expect(custom.complianceBending).toBe(0.02);
+    expect(custom.complianceShear).toBe(materialOf("firm").shear);
+
+    // "처음으로" keeps the user's values; only restorePreset gives the preset back.
+    session.reset();
+    expect(session.isCustomMaterial).toBe(true);
+    expect(session.material.structural).toBe(0.004);
+
+    session.restorePreset();
+    expect(session.isCustomMaterial).toBe(false);
+    expect(session.material).toEqual(materialOf("firm"));
+    expect(session.simulation.constraints.structural[0].compliance).toBe(materialOf("firm").structural);
+    expect(session.describeRun().preset).toBe("firm");
+  });
+
+  it("clamps custom values to the tested range and switches cleanly between presets", () => {
+    const session = new SimulationSession();
+    session.setMaterial({ structural: 99, shear: 0, bending: 0, volume: 0 });
+    expect(session.material.structural).toBe(complianceLimits.structural.max);
+    expect(session.material.shear).toBe(complianceLimits.shear.min);
+    expect(session.material.bending).toBe(complianceLimits.bending.min);
+    expect(session.isCustomMaterial).toBe(true);
+
+    // Picking another preset drops the custom values entirely.
+    session.reset("soft");
+    expect(session.isCustomMaterial).toBe(false);
+    expect(session.material).toEqual(materialOf("soft"));
+    expect(session.describeRun().preset).toBe("soft");
+    const particles = session.simulation.world.getParticles();
+    session.advance(1);
+    expect(particles.every((particle) => Number.isFinite(particle.position.y))).toBe(true);
   });
 });
