@@ -26,6 +26,8 @@ function App() {
   const [jellyCount, setJellyCount] = useState(1);
   const [clayMode, setClayMode] = useState(false);
   const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
+  // Small screens have little room left once the panel is open.
+  const [panelOpen, setPanelOpen] = useState(true);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [slots, setSlots] = useState<{ A: RunSummary | null; B: RunSummary | null }>({ A: null, B: null });
 
@@ -149,7 +151,20 @@ function App() {
           </div>
         </>
       )}
-      <section className="lab-panel" aria-labelledby="lab-title">
+      <button
+        type="button"
+        className="panel-toggle"
+        aria-expanded={panelOpen}
+        aria-controls="lab-panel"
+        onClick={() => setPanelOpen((open) => !open)}
+      >
+        {panelOpen ? "조작판 숨기기" : "조작판 열기"}
+      </button>
+      <section
+        id="lab-panel"
+        className={`lab-panel${panelOpen ? "" : " is-hidden"}`}
+        aria-labelledby="lab-title"
+      >
         <div className="lab-heading">
           <div>
             <p className="lab-eyebrow">JELLY LAB</p>

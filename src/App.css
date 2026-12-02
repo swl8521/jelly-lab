@@ -189,3 +189,36 @@
   opacity: 0;
   cursor: pointer;
 }
+
+.color-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  vertical-align: middle;
+  box-shadow: 0 0 0 1px rgba(104, 120, 140, 0.35);
+}
+
+/* The panel can be folded away; only worth offering where space is tight. */
+.panel-toggle { display: none; }
+
+@media (max-width: 600px), (max-height: 500px) {
+  .panel-toggle {
+    display: block;
+    position: fixed;
+    z-index: 12;
+    top: 12px;
+    left: 12px;
+    padding: 9px 13px;
+    border: 1px solid rgba(104, 120, 140, 0.25);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .lab-panel.is-hidden { display: none; }
+}
