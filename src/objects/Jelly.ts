@@ -11,6 +11,7 @@ import type { ParticleColorField, Rgb } from "./ParticleColorField";
 
 /** Surface and inner-glow colors of one jelly. */
 export interface JellyAppearance {
+  label: string;
   color: number;
   attenuationColor: number;
 }
@@ -20,8 +21,11 @@ export interface JellyAppearance {
  * Per-particle color mixing is a later step; this is the per-jelly tier.
  */
 export const jellyAppearances: readonly JellyAppearance[] = [
-  { color: 0xea86ad, attenuationColor: 0xe86b9e },
-  { color: 0x7fc8d8, attenuationColor: 0x5aa9c4 },
+  { label: "분홍", color: 0xea86ad, attenuationColor: 0xe86b9e },
+  { label: "하늘", color: 0x7fc8d8, attenuationColor: 0x5aa9c4 },
+  { label: "노랑", color: 0xf0d58c, attenuationColor: 0xe6c05f },
+  { label: "연두", color: 0xa8d8a0, attenuationColor: 0x83c078 },
+  { label: "보라", color: 0xb9a3df, attenuationColor: 0x9a7fcd },
 ];
 
 export function jellyAppearanceOf(index: number): JellyAppearance {
@@ -159,6 +163,15 @@ export class Jelly {
     );
 
     return true;
+  }
+
+  /** Repaints the jelly in another colour, discarding whatever it had mixed. */
+  setAppearance(appearance: JellyAppearance): void {
+    this.baseColor.set(appearance.color);
+    this.attenuationBase.set(appearance.attenuationColor);
+    this.mesh.material.attenuationColor.copy(this.attenuationBase);
+    // Force the next repaint: the field's version has not changed by itself.
+    this.lastColorVersion = -1;
   }
 
   dispose(): void {

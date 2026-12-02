@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { jellyAppearanceOf } from "../objects/Jelly";
+import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
@@ -22,6 +22,8 @@ export class SceneManager {
   private jellies: Jelly[] = [];
   private colorField = new ParticleColorField();
   private colorMixingEnabled = true;
+  private readonly pickRaycaster = new THREE.Raycaster();
+  private readonly pickPointer = new THREE.Vector2();
   private readonly controls: OrbitControls;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
 
@@ -430,6 +432,40 @@ export class SceneManager {
 
   setShapeRelaxationEnabled(enabled: boolean): void {
     this.session.setShapeRelaxationEnabled(enabled);
+  }
+
+  /** Index of the jelly under these client coordinates, or null for none. */
+  pickJellyAt(clientX: number, clientY: number): number | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+
+    this.pickPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pickPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+    this.pickRaycaster.setFromCamera(this.pickPointer, this.camera);
+
+    const hit = this.pickRaycaster.intersectObjects(
+      this.jellies.map((jelly) => jelly.mesh),
+      false,
+    )[0];
+
+    if (!hit) return null;
+
+    const index = this.jellies.findIndex((jelly) => jelly.mesh === hit.object);
+    return index === -1 ? null : index;
+  }
+
+  /** Repaints one jelly, discarding whatever colour it had mixed. */
+  setJellyColor(index: number, appearance: JellyAppearance): void {
+    const jelly = this.jellies[index];
+    if (!jelly) return;
+
+    jelly.setAppearance(appearance);
+    this.colorField.assign(
+      this.bodies[index].lattice.getParticles(),
+      jelly.appearanceColor,
+    );
+    this.repaintJellies();
+    this.render();
   }
 
   releaseBonds(): void {

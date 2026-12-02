@@ -118,3 +118,57 @@
   .lab-panel { top: auto; bottom: 8px; max-height: 50%; }
   .diagnostics-panel { max-height: 35%; }
 }
+
+/* Right-click menu on a jelly. */
+.context-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.jelly-context-menu {
+  position: fixed;
+  z-index: 21;
+  min-width: 11rem;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(104, 120, 140, 0.25);
+  box-shadow: 0 0.75rem 1.5rem rgba(40, 52, 68, 0.18);
+}
+
+.context-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #3d4a5c;
+}
+
+.color-options {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.color-swatch {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(104, 120, 140, 0.35);
+  cursor: pointer;
+}
+
+.color-swatch:hover,
+.color-swatch:focus-visible {
+  transform: scale(1.12);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

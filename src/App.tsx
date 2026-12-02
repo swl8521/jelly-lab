@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
-import {
-  adjustableCompliances, complianceLabels, complianceLimits, materialOf, materialPresets,
-  type AdjustableCompliance, type MaterialPreset, type MaterialSettings,
-} from "./physics/materialPresets";
+import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
+import { jellyAppearances } from "./objects/Jelly";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PhysicsRecord } from "./physics/diagnostics/PhysicsRecorder";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
@@ -21,16 +19,14 @@ function App() {
   const [frictionEnabled, setFrictionEnabled] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
-  const [bodyCollisionEnabled, setBodyCollisionEnabled] = useState(true);
   const [bondingEnabled, setBondingEnabled] = useState(true);
   const [colorMixingEnabled, setColorMixingEnabled] = useState(true);
   const [clayMode, setClayMode] = useState(false);
+  const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
   const [polledBonds, setBondState] = useState({ count: 0, maturity: 0 });
   // Nothing can be bonded unless bonding is on with more than one jelly, and
   // the poll below stops in that case, so the last value must not linger.
   const bondState = jellyCount > 1 && bondingEnabled ? polledBonds : { count: 0, maturity: 0 };
-  const [material, setMaterialState] = useState<MaterialSettings>(() => materialOf("standard"));
-  const [custom, setCustom] = useState(false);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [slots, setSlots] = useState<{ A: RunSummary | null; B: RunSummary | null }>({ A: null, B: null });
 
@@ -82,32 +78,58 @@ function App() {
   }
 
   function selectPreset(next: MaterialPreset) {
-    if (next === preset && !custom) return;
+    if (next === preset) return;
     canvasRef.current?.reset(next);
-    syncMaterial();
     setPreset(next);
   }
 
-  // The session owns the values, so read them back after every change.
-  function syncMaterial() {
-    const current = canvasRef.current?.getMaterial();
-    if (current) setMaterialState(current);
-    setCustom(canvasRef.current?.isCustomMaterial() ?? false);
-  }
-
-  function changeCompliance(key: AdjustableCompliance, value: number) {
-    canvasRef.current?.setMaterial({ ...material, [key]: value });
-    syncMaterial();
-  }
-
-  function restorePreset() {
-    canvasRef.current?.restorePreset();
-    syncMaterial();
+  function selectClay(next: boolean) {
+    if (next === clayMode) return;
+    setClayMode(next);
+    canvasRef.current?.setShapeRelaxationEnabled(next);
   }
 
   return (
     <main className="app">
-      <JellyCanvas ref={canvasRef} onDiagnostics={setDiagnostic} />
+      <JellyCanvas
+        ref={canvasRef}
+        onDiagnostics={setDiagnostic}
+        onJellyContextMenu={(jelly, x, y) => {
+          setColorMenu(jelly === null ? null : { jelly, x, y });
+        }}
+      />
+      {colorMenu && (
+        <>
+          {/* Clicking anywhere else closes the menu. */}
+          <div className="context-backdrop" onPointerDown={() => setColorMenu(null)} />
+          <div
+            className="jelly-context-menu"
+            style={{ left: colorMenu.x, top: colorMenu.y }}
+            role="menu"
+            aria-label="젤리 색 고르기"
+          >
+            <p className="context-title">색 바꾸기</p>
+            <div className="color-options">
+              {jellyAppearances.map((appearance) => (
+                <button
+                  key={appearance.label}
+                  type="button"
+                  role="menuitem"
+                  className="color-swatch"
+                  style={{ background: `#${appearance.color.toString(16).padStart(6, "0")}` }}
+                  onClick={() => {
+                    canvasRef.current?.setJellyColor(colorMenu.jelly, appearance);
+                    setColorMenu(null);
+                  }}
+                >
+                  <span className="visually-hidden">{appearance.label}</span>
+                </button>
+              ))}
+            </div>
+            <p className="lab-help">섞인 색은 지워지고 고른 색으로 돌아가요.</p>
+          </div>
+        </>
+      )}
       <section className="lab-panel" aria-labelledby="lab-title">
         <div className="lab-heading">
           <div>
@@ -123,12 +145,12 @@ function App() {
           <legend>젤리의 탄성</legend>
           <div className="preset-options">
             {(Object.keys(materialPresets) as MaterialPreset[]).map((id) => (
-              <label className={`preset-option${preset === id && !custom ? " is-selected" : ""}`} key={id}>
+              <label className={`preset-option${preset === id ? " is-selected" : ""}`} key={id}>
                 <input
                   type="radio"
                   name="material"
                   value={id}
-                  checked={preset === id && !custom}
+                  checked={preset === id}
                   onChange={() => selectPreset(id)}
                 />
                 <span>{materialPresets[id].label}</span>
@@ -137,51 +159,39 @@ function App() {
           </div>
         </fieldset>
         <p className="material-description">
-          {custom ? "직접 정한 값으로 움직여요." : materialPresets[preset].description}
+          {materialPresets[preset].description}
         </p>
         <p className="preset-note">탄성을 바꾸면 처음 위치에서 다시 시작해요.</p>
-        <details className="advanced-material">
-          <summary>직접 조절{custom ? " (사용 중)" : ""}</summary>
-          <p className="lab-help">
-            값이 클수록 부드러워요. 바꾸면 처음 위치에서 다시 시작해요.
-            범위는 안정성을 확인한 구간으로 제한돼요.
-          </p>
-          {adjustableCompliances.map((key) => {
-            const { min, max } = complianceLimits[key];
-            // Log scale: one slider step is a constant ratio, not a constant amount.
-            const position = Math.log10(material[key] / min) / Math.log10(max / min);
-            return (
-              <label className="compliance-slider" key={key}>
-                <span>{complianceLabels[key]}</span>
+        <fieldset className="material-picker">
+          <legend>젤리의 재질</legend>
+          <div className="preset-options">
+            {([
+              ["기본", false, "눌러도 원래 모양으로 돌아와요."],
+              ["찰흙", true, "눌린 모양을 기억하고, 붙으면 하나로 뭉쳐요."],
+            ] as const).map(([label, clay]) => (
+              <label className={`preset-option${clayMode === clay ? " is-selected" : ""}`} key={label}>
                 <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={position}
-                  aria-label={`${complianceLabels[key]} compliance`}
-                  onChange={(event) => changeCompliance(
-                    key, min * (max / min) ** Number(event.target.value),
-                  )}
+                  type="radio"
+                  name="jelly-matter"
+                  checked={clayMode === clay}
+                  onChange={() => selectClay(clay)}
                 />
-                <output>{material[key].toExponential(1)}</output>
+                <span>{label}</span>
               </label>
-            );
-          })}
-          <button type="button" disabled={!custom} onClick={restorePreset}>
-            {materialPresets[preset].label} 값으로 되돌리기
-          </button>
-          <p className="lab-help">
-            체적 compliance는 거리 제약과 단위가 달라 같은 슬라이더로 다루지 않아요. 0으로 둡니다.
-          </p>
-        </details>
+            ))}
+          </div>
+        </fieldset>
+        <p className="material-description">
+          {clayMode
+            ? "눌린 모양을 기억하고, 붙으면 하나로 뭉쳐요."
+            : "눌러도 원래 모양으로 돌아와요."}
+        </p>
         <div className="playback-controls">
           <label htmlFor="jelly-count">젤리 수</label>
           <select id="jelly-count" value={jellyCount} onChange={(event) => {
             const count = Number(event.target.value);
             canvasRef.current?.setJellyCount(count);
             setJellyCount(count);
-            syncMaterial();
           }}>
             {Array.from({ length: MAX_DEMO_JELLY_COUNT }, (_, i) => i + 1).map((count) => (
               <option key={count} value={count}>{count}개</option>
@@ -193,13 +203,6 @@ function App() {
             ? "서로 떨어진 자리에서 시작해요. 하나를 끌어다 붙여 보세요."
             : "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."}
         </p>
-        <label className="view-toggle">
-          <input type="checkbox" checked={clayMode} onChange={(event) => {
-            setClayMode(event.target.checked);
-            canvasRef.current?.setShapeRelaxationEnabled(event.target.checked);
-          }} />
-          찰흙처럼 (모양을 기억하지 않아요)
-        </label>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
             {paused ? "계속하기" : "일시정지"}
@@ -224,14 +227,6 @@ function App() {
         <p className="lab-help">
           {paused ? "한 스텝은 1/60초씩 진행해요. 카메라도 돌려 살펴보세요." : "젤리는 드래그로, 카메라는 빈 공간을 드래그해 움직여요."}
         </p>
-        <fieldset className="experiment-controls">
-          <legend>반복 실험</legend>
-          <div className="lab-actions">
-            <button type="button" disabled={paused} onClick={() => canvasRef.current?.startExperiment("push")}>밀기 낙하</button>
-            <button type="button" disabled={paused} onClick={() => canvasRef.current?.startExperiment("spin")}>회전 낙하</button>
-          </div>
-          <p className="lab-help">처음 위치에서 같은 자극으로 다시 시작해요.</p>
-        </fieldset>
         <label className="view-toggle">
           <input type="checkbox" checked={frictionEnabled} onChange={(event) => {
             setFrictionEnabled(event.target.checked);
@@ -243,14 +238,7 @@ function App() {
           <fieldset className="experiment-controls">
             <legend>젤리끼리</legend>
             <label className="view-toggle">
-              <input type="checkbox" checked={bodyCollisionEnabled} onChange={(event) => {
-                setBodyCollisionEnabled(event.target.checked);
-                canvasRef.current?.setBodyCollisionEnabled(event.target.checked);
-              }} />
-              부딪히기
-            </label>
-            <label className="view-toggle">
-              <input type="checkbox" checked={bondingEnabled} disabled={!bodyCollisionEnabled} onChange={(event) => {
+              <input type="checkbox" checked={bondingEnabled} onChange={(event) => {
                 setBondingEnabled(event.target.checked);
                 canvasRef.current?.setBondingEnabled(event.target.checked);
               }} />
@@ -263,14 +251,6 @@ function App() {
               }} />
               색 섞이기
             </label>
-            <div className="lab-actions">
-              <button type="button" disabled={bondState.count === 0} onClick={() => {
-                canvasRef.current?.releaseBonds();
-                setBondState({ count: 0, maturity: 0 });
-              }}>
-                떼어내기
-              </button>
-            </div>
             <p className="lab-help">
               {bondState.count === 0
                 ? "닿으면 약하게 붙고, 붙어 있는 동안 점점 단단해져요."

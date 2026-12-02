@@ -5,6 +5,7 @@ import type { MaterialPreset, MaterialSettings } from "../physics/materialPreset
 import type { PlaybackSpeed, ExperimentKind } from "../engine/SimulationSession";
 import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import type { RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
+import type { JellyAppearance } from "../objects/Jelly";
 
 export interface JellyCanvasHandle {
   setPaused(paused: boolean): void;
@@ -23,6 +24,7 @@ export interface JellyCanvasHandle {
   setBondingEnabled(enabled: boolean): void;
   setColorMixingEnabled(enabled: boolean): void;
   setShapeRelaxationEnabled(enabled: boolean): void;
+  setJellyColor(index: number, appearance: JellyAppearance): void;
   releaseBonds(): void;
   getBondState(): { count: number; maturity: number };
   setPlaybackSpeed(speed: PlaybackSpeed): void;
@@ -33,12 +35,22 @@ export interface JellyCanvasHandle {
 
 interface JellyCanvasProps {
   onDiagnostics: (record: PhysicsRecord | null) => void;
+  /** Right click on a jelly: index and where to put the menu. */
+  onJellyContextMenu?: (jelly: number | null, x: number, y: number) => void;
 }
 
-const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function JellyCanvas({ onDiagnostics }, ref) {
+const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function JellyCanvas(
+  { onDiagnostics, onJellyContextMenu }, ref,
+) {
   const containerRef = useRef<HTMLDivElement>(null);
   const managerRef = useRef<SceneManager | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  // Held in a ref so a new callback identity does not rebuild the whole scene.
+  const contextMenuRef = useRef(onJellyContextMenu);
+
+  useEffect(() => {
+    contextMenuRef.current = onJellyContextMenu;
+  }, [onJellyContextMenu]);
 
   useImperativeHandle(ref, () => ({
     setPaused: (paused) => managerRef.current?.setPaused(paused),
@@ -57,6 +69,7 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     setBondingEnabled: (enabled) => managerRef.current?.setBondingEnabled(enabled),
     setColorMixingEnabled: (enabled) => managerRef.current?.setColorMixingEnabled(enabled),
     setShapeRelaxationEnabled: (enabled) => managerRef.current?.setShapeRelaxationEnabled(enabled),
+    setJellyColor: (index, appearance) => managerRef.current?.setJellyColor(index, appearance),
     releaseBonds: () => managerRef.current?.releaseBonds(),
     getBondState: () => managerRef.current?.getBondState() ?? { count: 0, maturity: 0 },
     setPlaybackSpeed: (speed) => managerRef.current?.setPlaybackSpeed(speed),
@@ -93,7 +106,21 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
 
     resizeObserver.observe(container);
 
+    // Right click picks the jelly under the pointer. OrbitControls has panning
+    // off, so the right button is free.
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      contextMenuRef.current?.(
+        sceneManager.pickJellyAt(event.clientX, event.clientY),
+        event.clientX,
+        event.clientY,
+      );
+    };
+
+    container.addEventListener("contextmenu", onContextMenu);
+
     return () => {
+      container.removeEventListener("contextmenu", onContextMenu);
       resizeObserver.disconnect();
       sceneManager.dispose();
       managerRef.current = null;

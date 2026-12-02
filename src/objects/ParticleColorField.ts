@@ -61,6 +61,14 @@ export class ParticleColorField {
     return this._version;
   }
 
+  /** Resets these particles to one colour, discarding what they had mixed. */
+  assign(particles: readonly Particle[], color: Rgb): void {
+    for (const particle of particles) {
+      this.colors.set(particle, { ...color });
+    }
+    this._version++;
+  }
+
   colorOf(particle: Particle): Rgb | undefined {
     return this.colors.get(particle);
   }
