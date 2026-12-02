@@ -98,6 +98,11 @@ bash server/scripts/deploy.sh
 스크립트는 코드를 받은 뒤 린트와 테스트, 빌드를 모두 통과해야 PM2를 갱신한다.
 마지막에 `/healthz`와 `/`를 다시 검사한다.
 
+PM2 주의: `pm2 startOrReload`는 이미 등록된 프로세스의 `script` 경로를 갱신하지 않는다.
+진입점 파일을 바꾸면 옛 파일이 계속 실행되고, 프로세스는 `online`으로 보이면서 포트는
+열리지 않을 수 있다. 배포 스크립트가 경로가 다를 때 `pm2 delete` 후 다시 띄우도록 처리한다.
+수동으로 겪었다면 `pm2 delete jelly-lab-web && pm2 start ecosystem.config.cjs && pm2 save`로 푼다.
+
 문제가 생기면 `pm2 logs jelly-lab-web`을 먼저 확인한다. 이전 커밋으로 되돌릴 때는
 복구할 커밋을 명시적으로 체크아웃한 뒤 같은 배포 스크립트를 실행한다.
 

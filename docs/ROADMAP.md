@@ -56,10 +56,9 @@
 - [x] 링크 미리보기용 `meta description`·OG·theme-color
 - [x] 서버 접속·환경 점검: SSH 키 인증 가능, pm2·cloudflared·node 준비됨,
   포트 3200 비어 있음, 터널은 대시보드 관리형
-- [ ] **저장소 접근 방식 결정** (비공개 유지 + 배포 키 권장). 서버에 GitHub 자격 증명이 없어
-  현재 상태로는 clone이 되지 않는다
-- [ ] 로컬 커밋을 `origin`에 푸시
-- [ ] **서버에서 실제 배포 실행** (`bash server/scripts/deploy.sh`)
+- [x] 저장소 접근 방식 결정: **공개 전환**. 서버에서 익명 clone 가능 확인
+- [x] `origin`에 푸시
+- [x] **서버에서 실제 배포 실행**: `/healthz` `ok`, `/` 200 확인 (2026-12-02)
 - [ ] Zero Trust에 `jelly` 공개 호스트명 등록과 도메인 확인
 - [ ] 공개 주소에서 낙하·잡기·리셋·진단·모바일 드래그 확인
 - [ ] OG 이미지와 LICENSE 파일 결정

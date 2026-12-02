@@ -39,6 +39,26 @@ npm run build
 
 echo "▶ pm2 reload"
 mkdir -p "$REPO_DIR/logs"
+
+# startOrReload는 이미 등록된 프로세스의 script 경로를 갱신하지 않는다.
+# 진입점이 바뀐 배포에서 옛 파일이 계속 실행되므로, 다를 때만 지우고 새로 띄운다.
+EXPECTED_SCRIPT="$REPO_DIR/server/start.mjs"
+RUNNING_SCRIPT="$(pm2 jlist 2>/dev/null | node -e '
+let input = "";
+process.stdin.on("data", (chunk) => { input += chunk; });
+process.stdin.on("end", () => {
+  try {
+    const app = JSON.parse(input).find((item) => item.name === "jelly-lab-web");
+    console.log(app ? app.pm2_env.pm_exec_path : "");
+  } catch { console.log(""); }
+});
+')"
+
+if [ -n "$RUNNING_SCRIPT" ] && [ "$RUNNING_SCRIPT" != "$EXPECTED_SCRIPT" ]; then
+  echo "  진입점이 바뀌었습니다: $RUNNING_SCRIPT -> $EXPECTED_SCRIPT"
+  pm2 delete jelly-lab-web
+fi
+
 pm2 startOrReload ecosystem.config.cjs --update-env
 pm2 save
 
