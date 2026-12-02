@@ -22,6 +22,7 @@ export interface JellyCanvasHandle {
   setBodyCollisionEnabled(enabled: boolean): void;
   setBondingEnabled(enabled: boolean): void;
   setColorMixingEnabled(enabled: boolean): void;
+  setShapeRelaxationEnabled(enabled: boolean): void;
   releaseBonds(): void;
   getBondState(): { count: number; maturity: number };
   setPlaybackSpeed(speed: PlaybackSpeed): void;
@@ -55,6 +56,7 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     setBodyCollisionEnabled: (enabled) => managerRef.current?.setBodyCollisionEnabled(enabled),
     setBondingEnabled: (enabled) => managerRef.current?.setBondingEnabled(enabled),
     setColorMixingEnabled: (enabled) => managerRef.current?.setColorMixingEnabled(enabled),
+    setShapeRelaxationEnabled: (enabled) => managerRef.current?.setShapeRelaxationEnabled(enabled),
     releaseBonds: () => managerRef.current?.releaseBonds(),
     getBondState: () => managerRef.current?.getBondState() ?? { count: 0, maturity: 0 },
     setPlaybackSpeed: (speed) => managerRef.current?.setPlaybackSpeed(speed),

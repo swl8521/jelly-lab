@@ -428,6 +428,10 @@ export class SceneManager {
     this.session.setBondingEnabled(enabled);
   }
 
+  setShapeRelaxationEnabled(enabled: boolean): void {
+    this.session.setShapeRelaxationEnabled(enabled);
+  }
+
   releaseBonds(): void {
     this.session.releaseBonds();
   }

@@ -24,6 +24,7 @@ function App() {
   const [bodyCollisionEnabled, setBodyCollisionEnabled] = useState(true);
   const [bondingEnabled, setBondingEnabled] = useState(true);
   const [colorMixingEnabled, setColorMixingEnabled] = useState(true);
+  const [clayMode, setClayMode] = useState(false);
   const [polledBonds, setBondState] = useState({ count: 0, maturity: 0 });
   // Nothing can be bonded unless bonding is on with more than one jelly, and
   // the poll below stops in that case, so the last value must not linger.
@@ -192,6 +193,13 @@ function App() {
             ? "서로 떨어진 자리에서 시작해요. 하나를 끌어다 붙여 보세요."
             : "젤리를 늘리면 서로 떨어진 자리에서 같이 떨어져요."}
         </p>
+        <label className="view-toggle">
+          <input type="checkbox" checked={clayMode} onChange={(event) => {
+            setClayMode(event.target.checked);
+            canvasRef.current?.setShapeRelaxationEnabled(event.target.checked);
+          }} />
+          찰흙처럼 (모양을 기억하지 않아요)
+        </label>
         <div className="lab-actions">
           <button className="primary-action" type="button" onClick={togglePaused}>
             {paused ? "계속하기" : "일시정지"}

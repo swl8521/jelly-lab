@@ -129,6 +129,9 @@ export function createDemoSimulation(
     bodies.push(addJellyBody(world, demoBodyId(i), DEMO_JELLY_CENTERS[i], material));
   }
 
+  // Clay mode forgets its shape along the lattice's own structural links.
+  world.setRelaxationLinks(bodies.flatMap((body) => body.constraints.structural));
+
   return {
     world,
     timestep,

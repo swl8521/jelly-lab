@@ -26,6 +26,8 @@ export class SimulationSession {
   bodyCollisionEnabled = true;
   /** Bonds stick touching jellies together and mature toward a full merge. */
   bondingEnabled = true;
+  /** Clay mode: keeps the pushed shape and rounds it out instead of springing back. */
+  shapeRelaxationEnabled = false;
   playbackSpeed: PlaybackSpeed = 1;
 
   /** Identifies one run so samples from different runs never merge in a CSV. */
@@ -141,6 +143,11 @@ export class SimulationSession {
     if (!enabled) this.simulation.world.clearBonds();
   }
 
+  setShapeRelaxationEnabled(enabled: boolean): void {
+    this.shapeRelaxationEnabled = enabled;
+    this.simulation.world.shapeRelaxationEnabled = enabled;
+  }
+
   /** Releases every bond without changing the setting or restarting. */
   releaseBonds(): void {
     this.simulation.world.clearBonds();
@@ -178,6 +185,7 @@ export class SimulationSession {
     this.setFrictionEnabled(this.frictionEnabled);
     this.setBodyCollisionEnabled(this.bodyCollisionEnabled);
     this.setBondingEnabled(this.bondingEnabled);
+    this.setShapeRelaxationEnabled(this.shapeRelaxationEnabled);
     this.preset = preset;
     this.material = next;
     this.runKind = "free";
