@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ParticleLattice } from "../physics/ParticleLattice";
+import type { Particle } from "../physics/Particle";
 import { Vector3 } from "../physics/math/Vector3";
 import {
   LatticeDeformer,
   type VertexBinding,
 } from "../physics/deformation/LatticeDeformer";
+import type { ParticleColorField, Rgb } from "./ParticleColorField";
 
 /** Surface and inner-glow colors of one jelly. */
 export interface JellyAppearance {
@@ -26,6 +28,10 @@ export function jellyAppearanceOf(index: number): JellyAppearance {
   return jellyAppearances[index % jellyAppearances.length];
 }
 
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
 export class Jelly {
   readonly mesh: THREE.Mesh<
     THREE.BufferGeometry,
@@ -36,6 +42,12 @@ export class Jelly {
   private readonly bindings: VertexBinding[] = [];
   private readonly targetPosition = new Vector3();
   private geometryInitialized = false;
+
+  private readonly baseColor: THREE.Color;
+  private readonly attenuationBase: THREE.Color;
+  private readonly targetColor: Rgb = { r: 0, g: 0, b: 0 };
+  private readonly meanColor: Rgb = { r: 0, g: 0, b: 0 };
+  private lastColorVersion = -1;
 
   constructor(
     lattice: ParticleLattice,
@@ -73,8 +85,24 @@ export class Jelly {
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     position.setUsage(THREE.DynamicDrawUsage);
 
+    // The jelly's colour lives in the vertices, so mixing can show a gradient
+    // across a merged seam. A white base leaves the vertex colour as it is.
+    this.baseColor = new THREE.Color(appearance.color);
+    this.attenuationBase = new THREE.Color(appearance.attenuationColor);
+
+    const colors = new Float32Array(positions.count * 3);
+    for (let i = 0; i < positions.count; i++) {
+      colors[i * 3] = this.baseColor.r;
+      colors[i * 3 + 1] = this.baseColor.g;
+      colors[i * 3 + 2] = this.baseColor.b;
+    }
+    const colorAttribute = new THREE.BufferAttribute(colors, 3);
+    colorAttribute.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute("color", colorAttribute);
+
     const material = new THREE.MeshPhysicalMaterial({
-      color: appearance.color,
+      color: 0xffffff,
+      vertexColors: true,
       roughness: 0.28,
       metalness: 0,
       clearcoat: 0.35,
@@ -92,6 +120,45 @@ export class Jelly {
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.update();
+  }
+
+  /** The colour of this jelly's own particles, before any mixing. */
+  get appearanceColor(): Rgb {
+    return { r: this.baseColor.r, g: this.baseColor.g, b: this.baseColor.b };
+  }
+
+  /**
+   * Repaints the surface from the particle colours. Returns false when nothing
+   * had moved since the last call.
+   *
+   * The inner glow (`attenuationColor`) is a material-wide value, so it cannot
+   * show a gradient. It follows the jelly's mean colour instead, which keeps
+   * the glow from contradicting a mixed surface.
+   */
+  updateColors(field: ParticleColorField, particles: readonly Particle[]): boolean {
+    if (field.version === this.lastColorVersion) return false;
+    this.lastColorVersion = field.version;
+
+    const attribute = this.mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+
+    for (let i = 0; i < this.bindings.length; i++) {
+      field.evaluate(this.bindings[i], this.targetColor);
+      attribute.setXYZ(i, this.targetColor.r, this.targetColor.g, this.targetColor.b);
+    }
+
+    attribute.needsUpdate = true;
+
+    // Shift the glow by however far the surface drifted, rather than deriving
+    // it from the mean. With no mixing the drift is zero and the hand-picked
+    // attenuation colour is kept exactly.
+    field.mean(particles, this.meanColor);
+    this.mesh.material.attenuationColor.setRGB(
+      clamp01(this.attenuationBase.r + this.meanColor.r - this.baseColor.r),
+      clamp01(this.attenuationBase.g + this.meanColor.g - this.baseColor.g),
+      clamp01(this.attenuationBase.b + this.meanColor.b - this.baseColor.b),
+    );
+
+    return true;
   }
 
   dispose(): void {
