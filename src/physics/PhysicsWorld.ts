@@ -76,6 +76,19 @@ export class PhysicsWorld {
     this._shapeRelaxationRate = value;
   }
 
+  /** Upright walls around the floor, so nothing can be dragged off the edge. */
+  public wallCollisionEnabled: boolean = false;
+  private _wallHalfExtent: number = 4;
+
+  get wallHalfExtent(): number { return this._wallHalfExtent; }
+
+  set wallHalfExtent(value: number) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error("Wall half extent must be finite and positive");
+    }
+    this._wallHalfExtent = value;
+  }
+
   /** Body-to-body contact, treated as particles of this radius. */
   public bodyCollisionEnabled: boolean = false;
   private _bodyCollisionRadius: number = 0.1;
@@ -372,7 +385,9 @@ export class PhysicsWorld {
       this.solveConstraints(deltaTime, i % 2 !== 0);
       for (const bond of this.bonds) bond.solve(deltaTime);
       this.solveBodyCollisions();
-      // Last, so the floor's guarantee that nothing ends up below it holds.
+      // Last, so the floor and walls keep their guarantee that nothing ends up
+      // outside them.
+      this.solveWallCollision();
       this.solveFloorCollision();
     }
 
@@ -830,6 +845,28 @@ export class PhysicsWorld {
 
       // 최종 위치 확정
       particle.position.copy(particle.predictedPosition);
+    }
+  }
+
+  /**
+   * Keeps every particle inside the arena. The walls are upright and have no
+   * friction of their own, so they only stop sideways motion.
+   */
+  private solveWallCollision(): void {
+    if (!this.wallCollisionEnabled) return;
+
+    const limit = this._wallHalfExtent;
+
+    for (const particle of this.particles) {
+      if (particle.isFixed) continue;
+
+      const position = particle.predictedPosition;
+
+      if (position.x < -limit) position.x = -limit;
+      else if (position.x > limit) position.x = limit;
+
+      if (position.z < -limit) position.z = -limit;
+      else if (position.z > limit) position.z = limit;
     }
   }
 

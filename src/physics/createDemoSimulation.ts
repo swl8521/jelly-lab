@@ -16,6 +16,9 @@ export const DEMO_BODY_ID = "jelly";
  */
 export const DEMO_BODY_COLLISION_RADIUS = 0.1;
 
+/** Half the width of the walled arena, in jelly widths. */
+export const DEMO_WALL_HALF_EXTENT = 4;
+
 /**
  * A fresh bond is this many times softer than the jelly's own structure.
  * Capillary adhesion of wet surfaces is roughly 0.1-1 kPa against the gel's
@@ -118,6 +121,8 @@ export function createDemoSimulation(
   world.floorFriction = DEMO_FLOOR_FRICTION;
   world.solverIterations = 5;
   world.angularMomentumCorrectionEnabled = true;
+  world.wallHalfExtent = DEMO_WALL_HALF_EXTENT;
+  world.wallCollisionEnabled = true;
   world.bodyCollisionRadius = DEMO_BODY_COLLISION_RADIUS;
   world.bodyCollisionEnabled = true;
   world.bondSettings = bondSettingsFor(material);
