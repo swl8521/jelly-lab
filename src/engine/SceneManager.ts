@@ -5,6 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
 import { ParticleColorField } from "../objects/ParticleColorField";
+import { TONE_MAPPING_EXPOSURE } from "../objects/colorPreview";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
 import type { PlaybackSpeed, ExperimentKind } from "./SimulationSession";
@@ -78,7 +79,7 @@ export class SceneManager {
     );
     this.renderer.setSize(width, height);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = TONE_MAPPING_EXPOSURE;
 
     // Fill grazing-angle reflections without loading an external HDR asset.
     const environment = new RoomEnvironment();
