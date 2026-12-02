@@ -223,7 +223,9 @@ function App() {
         <p className="lab-help">
           {paused ? "한 스텝은 1/60초씩 진행해요. 카메라도 돌려 살펴보세요." : "젤리는 드래그로, 카메라는 빈 공간을 드래그해 움직여요."}
         </p>
-        <p className="lab-help"><a href="/?shared=1">공유 젤리 실험 열기</a></p>
+        <div className="lab-actions">
+          <a className="action-link" href="/?shared=1">공유방 입장</a>
+        </div>
       </section>
     </main>
   );

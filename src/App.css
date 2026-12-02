@@ -47,13 +47,13 @@
 .preset-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .preset-option span { display: block; padding: 10px 4px; border: 1px solid #e7e1e5; border-radius: 10px; text-align: center; font-size: 12px; }
 .preset-option.is-selected span { border-color: #bb557d; background: #fcecf3; color: #923359; font-weight: 650; }
-.preset-option input:focus-visible + span, .lab-actions button:focus-visible { outline: 3px solid #77334e; outline-offset: 3px; }
+.preset-option input:focus-visible + span, .lab-actions .action-link:focus-visible, .lab-actions button:focus-visible { outline: 3px solid #77334e; outline-offset: 3px; }
 .material-description { margin: 12px 0 5px; min-height: 36px; font-size: 12px; line-height: 1.5; color: #665b63; }
 .preset-note { margin: 0 0 19px; font-size: 11px; color: #766b73; }
 .lab-actions { display: flex; gap: 8px; margin-top: 14px; }
-.lab-actions button { flex: 1; padding: 11px 10px; border: 1px solid #e7e1e5; border-radius: 10px; background: white; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.lab-actions .action-link, .lab-actions button { flex: 1; padding: 11px 10px; border: 1px solid #e7e1e5; border-radius: 10px; background: white; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .lab-actions .primary-action { border-color: #a84269; background: #a84269; color: white; }
-.lab-actions button:hover { filter: brightness(0.96); }
+.lab-actions .action-link:hover, .lab-actions button:hover { filter: brightness(0.96); }
 .playback-controls { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 12px; }
 .playback-controls label { margin-right: auto; }
 .playback-controls select, .playback-controls button { padding: 8px; color: inherit; background: white; border: 1px solid #d7cbd3; border-radius: 8px; font: inherit; }
@@ -221,4 +221,11 @@
   }
 
   .lab-panel.is-hidden { display: none; }
+}
+
+/* Navigation stays a link so it can be opened in a new tab, but reads as a button. */
+.lab-actions .action-link {
+  text-align: center;
+  text-decoration: none;
+  box-sizing: border-box;
 }

@@ -107,7 +107,9 @@ export default function SharedViewer() {
       {snapshot && <dl className="diagnostic-values">
         <div><dt>방 안의 젤리</dt><dd>{snapshot.bodies.length}개</dd></div>
       </dl>}
-      <a href="/">로컬 실험실로 돌아가기</a>
+      <div className="lab-actions">
+        <a className="action-link" href="/">실험실로 돌아가기</a>
+      </div>
     </section>
   </main>;
 }
