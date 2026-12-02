@@ -38,6 +38,9 @@ function clamp01(value: number): number {
 }
 
 export class Jelly {
+  /** How glassy a jelly is when the scene can afford it. */
+  private static readonly TRANSMISSION = 0.12;
+
   readonly mesh: THREE.Mesh<
     THREE.BufferGeometry,
     THREE.MeshPhysicalMaterial
@@ -116,7 +119,7 @@ export class Jelly {
       metalness: 0,
       clearcoat: 0.35,
       clearcoatRoughness: 0.24,
-      transmission: 0.12,
+      transmission: Jelly.TRANSMISSION,
       thickness: 0.6,
       ior: 1.35,
       attenuationColor: new THREE.Color(appearance.attenuationColor),
@@ -168,6 +171,24 @@ export class Jelly {
     );
 
     return true;
+  }
+
+  /**
+   * Turns the glassy inside off.
+   *
+   * A transmissive material makes the renderer draw the whole scene again for
+   * that object, so the cost grows with the number of jellies rather than
+   * with their size. Past a couple of them it is the most expensive thing on
+   * screen, and the look is worth less than the frame rate.
+   */
+  setTransmissionEnabled(enabled: boolean): void {
+    const material = this.mesh.material;
+    const wanted = enabled ? Jelly.TRANSMISSION : 0;
+
+    if (material.transmission === wanted) return;
+
+    material.transmission = wanted;
+    material.needsUpdate = true;
   }
 
   /** Repaints the jelly in another colour, discarding whatever it had mixed. */

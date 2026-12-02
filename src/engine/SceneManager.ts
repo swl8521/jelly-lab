@@ -17,6 +17,9 @@ import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/R
 import { PointerInteraction } from "../interaction/PointerInteraction";
 
 export class SceneManager {
+  /** Jellies that may stay transmissive before the look is dropped. */
+  private static readonly TRANSMISSION_BUDGET = 2;
+
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGLRenderer;
@@ -166,6 +169,15 @@ export class SceneManager {
     this.pointerInteraction.setEnabled(!this.session.paused && !this.session.suspended);
   }
 
+  /**
+   * Keeps the glassy look only while few enough jellies are on screen to
+   * afford it: each transmissive jelly costs another pass over the scene.
+   */
+  private applyTransmissionBudget(): void {
+    const affordable = this.jellies.length <= SceneManager.TRANSMISSION_BUDGET;
+    for (const jelly of this.jellies) jelly.setTransmissionEnabled(affordable);
+  }
+
   /** Repaints only the jellies whose colours actually moved. */
   private repaintJellies(): void {
     this.jellies.forEach((jelly, index) => {
@@ -225,6 +237,7 @@ export class SceneManager {
     this.particleVisualizers.push(visualizer);
 
     this.attachPointer();
+    this.applyTransmissionBudget();
     jelly.update();
     this.repaintJellies();
     this.render();
@@ -245,6 +258,7 @@ export class SceneManager {
     this.particleVisualizers.splice(index, 1).forEach((one) => one.dispose());
 
     this.attachPointer();
+    this.applyTransmissionBudget();
     this.render();
 
     return true;

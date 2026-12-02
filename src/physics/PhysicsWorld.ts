@@ -6,7 +6,7 @@ import { AngularMomentumCorrector } from "./corrections/AngularMomentumCorrector
 import {
   BondConstraint, defaultBondSettings, type BondSettings,
 } from "./constraints/BondConstraint";
-import type { DistanceConstraint } from "./constraints/DistanceConstraint";
+import { DistanceConstraint } from "./constraints/DistanceConstraint";
 import { VolumeConstraint } from "./constraints/VolumeConstraint";
 
 /**
@@ -117,6 +117,8 @@ export class PhysicsWorld {
   /** Each body's tetrahedra, which is what "inside this body" is tested against. */
   private readonly bodyTetList: VolumeConstraint[][] = [];
   private readonly tetBounds: number[] = [];
+  private readonly tetCache = new Map<string, VolumeConstraint[]>();
+  private tetCacheKey = "";
 
   get bodyCollisionRadius(): number { return this._bodyCollisionRadius; }
 
@@ -128,6 +130,14 @@ export class PhysicsWorld {
   }
 
   private readonly constraints: Constraint[] = [];
+  /**
+   * The same constraints split by type. Solving one type at a time keeps each
+   * loop monomorphic, which is most of the solver's speed: a single mixed
+   * loop cannot inline the call and spends a quarter of the step on dispatch.
+   */
+  private readonly distanceConstraints: DistanceConstraint[] = [];
+  private readonly volumeConstraints: VolumeConstraint[] = [];
+  private readonly otherConstraints: Constraint[] = [];
   private _solverIterations: number = 5;
   private _floorFriction: number = 0;
   private readonly floorNormalCorrections = new Map<Particle, number>();
@@ -161,17 +171,27 @@ export class PhysicsWorld {
   }
 
   addConstraint(constraint: Constraint): void {
-    if (!this.constraints.includes(constraint)) {
-      this.constraints.push(constraint);
-    }
+    if (this.constraints.includes(constraint)) return;
+
+    this.constraints.push(constraint);
+    this.bucketOf(constraint).push(constraint as never);
+  }
+
+  private bucketOf(constraint: Constraint): Constraint[] {
+    if (constraint instanceof VolumeConstraint) return this.volumeConstraints;
+    if (constraint instanceof DistanceConstraint) return this.distanceConstraints;
+    return this.otherConstraints;
   }
 
   removeConstraint(constraint: Constraint): void {
     const index = this.constraints.indexOf(constraint);
+    if (index === -1) return;
 
-    if (index !== -1) {
-      this.constraints.splice(index, 1);
-    }
+    this.constraints.splice(index, 1);
+
+    const bucket = this.bucketOf(constraint);
+    const inBucket = bucket.indexOf(constraint);
+    if (inBucket !== -1) bucket.splice(inBucket, 1);
   }
 
   getConstraints(): readonly Constraint[] {
@@ -247,7 +267,7 @@ export class PhysicsWorld {
 
     for (let i = this.constraints.length - 1; i >= 0; i--) {
       if (this.constraints[i].containsParticle(particle)) {
-        this.constraints.splice(i, 1);
+        this.removeConstraint(this.constraints[i]);
       }
     }
   }
@@ -360,6 +380,9 @@ export class PhysicsWorld {
 
   clear(): void {
     this.constraints.length = 0;
+    this.distanceConstraints.length = 0;
+    this.volumeConstraints.length = 0;
+    this.otherConstraints.length = 0;
     this.particles.length = 0;
     this.bodies.clear();
     this.bodyOf.clear();
@@ -395,7 +418,7 @@ export class PhysicsWorld {
       for (const [bodyId, group] of this.bodies) {
         this.bodyGroupList.push(group);
         this.bodyIdList.push(bodyId);
-        this.bodyTetList.push(this.collectTets(group));
+        this.bodyTetList.push(this.tetsOf(bodyId, group));
       }
     }
 
@@ -737,11 +760,27 @@ export class PhysicsWorld {
     }
   }
 
-  private collectTets(group: readonly Particle[]): VolumeConstraint[] {
-    const owned = new Set(group);
+  /**
+   * Cached: rebuilding this every step allocated enough to show up as garbage
+   * collection in a profile. The tetrahedra only change when bodies or
+   * constraints do.
+   */
+  private tetsOf(bodyId: string, group: readonly Particle[]): VolumeConstraint[] {
+    const key = `${this.volumeConstraints.length}:${this.bodies.size}`;
 
-    return this.constraints.filter((constraint): constraint is VolumeConstraint =>
-      constraint instanceof VolumeConstraint && owned.has(constraint.particleA));
+    if (this.tetCacheKey !== key) {
+      this.tetCache.clear();
+      this.tetCacheKey = key;
+    }
+
+    const cached = this.tetCache.get(bodyId);
+    if (cached) return cached;
+
+    const owned = new Set(group);
+    const tets = this.volumeConstraints.filter((tet) => owned.has(tet.particleA));
+
+    this.tetCache.set(bodyId, tets);
+    return tets;
   }
 
   /**
@@ -993,14 +1032,31 @@ export class PhysicsWorld {
   }
 
   private solveConstraints(deltaTime: number, reverse: boolean = false): void {
+    // Distance, then volume, then the rest, mirrored on a reverse sweep. For
+    // one jelly this is the order the lattice was built in, so a single jelly
+    // behaves exactly as before; with several, the interleaving across bodies
+    // changes and their results shift a little.
     if (reverse) {
-      for (let i = this.constraints.length - 1; i >= 0; i--) {
-        this.constraints[i].solve(deltaTime);
+      for (let i = this.otherConstraints.length - 1; i >= 0; i--) {
+        this.otherConstraints[i].solve(deltaTime);
       }
-    } else {
-      for (const constraint of this.constraints) {
-        constraint.solve(deltaTime);
+      for (let i = this.volumeConstraints.length - 1; i >= 0; i--) {
+        this.volumeConstraints[i].solve(deltaTime);
       }
+      for (let i = this.distanceConstraints.length - 1; i >= 0; i--) {
+        this.distanceConstraints[i].solve(deltaTime);
+      }
+      return;
+    }
+
+    for (let i = 0; i < this.distanceConstraints.length; i++) {
+      this.distanceConstraints[i].solve(deltaTime);
+    }
+    for (let i = 0; i < this.volumeConstraints.length; i++) {
+      this.volumeConstraints[i].solve(deltaTime);
+    }
+    for (let i = 0; i < this.otherConstraints.length; i++) {
+      this.otherConstraints[i].solve(deltaTime);
     }
   }
 

@@ -18,6 +18,29 @@ function createJelly() {
   return { lattice, jelly, field };
 }
 
+describe("transmission budget", () => {
+  it("should drop and restore the glassy inside", () => {
+    const { jelly } = createJelly();
+
+    try {
+      const material = jelly.mesh.material;
+      const glassy = material.transmission;
+
+      expect(glassy).toBeGreaterThan(0);
+
+      // A transmissive object costs another pass over the whole scene, so
+      // this is what makes room for more jellies.
+      jelly.setTransmissionEnabled(false);
+      expect(material.transmission).toBe(0);
+
+      jelly.setTransmissionEnabled(true);
+      expect(material.transmission).toBe(glassy);
+    } finally {
+      jelly.dispose();
+    }
+  });
+});
+
 describe("jelly surface colours", () => {
   it("should paint the surface from the vertex colours, not the material", () => {
     const { jelly } = createJelly();
