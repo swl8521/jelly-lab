@@ -332,6 +332,46 @@ describe("closing the seam", () => {
     })).toThrow("maturedRestLengthRatio");
   });
 
+  it("should hold a young bond apart instead of letting it pass through", () => {
+    const settings = { ...defaultBondSettings, maturitySeconds: 1000 };
+    const { world, left, right } = createTouchingPair(settings);
+
+    world.step(DELTA_TIME);
+    expect(world.bondCount).toBe(1);
+
+    const reach = world.getBonds()[0].restLength;
+
+    // Drive them together hard. A bond that simply ignored contact would let
+    // one particle pass straight through the other.
+    for (let i = 0; i < 120; i++) {
+      left.velocity.x = 2;
+      right.velocity.x = -2;
+      world.step(DELTA_TIME);
+      expect(Math.abs(right.position.x - left.position.x)).toBeGreaterThan(reach * 0.9);
+    }
+  });
+
+  it("should weld more pairs as more surface comes into contact", () => {
+    const { world, bodies } = createDemoSimulation("standard", 2);
+
+    for (let i = 0; i < 120; i++) world.step(DELTA_TIME);
+
+    // Press one jelly into the other and hold.
+    for (let i = 0; i < 60 * 3; i++) {
+      for (const particle of bodies[0].lattice.getParticles()) {
+        particle.velocity.x = -2;
+      }
+      world.step(DELTA_TIME);
+    }
+
+    // Pressing spreads the weld over more of the surface rather than leaving
+    // the first contact layer as the only joined part.
+    expect(world.bondCount).toBeGreaterThan(16);
+
+    const snapshot = PhysicsDiagnostics.capture(world.getParticles(), world.getConstraints());
+    expect(snapshot.invertedTetrahedronCount).toBe(0);
+  }, 20000);
+
   it("should let a bonded pair come closer than contact alone allows", () => {
     const settings = { ...defaultBondSettings, maturitySeconds: 0.5 };
     const { world, left, right } = createTouchingPair(settings);

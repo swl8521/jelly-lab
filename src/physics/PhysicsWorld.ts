@@ -49,8 +49,8 @@ export class PhysicsWorld {
   public bodyBondingEnabled: boolean = false;
   public bondSettings: BondSettings = defaultBondSettings;
   private readonly bonds: BondConstraint[] = [];
-  /** Symmetric: which particles already share a bond, so none is made twice. */
-  private readonly bondPartners = new Map<Particle, Set<Particle>>();
+  /** Symmetric: the bond each pair of particles shares, if any. */
+  private readonly bondPartners = new Map<Particle, Map<Particle, BondConstraint>>();
   /** Pairs that touched during the current step, awaiting a bond. */
   private readonly contactFirst: Particle[] = [];
   private readonly contactSecond: Particle[] = [];
@@ -599,22 +599,19 @@ export class PhysicsWorld {
       const first = this.contactFirst[i];
       const second = this.contactSecond[i];
 
-      // At most one bond per particle. A bonded pair is exempt from contact so
-      // that it can close the seam, so without this cap a jelly pushed into
-      // another would bond its way straight through: every pair it reached
-      // would weld and stop resisting.
-      if (this.bondPartners.has(first) || this.bondPartners.has(second)) continue;
+      if (this.bondPartners.get(first)?.has(second)) continue;
 
-      this.bonds.push(new BondConstraint(first, second, this.bondSettings));
-      this.rememberBond(first, second);
-      this.rememberBond(second, first);
+      const bond = new BondConstraint(first, second, this.bondSettings);
+      this.bonds.push(bond);
+      this.rememberBond(first, second, bond);
+      this.rememberBond(second, first, bond);
     }
   }
 
-  private rememberBond(from: Particle, to: Particle): void {
+  private rememberBond(from: Particle, to: Particle, bond: BondConstraint): void {
     const partners = this.bondPartners.get(from);
-    if (partners) partners.add(to);
-    else this.bondPartners.set(from, new Set([to]));
+    if (partners) partners.set(to, bond);
+    else this.bondPartners.set(from, new Map([[to, bond]]));
   }
 
   private dropBondsOf(particle: Particle): void {
@@ -738,12 +735,17 @@ export class PhysicsWorld {
     let dz = second.predictedPosition.z - first.predictedPosition.z;
 
     const distanceSquared = dx * dx + dy * dy + dz * dz;
+    // Cheap filter first: no pair is held further apart than one diameter.
     if (distanceSquared >= diameter * diameter) return false;
 
-    // A bonded pair is held by its bond, which shortens as it matures to pull
-    // the surfaces flush. Contact would push the same pair back apart and the
-    // two would fight. Checked only for overlapping pairs, which are few.
-    if (this.bondPartners.get(first)?.has(second)) return false;
+    // A bonded pair answers to its bond, which shortens as it matures to pull
+    // the surfaces flush. Using the bond's own rest length as the contact
+    // distance keeps the two from fighting, while still stopping the pair from
+    // passing through each other while the bond is young.
+    const bond = this.bondPartners.get(first)?.get(second);
+    const reach = bond ? bond.restLength : diameter;
+
+    if (reach <= 0 || distanceSquared >= reach * reach) return false;
 
     let distance = Math.sqrt(distanceSquared);
 
@@ -759,7 +761,7 @@ export class PhysicsWorld {
       dz /= distance;
     }
 
-    const overlap = diameter - distance;
+    const overlap = reach - distance;
     const firstShare = (first.inverseMass / totalInverseMass) * overlap;
     const secondShare = (second.inverseMass / totalInverseMass) * overlap;
 
