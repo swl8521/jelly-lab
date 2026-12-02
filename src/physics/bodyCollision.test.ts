@@ -140,6 +140,59 @@ describe("particle contact between bodies", () => {
   });
 });
 
+describe("a particle caught inside a jelly", () => {
+  /**
+   * Pair repulsion cannot free a particle that is already inside: the
+   * surrounding lattice pushes it from every side at once and the pushes
+   * cancel. The body test is what gets it out.
+   */
+  it("should push an intruder back out of the body", () => {
+    const { world, lattice } = createDemoSimulation("standard", 1);
+
+    for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
+
+    const center = PhysicsDiagnostics.calculateCenterOfMass(lattice.getParticles());
+    const intruder = new Particle(new Vector3(center.x, center.y, center.z));
+
+    world.addParticle(intruder, "intruder");
+
+    const depthOf = () => Math.hypot(
+      intruder.position.x - center.x,
+      intruder.position.z - center.z,
+    );
+
+    expect(depthOf()).toBeCloseTo(0, 6);
+
+    for (let i = 0; i < 180; i++) world.step(DELTA_TIME);
+
+    // Out past the jelly's own half width, so it is no longer inside.
+    expect(depthOf()).toBeGreaterThan(0.5);
+
+    for (const particle of world.getParticles()) {
+      expect(Number.isFinite(particle.position.x)).toBe(true);
+      expect(particle.position.y).toBeGreaterThanOrEqual(0);
+    }
+  }, 15000);
+
+  it("should leave a particle outside the jelly alone", () => {
+    const { world, lattice } = createDemoSimulation("standard", 1);
+
+    for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
+
+    const center = PhysicsDiagnostics.calculateCenterOfMass(lattice.getParticles());
+    // Clear of the jelly but still inside the arena walls.
+    const outsider = new Particle(new Vector3(center.x, center.y, center.z + 1.5));
+    const startZ = outsider.position.z;
+
+    world.addParticle(outsider, "outsider");
+
+    for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
+
+    // Only gravity and the floor act on it.
+    expect(outsider.position.z).toBeCloseTo(startZ, 9);
+  }, 15000);
+});
+
 describe("collision and a single jelly", () => {
   it("should not change a single jelly's drop at all", () => {
     const withCollision = createDemoSimulation("standard", 1);

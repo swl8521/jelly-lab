@@ -7,6 +7,7 @@ import {
   BondConstraint, defaultBondSettings, type BondSettings,
 } from "./constraints/BondConstraint";
 import type { DistanceConstraint } from "./constraints/DistanceConstraint";
+import { VolumeConstraint } from "./constraints/VolumeConstraint";
 
 /**
  * The body a particle joins when the caller names none.
@@ -14,6 +15,22 @@ import type { DistanceConstraint } from "./constraints/DistanceConstraint";
  * exactly as it did before bodies existed.
  */
 export const DEFAULT_BODY_ID = "default";
+
+/** Six times the signed volume of the tetrahedron, without allocating. */
+function orient(
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+  dx: number, dy: number, dz: number,
+): number {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const acx = cx - ax, acy = cy - ay, acz = cz - az;
+  const adx = dx - ax, ady = dy - ay, adz = dz - az;
+
+  return abx * (acy * adz - acz * ady)
+    + aby * (acz * adx - acx * adz)
+    + abz * (acx * ady - acy * adx);
+}
 
 export class PhysicsWorld {
   public readonly gravity: Vector3;
@@ -97,6 +114,9 @@ export class PhysicsWorld {
   /** The bodies as a list, rebuilt once per step rather than per iteration. */
   private readonly bodyGroupList: Particle[][] = [];
   private readonly bodyIdList: string[] = [];
+  /** Each body's tetrahedra, which is what "inside this body" is tested against. */
+  private readonly bodyTetList: VolumeConstraint[][] = [];
+  private readonly tetBounds: number[] = [];
 
   get bodyCollisionRadius(): number { return this._bodyCollisionRadius; }
 
@@ -369,11 +389,13 @@ export class PhysicsWorld {
 
     this.bodyGroupList.length = 0;
     this.bodyIdList.length = 0;
+    this.bodyTetList.length = 0;
 
     if (this.bodyCollisionEnabled) {
       for (const [bodyId, group] of this.bodies) {
         this.bodyGroupList.push(group);
         this.bodyIdList.push(bodyId);
+        this.bodyTetList.push(this.collectTets(group));
       }
     }
 
@@ -696,8 +718,187 @@ export class PhysicsWorld {
             }
           }
         }
+
+        // Particle repulsion alone cannot undo a body that was pushed inside
+        // another: a particle sitting in a cell of the other lattice is
+        // surrounded on all sides, so the pushes cancel and it stays put.
+        // Both directions every time: `||` would skip the second.
+        const pushedA = this.pushOutOfBody(groups[a], this.bodyTetList[b]);
+        const pushedB = this.pushOutOfBody(groups[b], this.bodyTetList[a]);
+        const pushed = pushedA || pushedB;
+
+        if (pushed && external) {
+          this.contactedBodies.add(ids[a]);
+          this.contactedBodies.add(ids[b]);
+          this.contactedComponents.add(rootA);
+          this.contactedComponents.add(rootB);
+        }
       }
     }
+  }
+
+  private collectTets(group: readonly Particle[]): VolumeConstraint[] {
+    const owned = new Set(group);
+
+    return this.constraints.filter((constraint): constraint is VolumeConstraint =>
+      constraint instanceof VolumeConstraint && owned.has(constraint.particleA));
+  }
+
+  /**
+   * Moves intruding particles back out of the body the tetrahedra describe.
+   *
+   * Direction is away from that body's middle. A particle deep inside has no
+   * usable contact normal, and for a jelly-shaped blob outward from the middle
+   * always leads to the surface. Welded particles are left alone: they belong
+   * inside the other body.
+   */
+  private pushOutOfBody(
+    intruders: readonly Particle[],
+    tets: readonly VolumeConstraint[],
+  ): boolean {
+    if (tets.length === 0) return false;
+
+    this.computeTetBounds(tets);
+
+    let centerX = 0;
+    let centerY = 0;
+    let centerZ = 0;
+
+    for (const tet of tets) {
+      centerX += tet.particleA.predictedPosition.x;
+      centerY += tet.particleA.predictedPosition.y;
+      centerZ += tet.particleA.predictedPosition.z;
+    }
+
+    centerX /= tets.length;
+    centerY /= tets.length;
+    centerZ /= tets.length;
+
+    const step = this._bodyCollisionRadius;
+    let moved = false;
+
+    for (const intruder of intruders) {
+      if (intruder.isFixed) continue;
+      if (this.bondPartners.has(intruder)) continue;
+
+      const tet = this.findContainingTet(intruder, tets);
+      if (!tet) continue;
+
+      const position = intruder.predictedPosition;
+
+      let dx = position.x - centerX;
+      let dy = position.y - centerY;
+      let dz = position.z - centerZ;
+
+      const length = Math.hypot(dx, dy, dz);
+
+      if (length < 1e-9) {
+        dx = 0;
+        dy = 1;
+        dz = 0;
+      } else {
+        dx /= length;
+        dy /= length;
+        dz /= length;
+      }
+
+      const hosts = [tet.particleA, tet.particleB, tet.particleC, tet.particleD];
+      let hostInverseMass = 0;
+      for (const host of hosts) hostInverseMass += host.inverseMass;
+      hostInverseMass /= hosts.length;
+
+      const total = intruder.inverseMass + hostInverseMass;
+      if (total === 0) continue;
+
+      const outward = (intruder.inverseMass / total) * step;
+      const inward = (hostInverseMass / total) * step / hosts.length;
+
+      position.x += dx * outward;
+      position.y += dy * outward;
+      position.z += dz * outward;
+
+      for (const host of hosts) {
+        host.predictedPosition.x -= dx * inward;
+        host.predictedPosition.y -= dy * inward;
+        host.predictedPosition.z -= dz * inward;
+      }
+
+      moved = true;
+    }
+
+    return moved;
+  }
+
+  private computeTetBounds(tets: readonly VolumeConstraint[]): void {
+    this.tetBounds.length = tets.length * 6;
+
+    for (let i = 0; i < tets.length; i++) {
+      const tet = tets[i];
+      const corners = [tet.particleA, tet.particleB, tet.particleC, tet.particleD];
+      const base = i * 6;
+
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+      for (const corner of corners) {
+        const { x, y, z } = corner.predictedPosition;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (z < minZ) minZ = z;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+        if (z > maxZ) maxZ = z;
+      }
+
+      this.tetBounds[base] = minX;
+      this.tetBounds[base + 1] = minY;
+      this.tetBounds[base + 2] = minZ;
+      this.tetBounds[base + 3] = maxX;
+      this.tetBounds[base + 4] = maxY;
+      this.tetBounds[base + 5] = maxZ;
+    }
+  }
+
+  private findContainingTet(
+    particle: Particle,
+    tets: readonly VolumeConstraint[],
+  ): VolumeConstraint | null {
+    const { x, y, z } = particle.predictedPosition;
+
+    for (let i = 0; i < tets.length; i++) {
+      const base = i * 6;
+
+      // The box test throws out almost every tetrahedron for a few comparisons.
+      if (x < this.tetBounds[base] || x > this.tetBounds[base + 3]) continue;
+      if (y < this.tetBounds[base + 1] || y > this.tetBounds[base + 4]) continue;
+      if (z < this.tetBounds[base + 2] || z > this.tetBounds[base + 5]) continue;
+
+      const tet = tets[i];
+      if (tet.containsParticle(particle)) continue;
+      if (PhysicsWorld.pointInTetrahedron(x, y, z, tet)) return tet;
+    }
+
+    return null;
+  }
+
+  /** Same sign on all four faces means the point is on the inside of each. */
+  private static pointInTetrahedron(
+    x: number, y: number, z: number, tet: VolumeConstraint,
+  ): boolean {
+    const a = tet.particleA.predictedPosition;
+    const b = tet.particleB.predictedPosition;
+    const c = tet.particleC.predictedPosition;
+    const d = tet.particleD.predictedPosition;
+
+    const whole = orient(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
+    if (whole === 0) return false;
+
+    const sign = whole > 0 ? 1 : -1;
+
+    return sign * orient(x, y, z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z) >= 0
+      && sign * orient(a.x, a.y, a.z, x, y, z, c.x, c.y, c.z, d.x, d.y, d.z) >= 0
+      && sign * orient(a.x, a.y, a.z, b.x, b.y, b.z, x, y, z, d.x, d.y, d.z) >= 0
+      && sign * orient(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, x, y, z) >= 0;
   }
 
   /** Six numbers per body: min x, y, z then max x, y, z, grown by the radius. */
