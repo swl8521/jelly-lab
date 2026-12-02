@@ -45,6 +45,11 @@ export class SharedWorld {
   private stepMs = 0;
 
   constructor() {
+    // The room is elastic jelly: they bump into each other and do not stick.
+    // The factory leaves bonding on, and unlike the lab there is no material
+    // choice here to turn it off, so it is set once up front.
+    this.session.setBondingEnabled(false);
+    this.session.setShapeRelaxationEnabled(false);
     // The room belongs to whoever is in it: it starts with nothing of its own.
     this.session.removeJelly(0);
   }

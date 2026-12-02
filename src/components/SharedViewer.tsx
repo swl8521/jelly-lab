@@ -6,7 +6,6 @@ import "../App.css";
 
 export default function SharedViewer() {
   const container = useRef<HTMLDivElement>(null);
-  const managerRef = useRef<SceneManager | null>(null);
   const [status, setStatus] = useState("연결 중");
   const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
   const [you, setYou] = useState<number | null>(null);
@@ -23,11 +22,37 @@ export default function SharedViewer() {
     }
     manager.enableSharedViewer();
     manager.start();
-    managerRef.current = manager;
     const observer = new ResizeObserver(() => {
       if (container.current) manager.resize(container.current.clientWidth, container.current.clientHeight);
     });
     observer.observe(container.current);
+    // Dragging is sent to the room rather than solved here.
+    let lastSent = 0;
+    const post = (method: "POST" | "DELETE", point?: { x: number; y: number; z: number }) => {
+      void fetch("/api/shared/grab", {
+        method,
+        headers: { "x-jelly-action": "grab", "content-type": "application/json" },
+        body: point ? JSON.stringify(point) : undefined,
+        keepalive: method === "DELETE",
+      }).catch(() => {});
+    };
+    const sender = {
+      begin: (point: { x: number; y: number; z: number }) => {
+        lastSent = performance.now();
+        post("POST", { x: point.x, y: point.y, z: point.z });
+        return true;
+      },
+      move: (point: { x: number; y: number; z: number }) => {
+        // About twenty a second: the room sends snapshots at that rate, so
+        // anything finer would not be seen.
+        const now = performance.now();
+        if (now - lastSent < 50) return;
+        lastSent = now;
+        post("POST", { x: point.x, y: point.y, z: point.z });
+      },
+      end: () => post("DELETE"),
+    };
+
     let events: EventSource;
     let lastMessage = performance.now();
     const connect = () => {
@@ -42,8 +67,12 @@ export default function SharedViewer() {
           manager.receiveSharedSnapshot(data);
           lastMessage = performance.now();
           setSnapshot(data);
-          // Only the first message of a connection carries it.
-          if (data.you !== undefined) setYou(data.you);
+          // Only the first message of a connection carries it. Dragging can
+          // only be set up once this client knows which jelly is its own.
+          if (data.you !== undefined) {
+            setYou(data.you);
+            manager.enableSharedDrag(data.you, sender);
+          }
           setStatus("연결됨");
         } catch { setStatus("서버 데이터 해석 오류"); }
       };
@@ -56,48 +85,9 @@ export default function SharedViewer() {
         connect();
       } else if (performance.now() - lastMessage > 3000) setStatus("서버 응답 대기 중");
     }, 1000);
-    return () => {
-      clearInterval(stale);
-      events.close();
-      observer.disconnect();
-      manager.dispose();
-      managerRef.current = null;
-    };
+    return () => { clearInterval(stale); events.close(); observer.disconnect(); manager.dispose(); };
   }, []);
 
-  // Dragging goes to the server, so it can only be set up once this client
-  // knows which jelly is its own.
-  useEffect(() => {
-    const manager = managerRef.current;
-    if (manager === null || you === null) return;
-
-    let last = 0;
-    const post = (method: "POST" | "DELETE", point?: { x: number; y: number; z: number }) => {
-      void fetch("/api/shared/grab", {
-        method,
-        headers: { "x-jelly-action": "grab", "content-type": "application/json" },
-        body: point ? JSON.stringify(point) : undefined,
-        keepalive: method === "DELETE",
-      }).catch(() => {});
-    };
-
-    manager.enableSharedDrag(you, {
-      begin: (point) => {
-        last = performance.now();
-        post("POST", { x: point.x, y: point.y, z: point.z });
-        return true;
-      },
-      move: (point) => {
-        // About twenty a second: the room sends snapshots at that rate, so
-        // anything finer would not be seen.
-        const now = performance.now();
-        if (now - last < 50) return;
-        last = now;
-        post("POST", { x: point.x, y: point.y, z: point.z });
-      },
-      end: () => post("DELETE"),
-    });
-  }, [you]);
 
   const connected = status === "연결됨";
   const mine = you !== null && snapshot?.bodies.some((body) => body.owner === you);

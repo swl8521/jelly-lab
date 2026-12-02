@@ -30,7 +30,7 @@ export class SceneManager {
     this.physicsExcluded = true;
     // Reconnecting comes back through here, so a drag already set up must
     // keep working.
-    this.pointerInteraction.setEnabled(this.sharedDrag !== null);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
 
     // The scene holds only what the room says it holds, so the lab's own
@@ -60,7 +60,6 @@ export class SceneManager {
     };
 
     this.attachPointer();
-    this.pointerInteraction.setEnabled(true);
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
     this.sharedBuffer?.push(snapshot, performance.now());
@@ -129,7 +128,7 @@ export class SceneManager {
     this.frameProfile.reset();
     this.previousTime = null;
     this.fixedTimestep.reset();
-    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.renderer.setPixelRatio(this.reducedQuality ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.reducedQuality;
     this.scene.traverse((object) => {
@@ -264,7 +263,7 @@ export class SceneManager {
   private readonly onVisibilityChange = (): void => {
     this.session.setSuspended(document.hidden);
     this.previousTime = null;
-    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
   };
 
   private setupJellies(): void {
@@ -292,7 +291,7 @@ export class SceneManager {
       return visualizer;
     });
 
-    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
   }
 
   /**
@@ -331,6 +330,21 @@ export class SceneManager {
     this.colorMixingEnabled = enabled;
   }
 
+  /**
+   * Whether dragging is live.
+   *
+   * Excluding physics for a measurement also takes dragging away, because
+   * there would be nothing to drag. The shared room excludes physics by
+   * design — the jellies belong to the server — but its drags are sent there,
+   * so they stay live. Every place that switches the pointer asks here, or
+   * one of them turns it back off: rebuilding the pointer happens whenever a
+   * jelly is added, which is exactly when a shared drag is being set up.
+   */
+  private get pointerAllowed(): boolean {
+    if (this.sharedDrag) return true;
+    return !this.physicsExcluded && !this.session.paused && !this.session.suspended;
+  }
+
   /** Rebuilt whenever the set of jelly meshes changes. */
   private attachPointer(): void {
     this.pointerInteraction?.dispose();
@@ -363,7 +377,7 @@ export class SceneManager {
       this.sharedDrag,
     );
 
-    this.pointerInteraction.setEnabled(!this.physicsExcluded && !this.session.paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
   }
 
   /** Drops another jelly in, leaving the ones already there alone. */
@@ -425,7 +439,7 @@ export class SceneManager {
     this.frameProfile.reset();
     this.session.setPaused(paused);
     this.previousTime = null;
-    this.pointerInteraction.setEnabled(!this.physicsExcluded && !paused && !this.session.suspended);
+    this.pointerInteraction.setEnabled(this.pointerAllowed);
   }
 
   setPlaybackSpeed(speed: PlaybackSpeed): void {

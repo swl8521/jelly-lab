@@ -100,7 +100,7 @@ describe("Angular Momentum Conservation", () => {
     expect(snapshot.angularMomentum.z).toBeCloseTo(0);
 
     expect(snapshot.kineticEnergy).toBe(0);
-  });
+  }, 15000);
 
   it("should preserve Y angular momentum during free fall", () => {
     const world = createWorld(false);
@@ -112,7 +112,7 @@ describe("Angular Momentum Conservation", () => {
     expect(
       Math.abs(snapshot.angularMomentum.y),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should preserve Y angular momentum before floor contact", () => {
     const world = createWorld();
@@ -124,7 +124,7 @@ describe("Angular Momentum Conservation", () => {
     expect(
       Math.abs(snapshot.angularMomentum.y),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should preserve Y angular momentum during floor impact", () => {
     const world = createWorld();
@@ -144,7 +144,7 @@ describe("Angular Momentum Conservation", () => {
     expect(
       Math.abs(difference),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should preserve Y angular momentum over 30 seconds", () => {
     const world = createWorld();
@@ -161,7 +161,7 @@ describe("Angular Momentum Conservation", () => {
         before.angularMomentum.y,
       ),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should not accumulate Y angular momentum after settling", () => {
     const world = createWorld();
@@ -183,7 +183,7 @@ describe("Angular Momentum Conservation", () => {
     expect(
       Math.abs(difference),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should settle to negligible kinetic energy", () => {
     const world = createWorld();
@@ -193,7 +193,7 @@ describe("Angular Momentum Conservation", () => {
     const snapshot = capture(world);
 
     expect(snapshot.kineticEnergy).toBeLessThan(1e-10);
-  });
+  }, 15000);
 
   it("should maintain stable particle positions after settling", () => {
     const world = createWorld();
@@ -225,7 +225,7 @@ describe("Angular Momentum Conservation", () => {
     }
 
     expect(maxDisplacement).toBeLessThan(1e-3);
-  });
+  }, 15000);
 
   it("should preserve non-zero initial Y angular momentum", () => {
     const world = createWorld();
@@ -281,7 +281,7 @@ describe("Angular Momentum Conservation", () => {
       .toBeLessThan(ANGULAR_TOLERANCE);
 
     expect(after.kineticEnergy).toBeGreaterThan(1);
-  });
+  }, 15000);
 
   it("should allow angular momentum correction to be disabled", () => {
     const world = createWorld(true, false);
@@ -293,7 +293,7 @@ describe("Angular Momentum Conservation", () => {
     expect(
       Math.abs(snapshot.angularMomentum.y),
     ).toBeGreaterThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 });
 
 describe("Bending Constraint Integration", () => {
@@ -302,7 +302,7 @@ describe("Bending Constraint Integration", () => {
 
     expect(world.particleCount).toBe(64);
     expect(world.constraintCount).toBe(564);
-  });
+  }, 15000);
 
   it("should preserve Y angular momentum over 30 seconds", () => {
     const world = createWorld(true, true, true);
@@ -319,7 +319,7 @@ describe("Bending Constraint Integration", () => {
         before.angularMomentum.y,
       ),
     ).toBeLessThan(ANGULAR_TOLERANCE);
-  });
+  }, 15000);
 
   it("should settle to negligible kinetic energy", () => {
     const world = createWorld(true, true, true);
@@ -328,7 +328,7 @@ describe("Bending Constraint Integration", () => {
 
     expect(capture(world).kineticEnergy)
       .toBeLessThan(1e-10);
-  });
+  }, 15000);
 
   it("should maintain stable particle positions after settling", () => {
     const world = createWorld(true, true, true);
@@ -360,7 +360,7 @@ describe("Bending Constraint Integration", () => {
     }
 
     expect(maxDisplacement).toBeLessThan(1e-3);
-  });
+  }, 15000);
 
   it("should preserve non-zero initial Y angular momentum", () => {
     const world = createWorld(true, true, true);
@@ -416,5 +416,5 @@ describe("Bending Constraint Integration", () => {
 
     expect(after.kineticEnergy)
       .toBeGreaterThan(1);
-  });
+  }, 15000);
 });

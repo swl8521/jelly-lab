@@ -41,6 +41,49 @@ describe("authoritative shared world", () => {
   });
 });
 
+describe("what the room is made of", () => {
+  it("keeps jellies from sticking to each other", () => {
+    const world = new SharedWorld();
+    const physics = (world as unknown as {
+      session: { simulation: { world: { bodyBondingEnabled: boolean; shapeRelaxationEnabled: boolean } } };
+    }).session.simulation.world;
+
+    // Elastic: they bump and come apart again. The factory leaves bonding on
+    // and the room has no material choice to turn it off.
+    expect(physics.bodyBondingEnabled).toBe(false);
+    expect(physics.shapeRelaxationEnabled).toBe(false);
+  });
+
+  it("still keeps them from sticking after the room starts over", () => {
+    const world = new SharedWorld();
+    world.addJelly("token-a");
+    world.reset();
+
+    const physics = (world as unknown as {
+      session: { simulation: { world: { bodyBondingEnabled: boolean } } };
+    }).session.simulation.world;
+
+    expect(physics.bodyBondingEnabled).toBe(false);
+  });
+
+  it("leaves two jellies apart once they settle", () => {
+    const world = new SharedWorld();
+    world.addJelly("token-a");
+    world.addJelly("token-b");
+
+    for (let i = 0; i < 60 * 8; i++) world.advance(1 / 60);
+
+    const [a, b] = world.snapshot().bodies.map((body) => {
+      let sum = 0;
+      for (let i = 0; i < body.positions.length; i += 3) sum += body.positions[i];
+      return sum / (body.positions.length / 3);
+    });
+
+    // Still two jellies side by side, not one lump.
+    expect(Math.abs(a - b)).toBeGreaterThan(1);
+  }, 15000);
+});
+
 describe("who owns which jelly", () => {
   it("gives a client its own number, the same one every time", () => {
     const world = new SharedWorld();
