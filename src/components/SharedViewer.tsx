@@ -4,6 +4,7 @@ import { isSharedSnapshot, type SharedSnapshot } from "../shared/SharedWorld";
 import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
 import { PanelGrip } from "./PanelGrip";
+import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import { hexOf } from "../objects/colorPreview";
 import "../App.css";
 
@@ -29,6 +30,8 @@ export default function SharedViewer() {
   const [you, setYou] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
+  const [soundOn, setSoundOn] = useState(readSoundPreference);
+  const scene = useRef<SceneManager | null>(null);
   const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -41,6 +44,7 @@ export default function SharedViewer() {
     }
     manager.enableSharedViewer();
     manager.start();
+    scene.current = manager;
     const observer = new ResizeObserver(() => {
       if (container.current) manager.resize(container.current.clientWidth, container.current.clientHeight);
     });
@@ -174,6 +178,7 @@ export default function SharedViewer() {
       canvas.removeEventListener("contextmenu", onContextMenu);
       events.close();
       observer.disconnect();
+      scene.current = null;
       manager.dispose();
     };
   }, []);
@@ -276,6 +281,14 @@ export default function SharedViewer() {
         Ctrl을 누른 채 끌면 보는 위치를 옮겨요.
       </p>
       <div className="lab-actions">
+        <button type="button" onClick={() => {
+          const next = !soundOn;
+          setSoundOn(next);
+          writeSoundPreference(next);
+          scene.current?.setSoundEnabled(next);
+        }}>
+          {soundOn ? "소리 끄기" : "소리 켜기"}
+        </button>
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
       <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />

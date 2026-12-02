@@ -9,6 +9,8 @@ import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
+import { JellySound } from "../audio/JellySound";
+import { readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
 import { DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
@@ -107,9 +109,12 @@ export class SceneManager {
     // Rebuilt every time: a slot can be reused by another owner without the
     // list of owners itself looking any different.
     this.sharedOwnerByBody.clear();
+    this.sharedScaleByBody.clear();
     bodies.forEach((body, index) => {
       const local = this.bodies[index]?.bodyId;
-      if (local) this.sharedOwnerByBody.set(local, body.owner);
+      if (!local) return;
+      this.sharedOwnerByBody.set(local, body.owner);
+      this.sharedScaleByBody.set(local, body.scale);
     });
 
     bodies.forEach((body, index) => {
@@ -164,6 +169,9 @@ export class SceneManager {
   private colorMixingEnabled = true;
   /** The lab grows its own jellies; the room is grown on the server. */
   private readonly growth = new JellyGrowth();
+  private readonly sound = new JellySound();
+  /** Sizes the room reported, so a grown jelly answers lower when touched. */
+  private readonly sharedScaleByBody = new Map<string, number>();
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
@@ -322,6 +330,9 @@ export class SceneManager {
     );
 
     this.applyTransmissionBudget();
+    // The switch is remembered between visits, so the scene asks rather than
+    // waiting to be told after it is already running.
+    this.sound.setEnabled(readSoundPreference());
     this.attachPointer();
 
     this.particleVisualizers = this.bodies.map((body) => {
@@ -405,7 +416,10 @@ export class SceneManager {
       this.physicsWorld,
       (isGrabbing, bodyId) => {
         this.controls.enabled = !isGrabbing;
-        if (isGrabbing) this.session.markManualInput();
+        if (isGrabbing) {
+          this.session.markManualInput();
+          this.sound.touch(this.scaleOfBody(bodyId));
+        }
 
         // Only the grabbed jelly stops being corrected. Correcting the others
         // is the whole point: they must not spin on the floor meanwhile.
@@ -575,6 +589,22 @@ export class SceneManager {
     return this.session.isCustomMaterial;
   }
 
+  /** Turns the touch sound on or off. */
+  setSoundEnabled(enabled: boolean): void {
+    this.sound.setEnabled(enabled);
+  }
+
+  /**
+   * How big the touched jelly is, whichever side is simulating it. In the
+   * room the size is the server's to know, so it comes from the snapshot.
+   */
+  private scaleOfBody(bodyId: string | null): number {
+    if (!bodyId) return 1;
+    return this.sharedBuffer
+      ? this.sharedScaleByBody.get(bodyId) ?? 1
+      : this.growth.scaleOf(bodyId);
+  }
+
   private rebuild(change: () => void): void {
     this.pointerInteraction.dispose();
     for (const jelly of this.jellies) jelly.dispose();
@@ -663,6 +693,7 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
+    this.sound.dispose();
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {

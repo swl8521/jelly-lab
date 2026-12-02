@@ -14,6 +14,7 @@ export interface JellyCanvasHandle {
   reset(preset: MaterialPreset): void;
   setDiagnosticsEnabled(enabled: boolean): void;
   setParticlesVisible(visible: boolean): void;
+  setSoundEnabled(enabled: boolean): void;
   exportDiagnostics(): string;
   describeRun(): RunMetadata | null;
   getRunSummary(): RunSummary | null;
@@ -65,6 +66,7 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     reset: (preset) => managerRef.current?.reset(preset),
     setDiagnosticsEnabled: (enabled) => managerRef.current?.setDiagnosticsEnabled(enabled),
     setParticlesVisible: (visible) => managerRef.current?.setParticlesVisible(visible),
+    setSoundEnabled: (enabled) => managerRef.current?.setSoundEnabled(enabled),
     exportDiagnostics: () => managerRef.current?.exportDiagnostics() ?? "",
     describeRun: () => managerRef.current?.describeRun() ?? null,
     getRunSummary: () => managerRef.current?.getRunSummary() ?? null,

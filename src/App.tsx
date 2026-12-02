@@ -3,6 +3,7 @@ import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
 import { deriveAttenuation } from "./objects/colorPreview";
 import { PanelGrip } from "./components/PanelGrip";
+import { readSoundPreference, writeSoundPreference } from "./audio/soundPreference";
 import { JellyColorMenu } from "./components/JellyColorMenu";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
@@ -18,6 +19,7 @@ function App() {
   const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
   // Small screens have little room left once the panel is open.
   const [panelOpen, setPanelOpen] = useState(true);
+  const [soundOn, setSoundOn] = useState(readSoundPreference);
 
 
   function togglePaused() {
@@ -135,6 +137,14 @@ function App() {
             : "눌러도 원래 모양으로 돌아와요. 서로 부딪히지만 붙지는 않아요."}
         </p>
         <div className="lab-actions">
+          <button type="button" onClick={() => {
+            const next = !soundOn;
+            setSoundOn(next);
+            writeSoundPreference(next);
+            canvasRef.current?.setSoundEnabled(next);
+          }}>
+            {soundOn ? "소리 끄기" : "소리 켜기"}
+          </button>
           <button
             type="button"
             disabled={jellyCount >= MAX_DEMO_JELLY_COUNT}
