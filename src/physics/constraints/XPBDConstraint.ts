@@ -7,13 +7,26 @@ import type { Constraint } from "./Constraint";
  * Each step resets lambda; solver iterations accumulate it using alpha / dt².
  */
 export abstract class XPBDConstraint implements Constraint {
-  public readonly compliance: number;
+  private _compliance: number;
 
   constructor(compliance: number = 0) {
-    if (!Number.isFinite(compliance) || compliance < 0) {
+    this._compliance = 0;
+    this.compliance = compliance;
+  }
+
+  /**
+   * Settable because a bond stiffens as it matures. Constraints built from the
+   * lattice are given their value once and never change it.
+   */
+  get compliance(): number {
+    return this._compliance;
+  }
+
+  set compliance(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
       throw new Error("Compliance must be finite and non-negative");
     }
-    this.compliance = compliance;
+    this._compliance = value;
   }
 
   protected scaledCompliance(deltaTime: number): number {

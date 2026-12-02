@@ -4,6 +4,7 @@ import { PhysicsWorld } from "./PhysicsWorld";
 import { LatticeConstraintBuilder } from "./constraints/LatticeConstraintBuilder";
 import { Vector3 } from "./math/Vector3";
 import { materialOf, type MaterialPreset, type MaterialSettings } from "./materialPresets";
+import type { BondSettings } from "./constraints/BondConstraint";
 
 export const DEMO_FLOOR_FRICTION = 0.45;
 export const DEMO_BODY_ID = "jelly";
@@ -14,6 +15,26 @@ export const DEMO_BODY_ID = "jelly";
  * small gap when the surfaces align against a small overlap when they do not.
  */
 export const DEMO_BODY_COLLISION_RADIUS = 0.1;
+
+/**
+ * A fresh bond is this many times softer than the jelly's own structure.
+ * Capillary adhesion of wet surfaces is roughly 0.1-1 kPa against the gel's
+ * few kPa, so the interface starts at about a tenth of the bulk stiffness.
+ * A matured bond uses the structural value itself, which is what makes two
+ * jellies read as fully merged.
+ */
+export const DEMO_BOND_INITIAL_SOFTNESS = 10;
+export const DEMO_BOND_MATURITY_SECONDS = 3;
+
+export function bondSettingsFor(material: MaterialSettings): BondSettings {
+  return {
+    initialCompliance: material.structural * DEMO_BOND_INITIAL_SOFTNESS,
+    maturedCompliance: material.structural,
+    maturitySeconds: DEMO_BOND_MATURITY_SECONDS,
+    initialBreakStretch: 1.5,
+    maturedBreakStretch: 2.5,
+  };
+}
 
 /**
  * Where each jelly starts. There is no jelly-to-jelly collision yet, so the
@@ -94,6 +115,8 @@ export function createDemoSimulation(
   world.angularMomentumCorrectionEnabled = true;
   world.bodyCollisionRadius = DEMO_BODY_COLLISION_RADIUS;
   world.bodyCollisionEnabled = true;
+  world.bondSettings = bondSettingsFor(material);
+  world.bodyBondingEnabled = true;
 
   const bodies: JellyBody[] = [];
 

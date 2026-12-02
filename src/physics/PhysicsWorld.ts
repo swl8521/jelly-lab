@@ -3,6 +3,9 @@ import { Vector3 } from "./math/Vector3";
 import type { Constraint } from "./constraints/Constraint";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 import { AngularMomentumCorrector } from "./corrections/AngularMomentumCorrector";
+import {
+  BondConstraint, defaultBondSettings, type BondSettings,
+} from "./constraints/BondConstraint";
 
 /**
  * The body a particle joins when the caller names none.
@@ -25,12 +28,31 @@ export class PhysicsWorld {
   private readonly bodyOf = new Map<Particle, string>();
   /** Bodies whose rotation is left alone, such as the one the user is pulling. */
   private readonly correctionDisabledBodies = new Set<string>();
-  /** Bodies that touched another body during the current step. Cleared each step. */
+  /** Bodies that touched another component during the current step. Cleared each step. */
   private readonly contactedBodies = new Set<string>();
-  /** Reused every step: the bodies corrected this step and their targets. */
+  private readonly contactedComponents = new Set<string>();
+  /**
+   * Bonded bodies form one component. A bond is internal to its component and
+   * internal forces cannot change the component's total angular momentum, so
+   * the component is corrected as a single body.
+   */
+  private readonly componentParent = new Map<string, string>();
+  private readonly componentIndex = new Map<string, number>();
+  private readonly disabledComponents = new Set<string>();
+  /** Reused every step: the components corrected this step and their targets. */
   private readonly correctedGroups: Particle[][] = [];
-  private readonly correctedBodyIds: string[] = [];
+  private readonly correctedComponents: string[] = [];
   private readonly angularTargetsY: number[] = [];
+
+  /** Bonds stick touching bodies together. Requires body collision. */
+  public bodyBondingEnabled: boolean = false;
+  public bondSettings: BondSettings = defaultBondSettings;
+  private readonly bonds: BondConstraint[] = [];
+  /** Symmetric: which particles already share a bond, so none is made twice. */
+  private readonly bondPartners = new Map<Particle, Set<Particle>>();
+  /** Pairs that touched during the current step, awaiting a bond. */
+  private readonly contactFirst: Particle[] = [];
+  private readonly contactSecond: Particle[] = [];
 
   /** Body-to-body contact, treated as particles of this radius. */
   public bodyCollisionEnabled: boolean = false;
@@ -145,6 +167,7 @@ export class PhysicsWorld {
 
     this.particles.splice(index, 1);
     this.floorNormalCorrections.delete(particle);
+    this.dropBondsOf(particle);
 
     const bodyId = this.bodyOf.get(particle);
 
@@ -248,6 +271,34 @@ export class PhysicsWorld {
     return this.contactedBodies.has(bodyId);
   }
 
+  getBonds(): readonly BondConstraint[] {
+    return this.bonds;
+  }
+
+  get bondCount(): number {
+    return this.bonds.length;
+  }
+
+  /** Mean maturity of the live bonds, 0 when nothing is bonded. */
+  get bondMaturity(): number {
+    if (this.bonds.length === 0) return 0;
+
+    let total = 0;
+    for (const bond of this.bonds) total += bond.maturity;
+    return total / this.bonds.length;
+  }
+
+  /** Bodies joined by bonds share a component id; unbonded bodies are their own. */
+  componentIdOf(bodyId: string): string {
+    return this.componentRootOf(bodyId);
+  }
+
+  /** Breaks every bond, leaving the bodies where they are. */
+  clearBonds(): void {
+    this.bonds.length = 0;
+    this.bondPartners.clear();
+  }
+
   get particleCount(): number {
     return this.particles.length;
   }
@@ -259,6 +310,9 @@ export class PhysicsWorld {
     this.bodyOf.clear();
     this.correctionDisabledBodies.clear();
     this.contactedBodies.clear();
+    this.contactedComponents.clear();
+    this.bonds.length = 0;
+    this.bondPartners.clear();
     this.floorNormalCorrections.clear();
   }
 
@@ -269,27 +323,14 @@ export class PhysicsWorld {
       );
     }
 
-    // One target per body. A body must never be corrected against another
-    // body's momentum: that would couple bodies which never touched.
-    this.correctedGroups.length = 0;
-    this.correctedBodyIds.length = 0;
-    this.angularTargetsY.length = 0;
-
-    if (this.angularMomentumCorrectionEnabled) {
-      for (const [bodyId, group] of this.bodies) {
-        if (this.correctionDisabledBodies.has(bodyId)) continue;
-
-        this.correctedGroups.push(group);
-        this.correctedBodyIds.push(bodyId);
-
-        this.angularTargetsY.push(
-          PhysicsDiagnostics.calculateAngularMomentum(group).y,
-        );
-      }
-    }
+    this.buildComponents();
+    this.buildCorrectionGroups();
 
     this.floorNormalCorrections.clear();
     this.contactedBodies.clear();
+    this.contactedComponents.clear();
+    this.contactFirst.length = 0;
+    this.contactSecond.length = 0;
 
     this.bodyGroupList.length = 0;
     this.bodyIdList.length = 0;
@@ -303,9 +344,11 @@ export class PhysicsWorld {
 
     this.predictPositions(deltaTime);
     for (const constraint of this.constraints) constraint.beginStep();
+    for (const bond of this.bonds) bond.beginStep();
 
     for (let i = 0; i < this.solverIterations; i++) {
       this.solveConstraints(deltaTime, i % 2 !== 0);
+      for (const bond of this.bonds) bond.solve(deltaTime);
       this.solveBodyCollisions();
       // Last, so the floor's guarantee that nothing ends up below it holds.
       this.solveFloorCollision();
@@ -314,10 +357,11 @@ export class PhysicsWorld {
     this.updatePositions(deltaTime);
 
     for (let i = 0; i < this.correctedGroups.length; i++) {
-      // A body-to-body contact is an external torque about an arbitrary axis,
-      // unlike the horizontal floor's. Correcting back to the step's starting
-      // momentum would erase the rotation the contact just produced.
-      if (this.contactedBodies.has(this.correctedBodyIds[i])) continue;
+      // A contact with another component is an external torque about an
+      // arbitrary axis, unlike the horizontal floor's. Correcting back to the
+      // step's starting momentum would erase the rotation it just produced.
+      // A bond is internal to its component, so it needs no such exception.
+      if (this.contactedComponents.has(this.correctedComponents[i])) continue;
 
       AngularMomentumCorrector.correctY(
         this.correctedGroups[i],
@@ -327,6 +371,131 @@ export class PhysicsWorld {
     // Friction is an external torque. Apply it after correcting internal solver drift,
     // so its change to angular momentum becomes the next step's target.
     this.applyFloorFriction(deltaTime);
+
+    this.ageBonds(deltaTime);
+    this.breakStretchedBonds();
+    this.createBondsFromContacts();
+  }
+
+  /** Groups bodies joined by bonds, so a merged pair is corrected as one body. */
+  private buildComponents(): void {
+    this.componentParent.clear();
+
+    for (const bodyId of this.bodies.keys()) {
+      this.componentParent.set(bodyId, bodyId);
+    }
+
+    for (const bond of this.bonds) {
+      const a = this.bodyOf.get(bond.particleA);
+      const b = this.bodyOf.get(bond.particleB);
+      if (a === undefined || b === undefined) continue;
+      this.uniteComponents(a, b);
+    }
+  }
+
+  private componentRootOf(bodyId: string): string {
+    let root = bodyId;
+
+    for (;;) {
+      const parent = this.componentParent.get(root);
+      if (parent === undefined || parent === root) return root;
+      root = parent;
+    }
+  }
+
+  private uniteComponents(a: string, b: string): void {
+    const rootA = this.componentRootOf(a);
+    const rootB = this.componentRootOf(b);
+    if (rootA !== rootB) this.componentParent.set(rootB, rootA);
+  }
+
+  /** One correction target per component, captured before the solver runs. */
+  private buildCorrectionGroups(): void {
+    this.correctedGroups.length = 0;
+    this.correctedComponents.length = 0;
+    this.angularTargetsY.length = 0;
+    this.componentIndex.clear();
+    this.disabledComponents.clear();
+
+    if (!this.angularMomentumCorrectionEnabled) return;
+
+    // Grabbing one body excludes its whole component: the pull is external.
+    for (const bodyId of this.correctionDisabledBodies) {
+      if (this.bodies.has(bodyId)) {
+        this.disabledComponents.add(this.componentRootOf(bodyId));
+      }
+    }
+
+    for (const [bodyId, group] of this.bodies) {
+      const root = this.componentRootOf(bodyId);
+      if (this.disabledComponents.has(root)) continue;
+
+      let index = this.componentIndex.get(root);
+
+      if (index === undefined) {
+        index = this.correctedGroups.length;
+        this.componentIndex.set(root, index);
+        this.correctedGroups.push([]);
+        this.correctedComponents.push(root);
+        this.angularTargetsY.push(0);
+      }
+
+      for (const particle of group) this.correctedGroups[index].push(particle);
+    }
+
+    for (let i = 0; i < this.correctedGroups.length; i++) {
+      this.angularTargetsY[i] =
+        PhysicsDiagnostics.calculateAngularMomentum(this.correctedGroups[i]).y;
+    }
+  }
+
+  private ageBonds(deltaTime: number): void {
+    for (const bond of this.bonds) bond.advance(deltaTime);
+  }
+
+  private breakStretchedBonds(): void {
+    for (let i = this.bonds.length - 1; i >= 0; i--) {
+      if (this.bonds[i].isBroken()) this.removeBondAt(i);
+    }
+  }
+
+  private removeBondAt(index: number): void {
+    const bond = this.bonds[index];
+    this.bonds.splice(index, 1);
+    this.bondPartners.get(bond.particleA)?.delete(bond.particleB);
+    this.bondPartners.get(bond.particleB)?.delete(bond.particleA);
+  }
+
+  /**
+   * Bonds are made after the positions are final, so a bond's rest length is
+   * the distance the contact actually settled at.
+   */
+  private createBondsFromContacts(): void {
+    if (!this.bodyBondingEnabled) return;
+
+    for (let i = 0; i < this.contactFirst.length; i++) {
+      const first = this.contactFirst[i];
+      const second = this.contactSecond[i];
+
+      if (this.bondPartners.get(first)?.has(second)) continue;
+
+      this.bonds.push(new BondConstraint(first, second, this.bondSettings));
+      this.rememberBond(first, second);
+      this.rememberBond(second, first);
+    }
+  }
+
+  private rememberBond(from: Particle, to: Particle): void {
+    const partners = this.bondPartners.get(from);
+    if (partners) partners.add(to);
+    else this.bondPartners.set(from, new Set([to]));
+  }
+
+  private dropBondsOf(particle: Particle): void {
+    for (let i = this.bonds.length - 1; i >= 0; i--) {
+      if (this.bonds[i].containsParticle(particle)) this.removeBondAt(i);
+    }
+    this.bondPartners.delete(particle);
   }
 
   private applyFloorFriction(deltaTime: number): void {
@@ -367,11 +536,25 @@ export class PhysicsWorld {
         // Broad phase: most of the time the bodies are nowhere near each other.
         if (!this.boundsOverlap(a, b)) continue;
 
+        const rootA = this.componentRootOf(ids[a]);
+        const rootB = this.componentRootOf(ids[b]);
+        // Bonded bodies share a component, so their contact is an internal force.
+        const external = rootA !== rootB;
+
         for (const first of groups[a]) {
           for (const second of groups[b]) {
-            if (this.separate(first, second, diameter)) {
+            if (!this.separate(first, second, diameter)) continue;
+
+            if (external) {
               this.contactedBodies.add(ids[a]);
               this.contactedBodies.add(ids[b]);
+              this.contactedComponents.add(rootA);
+              this.contactedComponents.add(rootB);
+            }
+
+            if (this.bodyBondingEnabled) {
+              this.contactFirst.push(first);
+              this.contactSecond.push(second);
             }
           }
         }
