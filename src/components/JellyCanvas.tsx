@@ -39,7 +39,8 @@ export interface JellyCanvasHandle {
 }
 
 interface JellyCanvasProps {
-  onDiagnostics: (record: PhysicsRecord | null) => void;
+  /** The lab no longer shows diagnostics, but the shared viewer may. */
+  onDiagnostics?: (record: PhysicsRecord | null) => void;
   /** Right click on a jelly: index and where to put the menu. */
   onJellyContextMenu?: (jelly: number | null, x: number, y: number) => void;
 }

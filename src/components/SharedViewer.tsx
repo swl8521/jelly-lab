@@ -10,6 +10,7 @@ export default function SharedViewer() {
   const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
   const [you, setYou] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [panelOpen, setPanelOpen] = useState(true);
 
   useEffect(() => {
     if (!container.current) return;
@@ -76,12 +77,18 @@ export default function SharedViewer() {
 
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
-    <section className="lab-panel">
+    <button
+      type="button"
+      className="panel-toggle"
+      aria-expanded={panelOpen}
+      aria-controls="shared-panel"
+      onClick={() => setPanelOpen((open) => !open)}
+    >
+      {panelOpen ? "조작판 숨기기" : "조작판 열기"}
+    </button>
+    <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-hidden"}`}>
       <h1>공유 젤리 · 1번 방</h1>
       <p role="status">{status}</p>
-      <p className="lab-help">
-        같은 주소를 여러 브라우저에서 여세요. 카메라는 각자 움직이고 젤리 상태는 서버에서 공유합니다.
-      </p>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
           내 젤리 넣기
@@ -99,13 +106,7 @@ export default function SharedViewer() {
       {error && <p role="alert">{error}</p>}
       {snapshot && <dl className="diagnostic-values">
         <div><dt>방 안의 젤리</dt><dd>{snapshot.bodies.length}개</dd></div>
-        <div><dt>월드 / 스텝</dt><dd>{snapshot.epoch} / {snapshot.step}</dd></div>
-        <div><dt>서버 시간</dt><dd>{snapshot.simulationTime.toFixed(2)} s</dd></div>
-        <div><dt>서버 최근 1스텝 CPU</dt><dd>{snapshot.stepMs.toFixed(2)} ms</dd></div>
       </dl>}
-      <p className="lab-help">
-        잡아서 움직이기는 다음 단계입니다. 자리를 비우면 2분 뒤 내 젤리가 빠져 다른 사람에게 자리를 내줍니다.
-      </p>
       <a href="/">로컬 실험실로 돌아가기</a>
     </section>
   </main>;
