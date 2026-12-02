@@ -6,6 +6,7 @@ import { AngularMomentumCorrector } from "./corrections/AngularMomentumCorrector
 import {
   BondConstraint, defaultBondSettings, type BondSettings,
 } from "./constraints/BondConstraint";
+import type { DistanceConstraint } from "./constraints/DistanceConstraint";
 
 /**
  * The body a particle joins when the caller names none.
@@ -53,6 +54,27 @@ export class PhysicsWorld {
   /** Pairs that touched during the current step, awaiting a bond. */
   private readonly contactFirst: Particle[] = [];
   private readonly contactSecond: Particle[] = [];
+
+  /**
+   * Clay mode. Off, a jelly springs back to the shape it was built with.
+   * On, it keeps the shape it is pushed into and rounds its corners out, so a
+   * merged pair settles into one lump instead of two blocks stuck together.
+   */
+  public shapeRelaxationEnabled: boolean = false;
+  private _shapeRelaxationRate: number = 2;
+  private relaxationLinks: readonly DistanceConstraint[] = [];
+  private readonly relaxIndex = new Map<Particle, number>();
+  private relaxSums = new Float64Array(0);
+  private relaxCounts = new Float64Array(0);
+
+  get shapeRelaxationRate(): number { return this._shapeRelaxationRate; }
+
+  set shapeRelaxationRate(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error("Shape relaxation rate must be finite and non-negative");
+    }
+    this._shapeRelaxationRate = value;
+  }
 
   /** Body-to-body contact, treated as particles of this radius. */
   public bodyCollisionEnabled: boolean = false;
@@ -375,6 +397,97 @@ export class PhysicsWorld {
     this.ageBonds(deltaTime);
     this.breakStretchedBonds();
     this.createBondsFromContacts();
+    this.relaxShape(deltaTime);
+  }
+
+  /**
+   * The lattice links a relaxing body forgets its shape along. Bonds are added
+   * to the neighbourhood automatically, so a merged pair rounds as one lump
+   * rather than as two blocks that happen to touch.
+   */
+  setRelaxationLinks(links: readonly DistanceConstraint[]): void {
+    this.relaxationLinks = links;
+  }
+
+  /**
+   * Clay, in two parts.
+   *
+   * Rest lengths creep toward the lengths the links actually have, so the body
+   * stops pulling itself back to the shape it was built with: deformation
+   * becomes permanent. Then each particle is drawn toward the average of its
+   * neighbours, which is what rounds a corner or a seam off. An interior
+   * particle already sits at that average and does not move, so only the
+   * boundary changes.
+   *
+   * Rest volumes are left alone on purpose. They are what stops the smoothing
+   * from collapsing the body: the shape rounds out at constant volume.
+   */
+  private relaxShape(deltaTime: number): void {
+    if (!this.shapeRelaxationEnabled) return;
+    if (this._shapeRelaxationRate === 0) return;
+    if (this.relaxationLinks.length === 0 && this.bonds.length === 0) return;
+
+    const rate = Math.min(1, this._shapeRelaxationRate * deltaTime);
+
+    this.relaxIndex.clear();
+    for (let i = 0; i < this.particles.length; i++) {
+      this.relaxIndex.set(this.particles[i], i);
+    }
+
+    const needed = this.particles.length;
+    if (this.relaxSums.length < needed * 3) {
+      this.relaxSums = new Float64Array(needed * 3);
+      this.relaxCounts = new Float64Array(needed);
+    }
+    this.relaxSums.fill(0, 0, needed * 3);
+    this.relaxCounts.fill(0, 0, needed);
+
+    this.accumulateNeighbour(this.relaxationLinks);
+    this.accumulateNeighbour(this.bonds);
+
+    for (let i = 0; i < needed; i++) {
+      const count = this.relaxCounts[i];
+      if (count === 0) continue;
+
+      const particle = this.particles[i];
+      if (particle.isFixed) continue;
+
+      const base = i * 3;
+      particle.position.x += (this.relaxSums[base] / count - particle.position.x) * rate;
+      particle.position.y += (this.relaxSums[base + 1] / count - particle.position.y) * rate;
+      particle.position.z += (this.relaxSums[base + 2] / count - particle.position.z) * rate;
+    }
+
+    // Only now, against the shape the body actually has. Creeping first would
+    // leave the rest lengths describing the shape before the smoothing, and
+    // the solver would spend every step fighting back: the lump would never
+    // stop trembling.
+    for (const link of this.relaxationLinks) {
+      const length = Math.hypot(
+        link.particleB.position.x - link.particleA.position.x,
+        link.particleB.position.y - link.particleA.position.y,
+        link.particleB.position.z - link.particleA.position.z,
+      );
+      link.restLength = length;
+    }
+  }
+
+  private accumulateNeighbour(links: readonly DistanceConstraint[]): void {
+    for (const link of links) {
+      const a = this.relaxIndex.get(link.particleA);
+      const b = this.relaxIndex.get(link.particleB);
+      if (a === undefined || b === undefined) continue;
+
+      this.relaxSums[a * 3] += link.particleB.position.x;
+      this.relaxSums[a * 3 + 1] += link.particleB.position.y;
+      this.relaxSums[a * 3 + 2] += link.particleB.position.z;
+      this.relaxCounts[a]++;
+
+      this.relaxSums[b * 3] += link.particleA.position.x;
+      this.relaxSums[b * 3 + 1] += link.particleA.position.y;
+      this.relaxSums[b * 3 + 2] += link.particleA.position.z;
+      this.relaxCounts[b]++;
+    }
   }
 
   /** Groups bodies joined by bonds, so a merged pair is corrected as one body. */
@@ -462,8 +575,17 @@ export class PhysicsWorld {
   private removeBondAt(index: number): void {
     const bond = this.bonds[index];
     this.bonds.splice(index, 1);
-    this.bondPartners.get(bond.particleA)?.delete(bond.particleB);
-    this.bondPartners.get(bond.particleB)?.delete(bond.particleA);
+    this.forgetBond(bond.particleA, bond.particleB);
+    this.forgetBond(bond.particleB, bond.particleA);
+  }
+
+  private forgetBond(from: Particle, to: Particle): void {
+    const partners = this.bondPartners.get(from);
+    if (!partners) return;
+
+    partners.delete(to);
+    // Dropped entirely, so "has a bond" never reads true for an empty set.
+    if (partners.size === 0) this.bondPartners.delete(from);
   }
 
   /**
@@ -477,7 +599,11 @@ export class PhysicsWorld {
       const first = this.contactFirst[i];
       const second = this.contactSecond[i];
 
-      if (this.bondPartners.get(first)?.has(second)) continue;
+      // At most one bond per particle. A bonded pair is exempt from contact so
+      // that it can close the seam, so without this cap a jelly pushed into
+      // another would bond its way straight through: every pair it reached
+      // would weld and stop resisting.
+      if (this.bondPartners.has(first) || this.bondPartners.has(second)) continue;
 
       this.bonds.push(new BondConstraint(first, second, this.bondSettings));
       this.rememberBond(first, second);
