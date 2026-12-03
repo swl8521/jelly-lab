@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FrameProfile } from "./FrameProfile";
+import { Vector3 } from "../physics/math/Vector3";
 import { SnapshotBuffer } from "../shared/SnapshotBuffer";
 import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
@@ -26,6 +27,12 @@ import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
 import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import { PointerInteraction, type ExternalDrag } from "../interaction/PointerInteraction";
+
+/**
+ * Where a viewer's spare drawing slots are made, before the room moves them.
+ * Out of the way rather than meaningful: nothing is simulated here.
+ */
+const SPARE_SLOT_HEIGHT = 3;
 
 export class SceneManager {
   private soundWorld = "";
@@ -477,7 +484,13 @@ export class SceneManager {
   /** Drops another jelly in, leaving the ones already there alone. */
   addJelly(): boolean {
     const index = this.bodies.length;
-    if (!this.session.addJelly()) return false;
+    // The lab offers eight starting places and this is one of them. A shared
+    // room can hold more than eight, and a viewer's bodies are only slots to
+    // draw in - every position is overwritten from the room - so past the
+    // lab's places one is put anywhere and moved.
+    const placed = this.session.addJelly()
+      || this.session.addJellyAt(new Vector3(0, SPARE_SLOT_HEIGHT, 0)) !== null;
+    if (!placed) return false;
 
     const body = this.bodies[index];
     const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));

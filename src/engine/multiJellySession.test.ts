@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SimulationSession } from "./SimulationSession";
 import { PhysicsDiagnostics } from "../physics/diagnostics/PhysicsDiagnostics";
 import { MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
+import { Vector3 } from "../physics/math/Vector3";
 
 describe("SimulationSession with several jellies", () => {
   it("should start with one jelly", () => {
@@ -90,6 +91,24 @@ describe("SimulationSession with several jellies", () => {
 
     expect(session.addJelly()).toBe(false);
     expect(session.jellyCount).toBe(MAX_DEMO_JELLY_COUNT);
+  });
+
+  it("makes a place past the lab's own, for a room that holds more", () => {
+    const session = new SimulationSession();
+
+    while (session.jellyCount < MAX_DEMO_JELLY_COUNT) session.addJelly();
+    expect(session.addJelly()).toBe(false);
+
+    // A viewer watching a shared room needs one body per jelly in the room,
+    // and the room holds more than the lab has starting places for. Every
+    // position is overwritten from the room, so where this one is made does
+    // not matter - that it exists does.
+    const extra = session.addJellyAt(new Vector3(0, 3, 0));
+
+    expect(extra).not.toBeNull();
+    expect(session.jellyCount).toBe(MAX_DEMO_JELLY_COUNT + 1);
+    expect(session.simulation.bodies).toHaveLength(MAX_DEMO_JELLY_COUNT + 1);
+    expect(session.simulation.world.getBodyParticles(extra!.bodyId)).toHaveLength(64);
   });
 
   it("should remove one jelly and leave the others", () => {
