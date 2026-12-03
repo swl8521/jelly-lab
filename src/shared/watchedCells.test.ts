@@ -94,21 +94,27 @@ describe("a part of the world nobody is in", () => {
 });
 
 describe("the default room", () => {
-  it("runs as it always did with one person in it", () => {
+  it("runs the room somebody is in, and stops the ones nobody is in", () => {
     const world = new SharedWorld({ random: () => 0.5 });
     for (let i = 0; i < 4; i++) world.addJelly(`client-${i}`);
 
     const before = [1, 2, 3, 4].map((owner) => heightOf(world, owner));
 
-    // One watcher, standing in a corner of the arena: the radius covers the
-    // whole room, so nothing in it is unattended.
-    world.setWatchedCells([cellKeyOf(-7, -7)]);
+    // The arena's own starting places are all in the middle room, so one
+    // watcher standing there attends every jelly in it.
+    world.setWatchedCells([cellKeyOf(0, 0)]);
     world.advance(0.2);
 
     expect(world.frozenCount).toBe(0);
     for (const owner of [1, 2, 3, 4]) {
       expect(heightOf(world, owner)).not.toBe(before[owner - 1]);
     }
+
+    // A watcher in another room attends none of them: a room's sight is its
+    // own floor and stops at the door.
+    world.setWatchedCells([cellKeyOf(-10, -10)]);
+
+    expect(world.frozenCount).toBe(4);
   });
 });
 

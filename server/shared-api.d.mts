@@ -18,6 +18,9 @@ export function createSharedApi(
      */
     setWatchedCells?(cells: Iterable<string>): void;
     reset(): void;
+    /** How many rooms the world is made of. Optional: an older room has none. */
+    readonly roomCount?: number;
+    readonly jellyCount?: number;
     ownerNumber(token: string): number;
     addJelly(token: string): string | null;
     removeJellies(token: string): number;
@@ -33,10 +36,41 @@ export function createSharedApi(
     ): boolean;
     endGrab(token: string, drag?: string): boolean;
     setColor(token: string, color: number): boolean;
+    /** Jumps the jelly this client is moving. Optional: an older room cannot. */
+    jump?(token: string): boolean;
+    /** Says which of this client's jellies it is moving. Optional, as above. */
+    choose?(token: string, body: string): boolean;
+    /** What this client has to spend. Optional: an older room has no coins. */
+    wallet?(token: string): { coins: number; speed: number };
+    goTo?(token: string, code: string): boolean;
+    visitedPage?(
+      token: string,
+      from: number,
+      count: number,
+    ): { rooms: { code: string; at: number }[]; total: number };
+    /** Spends coins on a bigger or faster jelly. Optional, as above. */
+    buy?(token: string, what: "size" | "speed"): boolean;
+    /**
+     * Lets go of a silent client entirely, purse included. Optional: an
+     * older room is given up on with `clearView` and `removeJellies`.
+     */
+    forget?(token: string): number;
     push(token: string, x: number, z: number): boolean;
+    /**
+     * Where this client is looking, which is the region it is in. A watcher
+     * and its jelly need not be in the same place.
+     */
+    setView(token: string, point: { x: number; z: number }): boolean;
+    /** Forgets a gone client's view. Optional: an older room has none. */
+    clearView?(token: string): void;
   },
   options?: {
     adminToken?: string;
+    /**
+     * How long a client may send nothing before its jellies are let go.
+     * Defaults to five minutes; a test may shorten it.
+     */
+    abandonMs?: number;
     /** Turns a snapshot into bytes. Without it there is no socket transport. */
     encodeSnapshot?: (snapshot: never) => Uint8Array;
   },

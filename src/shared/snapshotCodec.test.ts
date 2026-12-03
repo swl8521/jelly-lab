@@ -5,15 +5,26 @@ import {
   decodeSnapshot, encodeSnapshot,
 } from "./snapshotCodec";
 import { createWorldBounds } from "../physics/WorldBounds";
+import { cellKeyOf } from "./aoi";
 
 /** A room that has been running, so the snapshot is not all round numbers. */
 function room(): SharedWorld {
   const world = new SharedWorld();
   world.addJelly("mine");
   world.addJelly("yours");
+  // Colour is bought with what the floor paid, and these tests are about
+  // bytes rather than about earning it.
+  paid(world, "mine");
+  paid(world, "yours");
   world.setColor("yours", 0x3366cc);
   world.advance(0.5);
   return world;
+}
+
+/** Puts coins in a client's purse. */
+function paid(world: SharedWorld, token: string, coins = 20): void {
+  (world as unknown as { coinsByClient: Map<string, number> })
+    .coinsByClient.set(token, coins);
 }
 
 function round(snapshot: SharedSnapshot): SharedSnapshot {
@@ -190,4 +201,31 @@ describe("bytes that are not a snapshot", () => {
 
     expect(copy?.bodies).toHaveLength(2);
   });
+});
+
+it("carries the room's own code, and refuses a message from a newer format", () => {
+  const world = new SharedWorld({ random: () => 0.5 });
+  world.setView("mine", { x: 0, z: 0 });
+  world.addJelly("mine");
+  const here = cellKeyOf(0, 0);
+
+  const sent = [...world.snapshotsByCell([here]).values()][0] as SharedSnapshot;
+  const read = decodeSnapshot(encodeSnapshot(sent));
+
+  // The code names the room this payload is the inside of, so the viewer can
+  // write it on the floor.
+  expect(sent.code).toMatch(/^[A-Z0-9]{5}$/);
+  expect(read?.code).toBe(sent.code);
+  expect(isSharedSnapshot(read)).toBe(true);
+
+  // A code of the wrong shape is not drawn: it would be whatever the sender
+  // felt like putting on the floor.
+  expect(isSharedSnapshot({ ...sent, code: "abc" })).toBe(false);
+  expect(isSharedSnapshot({ ...sent, code: "ABCDEF" })).toBe(false);
+
+  // The format moved, so a viewer from before it refuses these bytes.
+  expect(SNAPSHOT_FORMAT).toBe(3);
+  const bytes = encodeSnapshot(sent);
+  bytes[0] = SNAPSHOT_FORMAT + 1;
+  expect(decodeSnapshot(bytes)).toBeNull();
 });

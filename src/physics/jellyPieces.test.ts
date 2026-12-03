@@ -84,7 +84,7 @@ describe("eating pieces", () => {
     pieces.refill();
     const world = worldWithParticleAt(0);
 
-    expect(pieces.collect(world, ["jelly"])).toEqual(["jelly"]);
+    expect(pieces.collect(world, ["jelly"])).toEqual([{ bodyId: "jelly", tier: 1 }]);
     expect(pieces.pieces).toHaveLength(1);
     expect(pieces.pieces[0].x).toBeCloseTo(4, 9);
   });
@@ -98,7 +98,7 @@ describe("eating pieces", () => {
     const world = emptyWorld();
     world.addParticle(new Particle(new Vector3(piece.x, piece.y, piece.z)), "jelly");
 
-    expect(pieces.collect(world, ["jelly"])).toEqual(["jelly"]);
+    expect(pieces.collect(world, ["jelly"])).toEqual([{ bodyId: "jelly", tier: 1 }]);
     expect(pieces.pieces).toHaveLength(0);
   });
 
@@ -128,7 +128,7 @@ describe("eating pieces", () => {
 
     world.setBodyCollisionRadius("jelly", 0.7);
 
-    expect(pieces.collect(world, ["jelly"])).toEqual(["jelly"]);
+    expect(pieces.collect(world, ["jelly"])).toEqual([{ bodyId: "jelly", tier: 1 }]);
   });
 
   it("gives one piece to one body only", () => {
@@ -163,5 +163,89 @@ describe("eating pieces", () => {
     pieces.clear();
 
     expect(pieces.pieces).toHaveLength(0);
+  });
+});
+
+describe("stocking one region at a time", () => {
+  /** An eight-wide square of floor, like the regions a room is divided into. */
+  function region(key: string, x: number, z: number, size = 8) {
+    return { key, minX: x, maxX: x + size, minZ: z, maxZ: z + size };
+  }
+
+  it("puts out as many as the region's size and the density come to", () => {
+    const pieces = new JellyPieces({ density: 0.0625, random: sequence([0.5]) });
+
+    pieces.stock([region("a", 0, 0)]);
+
+    // 0.0625 a square over 64 squares of floor is four.
+    expect(pieces.pieces).toHaveLength(4);
+    for (const piece of pieces.pieces) {
+      expect(piece.x).toBeGreaterThanOrEqual(0);
+      expect(piece.x).toBeLessThanOrEqual(8);
+      expect(piece.y).toBe(pieces.radius);
+    }
+  });
+
+  it("holds its stock rather than piling more on", () => {
+    const pieces = new JellyPieces({ density: 0.0625, random: sequence([0.5]) });
+
+    pieces.stock([region("a", 0, 0)]);
+    pieces.stock([region("a", 0, 0)]);
+
+    expect(pieces.pieces).toHaveLength(4);
+  });
+
+  it("takes away what is in a region it is no longer asked for", () => {
+    const pieces = new JellyPieces({ density: 0.0625, random: sequence([0.5]) });
+
+    pieces.stock([region("a", 0, 0), region("b", 80, 0)]);
+    expect(pieces.pieces).toHaveLength(8);
+
+    // Nobody is in `b` any more. Keeping its morsels would make the list grow
+    // with everywhere anyone has ever been.
+    pieces.stock([region("a", 0, 0)]);
+
+    expect(pieces.pieces).toHaveLength(4);
+    for (const piece of pieces.pieces) expect(piece.x).toBeLessThanOrEqual(8);
+  });
+
+  it("fills the gap where one was eaten, in the region it was eaten from", () => {
+    const world = emptyWorld();
+    const pieces = new JellyPieces({ density: 0.0625, random: sequence([0.5]) });
+    pieces.stock([region("a", 0, 0)]);
+
+    // A body right where the morsels are, so it eats them.
+    const eaten = pieces.pieces[0];
+    world.addParticle(new Particle(new Vector3(eaten.x, eaten.y, eaten.z)), "mine");
+    world.setBodyCollisionRadius("mine", 0.2);
+
+    expect(pieces.collect(world, ["mine"]).length).toBeGreaterThan(0);
+    const left = pieces.pieces.length;
+
+    pieces.stock([region("a", 0, 0)]);
+
+    expect(left).toBeLessThan(4);
+    expect(pieces.pieces).toHaveLength(4);
+  });
+
+  it("puts out fewer in a sliver of a region than in a whole one", () => {
+    const pieces = new JellyPieces({ density: 0.0625, random: sequence([0.5]) });
+
+    // What a region clipped to the wall looks like: a quarter of the floor.
+    pieces.stock([region("rim", 0, 0, 4)]);
+
+    expect(pieces.pieces).toHaveLength(1);
+  });
+
+  it("rejects a density that describes nothing", () => {
+    expect(() => new JellyPieces({ density: -1 })).toThrow("Piece density");
+    expect(() => new JellyPieces({ density: Number.NaN })).toThrow("Piece density");
+  });
+
+  it("takes its density from the count and extent when it is not given", () => {
+    const pieces = new JellyPieces({ count: 6, extent: 5 });
+
+    // Six over a floor ten wide, which is what the first arena scattered.
+    expect(pieces.density).toBeCloseTo(0.06, 10);
   });
 });

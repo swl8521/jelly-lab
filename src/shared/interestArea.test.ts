@@ -141,16 +141,21 @@ describe("one payload per cell", () => {
 });
 
 describe("the default room", () => {
-  it("still sends everything to everyone, wherever they stand in it", () => {
+  it("sends each person the room they are standing in and no other", () => {
     const world = new SharedWorld({ random: () => 0.5 });
     for (let i = 0; i < 8; i++) world.addJelly(`client-${i}`);
 
     const everything = world.snapshot().bodies.length;
     expect(everything).toBe(8);
 
-    // Both far corners of the arena, which is 14 across.
-    for (const corner of [cellKeyOf(-7, -7), cellKeyOf(7, 7)]) {
-      expect(world.snapshot(1, corner).bodies).toHaveLength(everything);
+    // The arena's own starting places are all in the middle room, so that
+    // room holds the lot.
+    expect(world.snapshot(1, cellKeyOf(0, 0)).bodies).toHaveLength(everything);
+
+    // A room away, the floor is empty: what a world of rooms shows you is
+    // the room you are in.
+    for (const away of [cellKeyOf(-10, -10), cellKeyOf(10, 10)]) {
+      expect(world.snapshot(1, away).bodies).toHaveLength(0);
     }
   });
 });

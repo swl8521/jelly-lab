@@ -14,7 +14,7 @@ import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
  * it rather than reading the wrong fields, which is also why every length is
  * checked before it is used: these bytes come off the network.
  */
-export const SNAPSHOT_FORMAT = 1;
+export const SNAPSHOT_FORMAT = 3;
 
 /** One millimetre, the step a quantised coordinate moves in. */
 export const COORDINATE_STEP = 0.001;
@@ -27,6 +27,11 @@ const HAS_HALF_EXTENT = 2;
 const HAS_YOU = 4;
 /** This message holds only what is near; the rest is still there. */
 const IS_NEAR = 8;
+/** This room has a code of its own, written on its floor. */
+const HAS_CODE = 16;
+
+/** Letters and digits, so a code is always this many bytes. */
+const CODE_BYTES = 5;
 
 /** Keeps a body's quantised offsets inside int16 even if one flies off. */
 function clampOffset(value: number): number {
@@ -61,14 +66,15 @@ export const FIXED_SIZE = 36;
 /** Per body, everything but its id and its particles. */
 export const BODY_SIZE = 28;
 
-/** Per morsel: its number and where it lies. */
-export const PIECE_SIZE = 16;
+/** Per morsel: its number, where it lies, and what it is worth. */
+export const PIECE_SIZE = 17;
 
 function sizeOf(snapshot: SharedSnapshot): number {
   let size = FIXED_SIZE;
   if (snapshot.divisionAt !== undefined) size += 4;
   if (snapshot.halfExtent !== undefined) size += 4;
   if (snapshot.you !== undefined) size += 2;
+  if (snapshot.code !== undefined) size += CODE_BYTES;
 
   for (const body of snapshot.bodies) {
     size += BODY_SIZE + new TextEncoder().encode(body.id).length + body.positions.length * 2;
@@ -96,7 +102,8 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
     (snapshot.divisionAt === undefined ? 0 : HAS_DIVISION)
  | (snapshot.halfExtent === undefined ? 0 : HAS_HALF_EXTENT)
  | (snapshot.you === undefined ? 0 : HAS_YOU)
- | (snapshot.near === undefined ? 0 : IS_NEAR),
+ | (snapshot.near === undefined ? 0 : IS_NEAR)
+ | (snapshot.code === undefined ? 0 : HAS_CODE),
   );
   u32(snapshot.epoch);
   u32(snapshot.sequence);
@@ -108,6 +115,11 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
   if (snapshot.divisionAt !== undefined) f32(snapshot.divisionAt);
   if (snapshot.halfExtent !== undefined) f32(snapshot.halfExtent);
   if (snapshot.you !== undefined) u16(snapshot.you);
+  if (snapshot.code !== undefined) {
+    // Five letters and digits, one byte each: a code is never longer and
+    // never shorter, so it needs no length of its own.
+    for (let i = 0; i < CODE_BYTES; i++) u8(snapshot.code.charCodeAt(i) & 0x7f);
+  }
 
   u16(snapshot.bodies.length);
   for (const body of snapshot.bodies) {
@@ -136,6 +148,7 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
     f32(piece.x);
     f32(piece.y);
     f32(piece.z);
+    u8(piece.tier);
   }
 
   return bytes;
@@ -185,6 +198,14 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
     at += 2;
   }
 
+  let code: string | undefined;
+  if ((flags & HAS_CODE) !== 0) {
+    if (!left(CODE_BYTES)) return null;
+    code = "";
+    for (let i = 0; i < CODE_BYTES; i++) code += String.fromCharCode(view.getUint8(at + i));
+    at += CODE_BYTES;
+  }
+
   if (!left(2)) return null;
   const bodyCount = view.getUint16(at, true); at += 2;
   if (bodyCount > MAX_VISIBLE_BODIES) return null;
@@ -230,7 +251,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
 
   if (!left(2)) return null;
   const pieceCount = view.getUint16(at, true); at += 2;
-  if (!left(pieceCount * 16)) return null;
+  if (!left(pieceCount * PIECE_SIZE)) return null;
 
   const pieces: JellyPiece[] = [];
   for (let p = 0; p < pieceCount; p++) {
@@ -239,8 +260,9 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
       x: view.getFloat32(at + 4, true),
       y: view.getFloat32(at + 8, true),
       z: view.getFloat32(at + 12, true),
+      tier: view.getUint8(at + 16),
     });
-    at += 16;
+    at += PIECE_SIZE;
   }
 
   const snapshot: SharedSnapshot = {
@@ -259,6 +281,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
   if (divisionAt !== undefined) snapshot.divisionAt = divisionAt;
   if (halfExtent !== undefined) snapshot.halfExtent = halfExtent;
   if (you !== undefined) snapshot.you = you;
+  if (code !== undefined) snapshot.code = code;
 
   return snapshot;
 }

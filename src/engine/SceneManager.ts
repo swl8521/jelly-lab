@@ -5,11 +5,13 @@ import { SnapshotBuffer } from "../shared/SnapshotBuffer";
 import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { pannedTarget, turnedPlace, zoomedDistance } from "./cameraMoves";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
+import { RoomWalls } from "../objects/RoomWalls";
 import { JellySound } from "../audio/JellySound";
 import { DeformationMeter } from "../audio/DeformationMeter";
 import { readSoundPreference } from "../audio/soundPreference";
@@ -50,6 +52,7 @@ export class SceneManager {
     // keep working.
     this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
+    this.showRoomWalls();
     this.growth.clear();
     this.pieces.clear();
     this.pieceVisualizer.update(this.pieces.pieces);
@@ -212,6 +215,14 @@ export class SceneManager {
   private wallMaterial: THREE.MeshStandardMaterial | null = null;
   private sun: THREE.DirectionalLight | null = null;
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
+  /**
+   * The walls of the room this viewer is in, for the shared world only.
+   *
+   * The lab is one floor with no rooms on it, so there is nothing to divide
+   * there - and the arena's own rim is a wall a jelly really cannot cross,
+   * which is worth drawing.
+   */
+  private roomWalls: RoomWalls | null = null;
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
   private readonly pickPointer = new THREE.Vector2();
@@ -582,7 +593,9 @@ export class SceneManager {
           .filter((bodyId) => !this.growth.isFull(bodyId)),
       );
 
-      for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
+      for (const { bodyId, tier } of fed) {
+        this.growth.addVolume(bodyId, this.pieces.volumeFraction * tier);
+      }
       if (fed.length > 0) {
         this.pieces.refill();
         this.pieceVisualizer.update(this.pieces.pieces);
@@ -753,6 +766,9 @@ export class SceneManager {
       this.listenToJellies(deltaTime);
       this.clampView();
       this.controls.update();
+      // Walking into the next room is what moves the walls; standing in one
+      // costs a key comparison.
+      this.roomWalls?.draw(this.getViewCentre());
       const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
       if (this.profiling) this.frameProfile.add({
@@ -778,6 +794,7 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
+    this.roomWalls?.dispose();
     this.sound.dispose();
     this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
     window.removeEventListener("keydown", this.onFirstGesture);
@@ -880,6 +897,112 @@ export class SceneManager {
    * Keyboard pushes are given in these terms so that "forward" means away
    * from the viewer, whichever way the camera has been turned.
    */
+  /**
+   * Where this viewer is looking, on the floor.
+   *
+   * This is what decides which region of the world the room sends: a watcher
+   * is where its camera is, not where its jelly is. Panning away from your
+   * own jelly is how you go somewhere else, and leaves the jelly behind.
+   */
+  getViewCentre(): { x: number; z: number } {
+    return { x: this.controls.target.x, z: this.controls.target.z };
+  }
+
+  /**
+   * Where this client's own jellies are standing, or null while it has none.
+   *
+   * The camera is asked to keep up with the jelly, so it has to be able to
+   * find it: the jelly is the thing that moves under its own force, and the
+   * view is what follows. Averaged over all of them, so a jelly that has
+   * divided does not make the camera pick one half.
+   */
+  getOwnCentre(): { x: number; z: number } | null {
+    let x = 0;
+    let z = 0;
+    let counted = 0;
+
+    for (const body of this.bodies) {
+      if (this.sharedOwnerByBody.get(body.bodyId) !== this.sharedOwnerNumber) continue;
+
+      for (const particle of body.lattice.getParticles()) {
+        x += particle.position.x;
+        z += particle.position.z;
+        counted++;
+      }
+    }
+
+    return counted === 0 ? null : { x: x / counted, z: z / counted };
+  }
+
+  /**
+   * Moves the view onto this place, keeping the angle and the distance.
+   *
+   * The camera is shifted by the same step as what it looks at, so following
+   * a jelly into the next room reads as the view travelling there rather
+   * than as the whole scene being rebuilt around the camera.
+   */
+  moveViewTo(point: { x: number; z: number }): void {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return;
+
+    const stepX = point.x - this.controls.target.x;
+    const stepZ = point.z - this.controls.target.z;
+
+    this.controls.target.x += stepX;
+    this.controls.target.z += stepZ;
+    this.camera.position.x += stepX;
+    this.camera.position.z += stepZ;
+
+    // A jelly being dragged must not be yanked along by the view catching up
+    // with it: the drag holds the world point it had.
+    this.pointerInteraction.shiftView(stepX, stepZ);
+
+    this.clampView();
+    this.controls.update();
+  }
+
+  /**
+   * Moves the camera closer to or further from what it watches.
+   *
+   * For a screen with no wheel and no modifier key: everything a drag does
+   * on a desktop has to be a button somewhere on a phone.
+   */
+  zoomBy(factor: number): void {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const distance = offset.length();
+    if (distance < 1e-6) return;
+
+    const wanted = zoomedDistance(distance, factor, {
+      least: this.controls.minDistance,
+      most: this.controls.maxDistance,
+    });
+
+    this.camera.position.copy(this.controls.target)
+      .add(offset.multiplyScalar(wanted / distance));
+    this.controls.update();
+  }
+
+  /** Turns the camera around what it watches, keeping its height. */
+  turnBy(radians: number): void {
+    const place = turnedPlace(
+      { x: this.camera.position.x, z: this.camera.position.z },
+      { x: this.controls.target.x, z: this.controls.target.z },
+      radians,
+    );
+
+    this.camera.position.x = place.x;
+    this.camera.position.z = place.z;
+    this.controls.update();
+  }
+
+  /** Slides the view across the floor, in the directions of the screen. */
+  panBy(right: number, ahead: number): void {
+    this.moveViewTo(pannedTarget(
+      { x: this.controls.target.x, z: this.controls.target.z },
+      this.getViewForward(),
+      { right, ahead },
+    ));
+  }
+
   getViewForward(): { x: number; z: number } {
     const x = this.controls.target.x - this.camera.position.x;
     const z = this.controls.target.z - this.camera.position.z;
@@ -1000,6 +1123,11 @@ export class SceneManager {
     }
     this.walls = [];
 
+    // A world of rooms has no edge to show: it grows a room at a time as
+    // somebody walks towards the one it has, so this rim would only ever be
+    // seen retreating. The room's own walls divide it instead.
+    if (this.roomWalls) return;
+
     const limit = this.worldHalfExtent;
     const height = 1.2;
     const thickness = 0.12;
@@ -1031,6 +1159,28 @@ export class SceneManager {
       this.walls.push(wall);
       this.scene.add(wall);
     }
+  }
+
+  /**
+   * Puts walls around the room this viewer is in.
+   *
+   * A player is sent one room and nothing past its boundary, so crossing one
+   * makes the jellies they were watching vanish. The walls are what make
+   * that a place they left rather than a glitch.
+   *
+   * They also replace the arena's rim here. The world grows a room at a time
+   * as somebody walks towards its edge, so the rim is a wall that always
+   * retreats before anybody reaches it: drawing it would promise an edge the
+   * world does not have.
+   */
+  private showRoomWalls(): void {
+    if (!this.roomWalls) {
+      this.roomWalls = new RoomWalls();
+      this.scene.add(this.roomWalls.group);
+    }
+
+    this.roomWalls.draw(this.getViewCentre());
+    this.setupWalls();
   }
 
   private setupGround(): void {

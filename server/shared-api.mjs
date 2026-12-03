@@ -16,7 +16,15 @@ const SOCKET_BACKLOG = 256 * 1024;
  */
 const FULL_EVERY = 4;
 /** A client that has been gone this long loses the jelly it was holding. */
-const ABANDON_MS = 120_000;
+/**
+ * How long a client may be idle before the room lets its jellies go.
+ *
+ * Five minutes of sending nothing at all - no push, no jump, no pull, no
+ * change of room. A browser that is watching still sends nothing, which is
+ * the point: a room full of jellies belonging to tabs nobody is at is a room
+ * with nowhere to stand. Coming back means connecting again.
+ */
+const ABANDON_MS = 5 * 60_000;
 /** A blocked socket may recover; disconnect only when it has not drained for this long. */
 const DRAIN_TIMEOUT_MS = 10_000;
 
@@ -84,6 +92,8 @@ function readToken(request) {
  */
 export function createSharedApi(world, options = {}) {
   const adminToken = options.adminToken ?? process.env.JELLY_ADMIN_TOKEN ?? "";
+  /** How long a silent client is kept. Shortened by tests; never in service. */
+  const abandonMs = options.abandonMs ?? ABANDON_MS;
   /**
    * Turns a snapshot into bytes. Without it there is nothing to put on a
    * socket, so the upgrade is refused and clients stay on the event stream:
@@ -171,13 +181,17 @@ export function createSharedApi(world, options = {}) {
       if (snapshots.has(key)) socket.send(asBytes(key));
     }
 
-    // Jellies whose owner has been away too long are released, or the room
-    // would fill up with abandoned ones.
+    // A client that has sent nothing for five minutes is let go of
+    // entirely: its hold, its view and its jellies. The room would
+    // otherwise fill up with jellies belonging to nobody who is there.
     for (const [token, seen] of lastSeen) {
-      if (now - seen < ABANDON_MS) continue;
+      if (now - seen < abandonMs) continue;
       lastSeen.delete(token);
       world.endGrab(token);
-      world.removeJellies(token);
+      // Everything of theirs, the purse included: this client is not coming
+      // back without connecting again.
+      if (world.forget) world.forget(token);
+      else { world.clearView?.(token); world.removeJellies(token); }
     }
   }, 50);
   timer.unref();
@@ -250,6 +264,26 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
+      /**
+       * How many rooms the world is made of, for anybody checking on it.
+       *
+       * Read-only and nobody's secret: the alternative is counting walls on
+       * screen, which cannot tell a room somebody has been to from floor
+       * nobody has walked on yet.
+       */
+      if (path === "/api/shared/rooms" && request.method === "GET") {
+        const body = JSON.stringify({
+          rooms: world.roomCount ?? null,
+          halfExtent: world.snapshot()?.halfExtent ?? null,
+          jellies: world.jellyCount ?? null,
+        });
+
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(body);
+        return true;
+      }
+
       if (path === "/api/shared/jelly") {
         const token = readToken(request);
 
@@ -301,6 +335,159 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
+      /**
+       * Jumps the jelly this client is moving.
+       *
+       * Nothing to say but who is asking: which jelly, how high and whether
+       * it is standing on anything are all the room's to decide.
+       */
+      if (path === "/api/shared/jump" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "jump")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+        // A jelly already in the air is refused, so a held key is answered
+        // with 409 rather than lifting it again.
+        const jumped = world.jump?.(token) ?? false;
+        response.writeHead(jumped ? 204 : 409, { "cache-control": "no-store" }).end();
+        return true;
+      }
+
+      /**
+       * What this client has to spend, and what it has bought.
+       *
+       * A wallet belongs to one client, and cell payloads are shared by
+       * everyone standing in a cell, so this is asked for rather than sent:
+       * a few bytes on its own channel instead of a payload per person.
+       *
+       * Deliberately does not count as activity. A page polling its own
+       * wallet would otherwise keep a client alive for ever, and the five
+       * minutes is about whether anybody is there.
+       */
+      if (path === "/api/shared/wallet" && request.method === "GET") {
+        const token = readToken(request);
+        const wallet = token && world.wallet ? world.wallet(token) : { coins: 0, speed: 0 };
+
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify(wallet));
+        return true;
+      }
+
+      /**
+       * A page of the rooms this client has been in, newest first.
+       *
+       * A page rather than the whole list: the cap is five hundred rooms,
+       * and the panel reads it by scrolling. Like the wallet, this is asked
+       * for rather than sent (a cell payload is shared by everyone standing
+       * in it) and does not count as activity.
+       */
+      if (path === "/api/shared/visited" && request.method === "GET") {
+        const token = readToken(request);
+        const from = Number(url.searchParams.get("from") ?? 0);
+        const count = Number(url.searchParams.get("count") ?? 20);
+        const page = token && world.visitedPage
+          ? world.visitedPage(token, Number.isFinite(from) ? from : 0, Number.isFinite(count) ? count : 20)
+          : { rooms: [], total: 0 };
+
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify(page));
+        return true;
+      }
+
+      /** Spends coins on a bigger or a faster jelly. */
+      if (path === "/api/shared/buy" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "buy")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const what = value?.what;
+
+          if (what !== "size" && what !== "speed") {
+            response.writeHead(400).end();
+            return;
+          }
+
+          // 409 covers both too few coins and nothing left to buy: the room
+          // is the one that knows, and the page asks it again either way.
+          const bought = world.buy?.(token, what) ?? false;
+          response.writeHead(bought ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
+      /**
+       * Takes this client's jelly to a room by its code, for coins.
+       *
+       * A real request like a push: it changes the world, so it counts as
+       * activity and is checked for origin.
+       */
+      if (path === "/api/shared/go" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "go")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const code = value?.code;
+
+          if (typeof code !== "string" || !/^[A-Z0-9]{5}$/.test(code)) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          // 409 covers every reason the room can refuse - no such room, too
+          // few coins, nowhere free to stand - because the page's answer is
+          // the same: ask the room again.
+          const went = world.goTo?.(token, code) ?? false;
+          response.writeHead(went ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
+      /** Which of this client's jellies it is moving. */
+      if (path === "/api/shared/choose" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "choose")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const id = value?.id;
+
+          if (typeof id !== "string" || id.length === 0 || id.length > 64) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          const chose = world.choose?.(token, id) ?? false;
+          response.writeHead(chose ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
       if (path === "/api/shared/push" && request.method === "POST") {
         const token = readToken(request);
 
@@ -322,6 +509,39 @@ export function createSharedApi(world, options = {}) {
 
           const pushed = world.push(token, x, z);
           response.writeHead(pushed ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
+      /**
+       * Where this client is looking.
+       *
+       * A watcher is not its jelly. Somebody may take their view to another
+       * part of the world and leave their jelly behind, and then this is the
+       * only way the room knows which region to send them - and which
+       * regions to keep stepping.
+       */
+      if (path === "/api/shared/view" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "view")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const x = value?.x;
+          const z = value?.z;
+
+          if (typeof x !== "number" || typeof z !== "number") {
+            response.writeHead(400).end();
+            return;
+          }
+          const moved = world.setView(token, { x, z });
+          response.writeHead(moved ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 
         return true;

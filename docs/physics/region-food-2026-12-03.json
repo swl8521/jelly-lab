@@ -1,0 +1,44 @@
+{
+  "timestamp": "2026-12-03T13:31:49.797Z",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "node": "v22.14.0",
+  "conditions": {
+    "sizes": [
+      14,
+      200,
+      2000
+    ],
+    "steps": 120,
+    "snapshotHz": 20,
+    "budgetKiBPerSecond": 200
+  },
+  "results": [
+    {
+      "halfExtent": 14,
+      "morselsHeld": 36,
+      "morselsSent": 36,
+      "nearestMorsel": 1.05,
+      "snapshotBytes": 1037,
+      "kiBPerSecond": 20.3,
+      "meanStepMs": 0.697
+    },
+    {
+      "halfExtent": 200,
+      "morselsHeld": 180,
+      "morselsSent": 164,
+      "nearestMorsel": 1.82,
+      "snapshotBytes": 3085,
+      "kiBPerSecond": 60.3,
+      "meanStepMs": 0.692
+    },
+    {
+      "halfExtent": 2000,
+      "morselsHeld": 180,
+      "morselsSent": 167,
+      "nearestMorsel": 0.98,
+      "snapshotBytes": 3133,
+      "kiBPerSecond": 61.2,
+      "meanStepMs": 0.68
+    }
+  ]
+}

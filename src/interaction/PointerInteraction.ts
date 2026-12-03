@@ -34,6 +34,16 @@ export class PointerInteraction {
   private readonly dragPoint = new THREE.Vector3();
   private readonly grabOffset = new THREE.Vector3();
   private readonly dragTarget = new THREE.Vector3();
+  /**
+   * How far the view has been moved since this grab began.
+   *
+   * The drag plane is a plane in the world and the ray comes from the
+   * camera, so moving the camera moves the point under a still pointer. The
+   * camera does move on its own - it follows this client's jelly into the
+   * next room - and without taking that back out, the jelly being held would
+   * be yanked a room's width the moment the view caught up with it.
+   */
+  private readonly viewShift = new THREE.Vector3();
 
   private readonly physicsWorld: PhysicsWorld;
   private readonly getBinding: (intersection: THREE.Intersection) => VertexBinding | null;
@@ -137,6 +147,7 @@ export class PointerInteraction {
 
     this.activePointerId = event.pointerId;
     this.grabbedBodyId = this.physicsWorld.bodyIdOf(binding.particles[0]);
+    this.viewShift.set(0, 0, 0);
 
     // 카메라 방향을 평면의 법선으로 사용
     this.camera.getWorldDirection(this.planeNormal);
@@ -199,7 +210,8 @@ export class PointerInteraction {
 
     this.dragTarget
       .copy(this.dragPoint)
-      .add(this.grabOffset);
+      .add(this.grabOffset)
+      .sub(this.viewShift);
 
     this.physicsTarget.set(
       this.dragTarget.x,
@@ -210,6 +222,21 @@ export class PointerInteraction {
     if (this.external) this.external.move(this.physicsTarget);
     else this.grabConstraint?.setTarget(this.physicsTarget);
   };
+
+  /**
+   * Tells this drag that the view itself has moved.
+   *
+   * The pointer has not moved, so what is held should not move either: the
+   * step is taken back out of the point the ray lands on. The jelly then
+   * sits a little off the cursor until the player moves it, which is a far
+   * smaller surprise than the jelly leaping across the new room.
+   */
+  shiftView(x: number, z: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+
+    this.viewShift.x += x;
+    this.viewShift.z += z;
+  }
 
   private releaseGrab(): void {
     const wasGrabbing = this.grabConstraint !== null || this.dragging;

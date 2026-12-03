@@ -1,13 +1,155 @@
 import { useEffect, useRef, useState } from "react";
 import { SceneManager } from "../engine/SceneManager";
-import { type SharedSnapshot } from "../shared/SharedWorld";
+import {
+  COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, TRAVEL_PRICE,
+  type SharedSnapshot,
+} from "../shared/SharedWorld";
+import { hasLeftCell } from "../shared/aoi";
+import { viewFollowing, viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
 import { PanelGrip } from "./PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import { hexOf } from "../objects/colorPreview";
+import { PAN_STEP, TURN_STEP, ZOOM_STEP } from "../engine/cameraMoves";
 import "../App.css";
+
+/** How many rooms one page of the visited list holds. */
+const VISITED_PAGE = 20;
+
+/**
+ * One page of the rooms this client has been in, or null if it did not read.
+ *
+ * Everything in it is checked: a code the panel draws has to be a code, and
+ * a time it prints has to be a time.
+ */
+async function fetchVisited(from: number, count: number): Promise<{
+  rooms: { code: string; at: number }[];
+  total: number;
+} | null> {
+  try {
+    const response = await fetch(`/api/shared/visited?from=${from}&count=${count}`);
+    if (!response.ok) return null;
+
+    const value: unknown = await response.json();
+    if (typeof value !== "object" || value === null) return null;
+
+    const page = value as { rooms?: unknown; total?: unknown };
+    if (!Array.isArray(page.rooms) || typeof page.total !== "number") return null;
+
+    const rooms: { code: string; at: number }[] = [];
+    for (const room of page.rooms as { code?: unknown; at?: unknown }[]) {
+      if (typeof room?.code !== "string" || !/^[A-Z0-9]{5}$/.test(room.code)) continue;
+      if (typeof room.at !== "number" || !Number.isFinite(room.at)) continue;
+      rooms.push({ code: room.code, at: room.at });
+    }
+
+    return { rooms, total: page.total };
+  } catch { return null; }
+}
+
+/** When somebody was last in a room, as a person reads a clock. */
+function whenOf(at: number): string {
+  const when = new Date(at);
+  const clock = `${`${when.getHours()}`.padStart(2, "0")}:${`${when.getMinutes()}`.padStart(2, "0")}`;
+  const today = new Date();
+  const sameDay = when.getFullYear() === today.getFullYear()
+    && when.getMonth() === today.getMonth()
+    && when.getDate() === today.getDate();
+
+  // The date only when it was not today: most of the list is today.
+  return sameDay ? clock : `${when.getMonth() + 1}/${when.getDate()} ${clock}`;
+}
+
+/**
+ * The log of rooms this client has been in, a page at a time.
+ *
+ * Its own component because what it does with a room is its caller's
+ * business: it draws rows and asks to be taken somewhere, and the panel
+ * decides whether that costs coins.
+ */
+function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onClose }: {
+  rooms: { code: string; at: number }[];
+  total: number;
+  page: number;
+  /** The room this client is in now, which is not somewhere to travel to. */
+  here: string | undefined;
+  canGo: boolean;
+  /** Whether it is on screen, which on a narrow screen is a choice. */
+  open: boolean;
+  onPage: (page: number) => void;
+  onGo: (code: string) => void;
+  onClose: () => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / VISITED_PAGE));
+
+  return <aside
+    className={`visited-panel${open ? " is-open" : ""}`}
+    aria-label="다녀온 방"
+  >
+    <div className="visited-heading">
+      <h2>다녀온 방 {total}곳</h2>
+      {/* Only a narrow screen shows this: there the list is a sheet over the
+          room rather than a card beside it. */}
+      <button type="button" className="visited-close" onClick={onClose}>닫기</button>
+    </div>
+    <p className="visited-note">방을 누르면 {TRAVEL_PRICE}코인으로 그 방에 갑니다.</p>
+    <ol className="visited-list">
+      {rooms.map((room) => (
+        <li key={room.code}>
+          <button
+            type="button"
+            className="visited-go"
+            disabled={!canGo || room.code === here}
+            onClick={() => onGo(room.code)}
+          >
+            <span className="visited-code">{room.code}</span>
+            <time dateTime={new Date(room.at).toISOString()}>{whenOf(room.at)}</time>
+          </button>
+        </li>
+      ))}
+    </ol>
+    {total > VISITED_PAGE && (
+      <div className="visited-paging">
+        <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)}>
+          이전
+        </button>
+        <span>{page + 1} / {pages}</span>
+        <button type="button" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+          다음
+        </button>
+      </div>
+    )}
+  </aside>;
+}
+
+/**
+ * Buttons that move the camera: turn, zoom, slide, and back to my jelly.
+ *
+ * A mouse has a wheel, a middle button and a modifier key. A finger has
+ * none of them, so on a touch screen the only way to look around is a
+ * button. Shown where there is no hover, which is what "touch screen"
+ * amounts to in CSS.
+ */
+function CameraPad({ onTurn, onZoom, onPan, onHome }: {
+  onTurn: (radians: number) => void;
+  onZoom: (factor: number) => void;
+  onPan: (right: number, ahead: number) => void;
+  onHome: () => void;
+}) {
+  return <div className="camera-pad" role="group" aria-label="화면 조절">
+    <button type="button" aria-label="왼쪽으로 돌리기" onClick={() => onTurn(-TURN_STEP)}>↺</button>
+    <button type="button" aria-label="위로" onClick={() => onPan(0, PAN_STEP)}>↑</button>
+    <button type="button" aria-label="오른쪽으로 돌리기" onClick={() => onTurn(TURN_STEP)}>↻</button>
+    <button type="button" aria-label="왼쪽으로" onClick={() => onPan(-PAN_STEP, 0)}>←</button>
+    <button type="button" aria-label="내 젤리 보기" onClick={onHome}>◎</button>
+    <button type="button" aria-label="오른쪽으로" onClick={() => onPan(PAN_STEP, 0)}>→</button>
+    <button type="button" aria-label="확대" onClick={() => onZoom(1 / ZOOM_STEP)}>＋</button>
+    <button type="button" aria-label="아래로" onClick={() => onPan(0, -PAN_STEP)}>↓</button>
+    <button type="button" aria-label="축소" onClick={() => onZoom(ZOOM_STEP)}>－</button>
+  </div>;
+}
 
 /**
  * How the connection is doing comes from the transport, which also says which
@@ -28,8 +170,63 @@ export default function SharedViewer() {
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
   const [soundOn, setSoundOn] = useState(readSoundPreference);
+  /**
+   * Whether the camera keeps up with this player's own jelly.
+   *
+   * A ref beside the state because the loop that reports the view is set up
+   * once and has to read the answer as it is now, not as it was when the page
+   * loaded.
+   */
   const scene = useRef<SceneManager | null>(null);
   const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
+  /**
+   * Whether the room has let go of this client for sending nothing.
+   *
+   * The server drops a client that has been idle five minutes, jellies and
+   * all. Saying so is the difference between "your jelly is gone" and
+   * somebody wondering where it went: the page counts the same five minutes
+   * from its own last message and then stops, rather than quietly streaming
+   * a room this client is no longer in.
+   */
+  const [idle, setIdle] = useState(false);
+  /**
+   * What this client has to spend, and the speed it has bought.
+   *
+   * Asked for rather than sent: a cell's payload is shared by everyone
+   * standing in it, and a purse belongs to one person. Polling a few bytes
+   * is cheaper than a payload per client, and the room does not count it as
+   * activity - a page watching its own wallet is still a page nobody is at.
+   */
+  const [wallet, setWallet] = useState({ coins: 0, speed: 0 });
+  /**
+   * The rooms this client has been in, newest first, and how many there are.
+   *
+   * A page at a time, grown by scrolling: the room keeps up to five hundred,
+   * which is more than a panel can hold and far more than belongs in a
+   * payload that arrives twice a second.
+   */
+  const [visited, setVisited] = useState<{ code: string; at: number }[]>([]);
+  const [visitedTotal, setVisitedTotal] = useState(0);
+  /** Which page of it is on screen, counted from zero. */
+  const [visitedPage, setVisitedPage] = useState(0);
+  /**
+   * Whether the list is on screen.
+   *
+   * Open to begin with where there is room beside the room - a desktop - and
+   * closed on a narrow screen, where it is a sheet over everything and
+   * opening it unasked would hide the room somebody came to see.
+   */
+  const [visitedOpen, setVisitedOpen] = useState(
+    () => window.matchMedia?.("(min-width: 951px)").matches ?? true,
+  );
+  /**
+   * When this client last sent the room anything.
+   *
+   * Zero until the page is up: the clock is started where the watch on it
+   * is, because reading one during a render is reading something that can
+   * change between renders.
+   */
+  const acted = useRef(0);
 
   useEffect(() => {
     if (!container.current) return;
@@ -72,10 +269,29 @@ export default function SharedViewer() {
       ArrowRight: [1, 0], KeyD: [1, 0],
     };
 
+    /**
+     * Space jumps the jelly this client is moving.
+     *
+     * Sent on the press rather than while held: the room refuses a jelly
+     * that is already in the air, so a held key would be a request every
+     * frame to be told no.
+     */
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.code in axes)) return;
       // Typing in the colour picker is not steering.
       if (event.target instanceof HTMLInputElement) return;
+
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (event.repeat) return;
+        acted.current = Date.now();
+        void fetch("/api/shared/jump", {
+          method: "POST",
+          headers: { "x-jelly-action": "jump" },
+        }).catch(() => {});
+        return;
+      }
+
+      if (!(event.code in axes)) return;
       event.preventDefault();
       held.add(event.code);
     };
@@ -101,6 +317,7 @@ export default function SharedViewer() {
       const view = manager.getViewForward();
       const right = { x: -view.z, z: view.x };
 
+      acted.current = Date.now();
       void fetch("/api/shared/push", {
         method: "POST",
         headers: { "x-jelly-action": "push", "content-type": "application/json" },
@@ -117,6 +334,7 @@ export default function SharedViewer() {
     // leave the jelly hanging in the air.
     let drag = "";
     const post = (point: { x: number; y: number; z: number }) => {
+      acted.current = Date.now();
       void fetch("/api/shared/grab", {
         method: "POST",
         headers: { "x-jelly-action": "grab", "content-type": "application/json" },
@@ -165,8 +383,74 @@ export default function SharedViewer() {
       onStatus: setStatus,
     });
     const stale = window.setInterval(() => connection.check(), 1000);
+    acted.current = Date.now();
+
+    /**
+     * Stops watching once the room has let go of this client.
+     *
+     * The same five minutes the server counts, from the same messages: every
+     * one of them stamps `acted`. Streaming on after that would be drawing a
+     * room this client is no longer in, with its jelly missing and nothing
+     * saying why.
+     */
+    const readWallet = () => {
+      void fetch("/api/shared/wallet")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((value) => {
+          if (value && typeof value.coins === "number" && typeof value.speed === "number") {
+            setWallet({ coins: value.coins, speed: value.speed });
+          }
+        })
+        .catch(() => {});
+    };
+    readWallet();
+    // Twice a second: eating is what changes it, and a purse that lags
+    // behind what the floor has given you reads as food that did nothing.
+    const purse = window.setInterval(readWallet, 500);
+
+    const idling = window.setInterval(() => {
+      if (Date.now() - acted.current < IDLE_MS) return;
+      setIdle(true);
+      connection.close();
+    }, 5000);
+
+    // Where this viewer is looking decides which region the room sends, so
+    // panning the camera is how you go somewhere else. Only a crossing into
+    // another region is worth a message: inside one, the room would do the
+    // same thing with the news.
+    let reported: { x: number; z: number } | null = null;
+    const looking = window.setInterval(() => {
+      // The jelly moves under its own force and the camera keeps up with it.
+      // Only when it has walked into another room: inside one, the camera is
+      // the player's to aim, and dragging the view back onto the jelly every
+      // quarter second would fight them for it.
+      const own = manager.getOwnCentre();
+      const chase = viewFollowing(manager.getViewCentre(), own);
+      if (chase) manager.moveViewTo(chase);
+
+      // While following, the room this client is sent is the room its jelly
+      // is in rather than the one the camera is aimed at. The camera catches
+      // up on its own; the jelly must not be lost in the meantime.
+      const centre = viewToReport(manager.getViewCentre(), own);
+      if (!hasLeftCell(reported, centre)) return;
+
+      reported = centre;
+      acted.current = Date.now();
+      void fetch("/api/shared/view", {
+        method: "POST",
+        headers: { "x-jelly-action": "view", "content-type": "application/json" },
+        body: JSON.stringify(centre),
+      }).catch(() => {
+        // Keep looking from the last place the room agreed to.
+        reported = null;
+      });
+    }, 250);
+
     return () => {
       clearInterval(stale);
+      clearInterval(idling);
+      clearInterval(purse);
+      clearInterval(looking);
       clearInterval(steering);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
@@ -186,18 +470,82 @@ export default function SharedViewer() {
   const myBodies = you === null ? [] : snapshot?.bodies.filter((body) => body.owner === you) ?? [];
   const myColor = you === null ? null : jellyAppearanceOf(you - 1);
 
+  /**
+   * Reads one page of the visited list, which is what is on screen.
+   *
+   * Asked for when the page or the room changes, and only then: polling it
+   * would be asking five hundred rooms twice a second for an answer that
+   * rarely moves.
+   */
+  useEffect(() => {
+    let left = false;
+
+    void fetchVisited(visitedPage * VISITED_PAGE, VISITED_PAGE).then((page) => {
+      if (left || !page) return;
+
+      setVisitedTotal(page.total);
+      setVisited(page.rooms);
+    });
+
+    return () => { left = true; };
+  }, [visitedPage, snapshot?.code]);
+
+  // Walking into rooms shortens the list from the back, so the page somebody
+  // was on can stop existing.
+  const visitedPages = Math.max(1, Math.ceil(visitedTotal / VISITED_PAGE));
+  const onPage = Math.min(visitedPage, visitedPages - 1);
+
+  /** Colour is bought like everything else, so this can be refused. */
   async function paint(color: number) {
+    setError("");
+    acted.current = Date.now();
     try {
-      await fetch("/api/shared/color", {
+      const response = await fetch("/api/shared/color", {
         method: "POST",
         headers: { "x-jelly-action": "color", "content-type": "application/json" },
         body: JSON.stringify({ color }),
       });
+      if (!response.ok) setError(`색을 바꾸려면 ${COLOR_PRICE}코인이 필요해요.`);
+    } catch { setError("서버에 연결할 수 없습니다."); }
+  }
+
+  /** Takes this client's jelly to a room it has been in, for coins. */
+  async function goTo(code: string) {
+    setError("");
+    acted.current = Date.now();
+    try {
+      const response = await fetch("/api/shared/go", {
+        method: "POST",
+        headers: { "x-jelly-action": "go", "content-type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      if (!response.ok) {
+        setError(`${code} 방으로 가려면 ${TRAVEL_PRICE}코인이 필요하고, 그 방에 설 자리도 있어야 해요.`);
+      }
+    } catch { setError("서버에 연결할 수 없습니다."); }
+  }
+
+  /** Spends coins on a bigger or a faster jelly. */
+  async function buy(what: "size" | "speed") {
+    setError("");
+    acted.current = Date.now();
+    try {
+      const response = await fetch("/api/shared/buy", {
+        method: "POST",
+        headers: { "x-jelly-action": "buy", "content-type": "application/json" },
+        body: JSON.stringify({ what }),
+      });
+      if (!response.ok) {
+        setError(what === "size"
+          ? "코인이 모자라거나, 젤리가 더 커질 수 없어요."
+          : "코인이 모자라거나, 속도를 더 올릴 수 없어요.");
+      }
     } catch { setError("서버에 연결할 수 없습니다."); }
   }
 
   async function changeJelly(method: "POST" | "DELETE") {
     setError("");
+    acted.current = Date.now();
     try {
       const response = await fetch("/api/shared/jelly", {
         method,
@@ -227,11 +575,28 @@ export default function SharedViewer() {
       {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
     </p>
     {snapshot && (
-      <p className="hud-badge count-badge">현재 젤리 {snapshot.bodies.length}</p>
+      <p className="hud-badge count-badge">
+        현재 젤리 {snapshot.bodies.length}
+      </p>
+    )}
+    {idle && (
+      <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
+        <p>조작이 없어 방에서 나왔어요.</p>
+        <p className="lab-help">
+          5분 동안 아무것도 하지 않으면 방이 젤리를 놓아줘요. 다시 들어가려면
+          새로 연결해 주세요.
+        </p>
+        <div className="lab-actions">
+          <button type="button" onClick={() => window.location.reload()}>
+            다시 연결
+          </button>
+        </div>
+      </div>
     )}
     <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
       <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
-      <h1>1번 방</h1>
+      {/* A room's code is its name: walk into the next one and this changes. */}
+      <h1>{snapshot?.code ? `${snapshot.code} 방` : "공유 방"}</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
           젤리 추가
@@ -251,36 +616,54 @@ export default function SharedViewer() {
       )}
       {myBody && snapshot && (
         <div className="growth">
+          {/* Food is money: eating does not make a jelly bigger any more, it
+              pays for whatever its owner wanted. */}
           <p className="lab-help">
-            내 젤리 크기 {myBody.scale.toFixed(2)}배 / 최대 {snapshot.scaleLimit}배
+            코인 {wallet.coins}개 · 이 젤리가 모은 코인 {myBody.fed}개
           </p>
-          <div
-            className="growth-bar"
-            role="progressbar"
-            aria-label="내 젤리가 자란 정도"
-            aria-valuemin={0}
-            aria-valuemax={snapshot.piecesToFull}
-            aria-valuenow={Math.min(myBody.fed, snapshot.piecesToFull)}
-          >
-            <span
-              style={{
-                width: `${Math.min(100, (myBody.fed / snapshot.piecesToFull) * 100)}%`,
-              }}
-            />
+          {wallet.speed > 0 && (
+            <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
+          )}
+          <div className="lab-actions">
+            <button
+              type="button"
+              disabled={!connected || wallet.coins < SIZE_PRICE || myBody.scale >= snapshot.scaleLimit}
+              onClick={() => { void buy("size"); }}
+            >
+              몸집 키우기 {SIZE_PRICE}코인
+            </button>
+            <button
+              type="button"
+              disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
+              onClick={() => { void buy("speed"); }}
+            >
+              속도 올리기 {SPEED_PRICE}코인
+            </button>
           </div>
-          <p className="lab-help">
-            {myBody.fed >= snapshot.piecesToFull
-              ? "다 자랐어요. 남은 조각은 다른 젤리 몫이에요."
-              : `먹은 조각 ${myBody.fed} / ${snapshot.piecesToFull}`}
-          </p>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
       <p className="lab-help">
-        내 젤리는 드래그나 방향키(WASD)로 움직여요. 빈 공간을 끌면 화면이 돌고,
-        Ctrl을 누른 채 끌면 보는 위치를 옮겨요.
+        이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스
       </p>
+      <p className="lab-help">
+        화면 : 끌어서 돌리기, 휠로 확대·축소, Ctrl+끌기로 옮기기.
+        터치 화면에서는 오른쪽 버튼으로 돌리고 옮기고 확대합니다.
+      </p>
+      {myBodies.length > 1 && (
+        <p className="lab-help">
+          젤리는 한 번에 하나만 움직여요. 움직일 젤리를 한 번 집으면 그 젤리가
+          방향키와 스페이스를 받아요.
+        </p>
+      )}
       <div className="lab-actions">
+        {visitedTotal > 0 && (
+          /* The way in on a narrow screen, where the list is a sheet rather
+             than a card beside the room. */
+          <button type="button" onClick={() => setVisitedOpen((open) => !open)}>
+            {visitedOpen ? "방 목록 닫기" : `다녀온 방 ${visitedTotal}곳`}
+          </button>
+        )}
         <button type="button" onClick={() => {
           const next = !soundOn;
           setSoundOn(next);
@@ -292,5 +675,29 @@ export default function SharedViewer() {
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
     </section>
+    {visitedTotal > 0 && (
+      /* On the other side of the screen from the panel: it is a log of where
+         somebody has been, not a control. */
+      <VisitedRooms
+        rooms={visited}
+        total={visitedTotal}
+        page={onPage}
+        here={snapshot?.code}
+        canGo={connected && Boolean(myBody) && wallet.coins >= TRAVEL_PRICE}
+        open={visitedOpen}
+        onPage={setVisitedPage}
+        onGo={(code) => { void goTo(code); }}
+        onClose={() => setVisitedOpen(false)}
+      />
+    )}
+    <CameraPad
+      onTurn={(radians) => scene.current?.turnBy(radians)}
+      onZoom={(factor) => scene.current?.zoomBy(factor)}
+      onPan={(right, ahead) => scene.current?.panBy(right, ahead)}
+      onHome={() => {
+        const own = scene.current?.getOwnCentre();
+        if (own) scene.current?.moveViewTo(own);
+      }}
+    />
   </main>;
 }

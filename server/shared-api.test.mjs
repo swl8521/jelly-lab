@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { createServer } from "node:http";
 import { createSharedApi } from "./shared-api.mjs";
 import { SharedWorld } from "../src/shared/SharedWorld";
-import { createWorldBounds } from "../src/physics/WorldBounds";
+import { createWorldBounds, SHARED_ROOM_HALF_EXTENT } from "../src/physics/WorldBounds";
 import { cellKeyOf } from "../src/shared/aoi";
 
 let server;
@@ -272,10 +272,15 @@ it("will not let one client pull another client's jelly", async () => {
 }, 10000);
 
 it("paints only the caller's own jelly", async () => {
-  const base = await start();
+  const world = new SharedWorld();
+  const base = await start(undefined, world);
 
   const owner = await fetch(`${base}/api/shared/events`);
   const ownerCookie = cookieOf(owner);
+  // A colour is bought with what the floor paid. This test is about whose
+  // jelly gets painted, not about earning, so the purse is filled here
+  // rather than by sitting through a jelly finding its lunch.
+  world.coinsByClient.set(ownerCookie.split("=")[1], 50);
   const ownerReader = owner.body.getReader();
   await readSnapshot(ownerReader, (s) => s.you !== undefined);
 
@@ -338,6 +343,204 @@ it("pushes only the caller's own jelly", async () => {
 
   await Promise.all([ownerReader.cancel(), strangerReader.cancel()]);
 }, 10000);
+
+it("sends a client the region its camera is in, not the one its jelly is in", async () => {
+  // Wide enough to have somewhere else to be, and a sight short enough that
+  // somewhere else is out of it.
+  const base = await start(undefined, new SharedWorld({
+    bounds: createWorldBounds(400, { interestRadius: 10 }),
+  }));
+
+  const owner = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(owner);
+  const reader = owner.body.getReader();
+  await readSnapshot(reader, (s) => s.you !== undefined);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  await readSnapshot(reader, (s) => s.bodies.length === 1);
+
+  const look = (body) => fetch(`${base}/api/shared/view`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "view", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  expect((await look({ x: 300, z: 0 })).status).toBe(204);
+  // Outside the world is refused rather than clamped: a view at infinity
+  // would say nowhere is watched and stop the world.
+  expect((await look({ x: 1e9, z: 0 })).status).toBe(409);
+  expect((await look({ x: "away", z: 0 })).status).toBe(400);
+
+  // The jelly stayed where it was standing, so the region the camera went to
+  // does not have it.
+  await readSnapshot(reader, (s) => s.bodies.length === 0);
+
+  await reader.cancel();
+}, 10000);
+
+it("jumps and chooses only for the client that asks", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const ask = (path, action, body) => fetch(`${base}/api/shared/${path}`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  // Nothing of this client's to move yet.
+  expect((await ask("jump", "jump")).status).toBe(409);
+  expect((await ask("choose", "choose", { id: "nobody's" })).status).toBe(409);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  // A jelly is dropped in, and in the air it cannot jump. Once it has
+  // landed it can, which is the whole of the rule.
+  let jumped = 0;
+  for (let tries = 0; tries < 60 && jumped !== 204; tries++) {
+    jumped = (await ask("jump", "jump")).status;
+    if (jumped !== 204) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  expect(jumped).toBe(204);
+
+
+  // A request dressed as something else, or from another page, is refused
+  // before the room hears about it.
+  expect((await ask("jump", "push")).status).toBe(403);
+  expect((await ask("choose", "choose", { id: 7 })).status).toBe(400);
+});
+
+it("lets go of a client that has sent nothing for long enough", async () => {
+  // Five minutes in service; a tenth of a second here, so the test does not
+  // sit through it.
+  const base = await start({ abandonMs: 100 });
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  expect((await (await fetch(`${base}/api/shared/rooms`)).json()).jellies).toBe(1);
+
+  // Watching sends nothing, which is exactly what being idle is.
+  let jellies = 1;
+  for (let tries = 0; tries < 40 && jellies !== 0; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    jellies = (await (await fetch(`${base}/api/shared/rooms`)).json()).jellies;
+  }
+
+  expect(jellies).toBe(0);
+});
+
+it("tells a client its own purse, and spends it only on its own asking", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const purse = async () => (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json();
+
+  // Nothing eaten yet.
+  expect(await purse()).toEqual({ coins: 0, speed: 0 });
+
+  const buy = (body, action = "buy") => fetch(`${base}/api/shared/buy`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  // No coins, so nothing to buy; and the room only sells these two things.
+  expect((await buy({ what: "size" })).status).toBe(409);
+  expect((await buy({ what: "speed" })).status).toBe(409);
+  expect((await buy({ what: "wings" })).status).toBe(400);
+  // A request dressed as something else is refused before the room hears it.
+  expect((await buy({ what: "size" }, "push")).status).toBe(403);
+
+  // A stranger with no cookie is told about an empty purse, not somebody
+  // else's.
+  expect(await (await fetch(`${base}/api/shared/wallet`)).json()).toEqual({ coins: 0, speed: 0 });
+});
+
+it("hands out the rooms a client has been in, a page at a time", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const look = (x, z) => fetch(`${base}/api/shared/view`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "view", "content-type": "application/json" },
+    body: JSON.stringify({ x, z }),
+  });
+  const page = async (query = "") => (await fetch(
+    `${base}/api/shared/visited${query}`,
+    { headers: { cookie } },
+  )).json();
+
+  // The nine rooms the world starts with are a row of three each way.
+  expect((await look(0, 0)).status).toBe(204);
+  expect((await look(16, 0)).status).toBe(204);
+  expect((await look(-16, 0)).status).toBe(204);
+
+  const first = await page();
+  expect(first.total).toBe(3);
+  expect(first.rooms).toHaveLength(3);
+  for (const room of first.rooms) {
+    expect(room.code).toMatch(/^[A-Z0-9]{5}$/);
+    expect(typeof room.at).toBe("number");
+  }
+
+  // Newest first, and a page carries on where the last one stopped.
+  const second = await page("?from=1&count=1");
+  expect(second.rooms.map((room) => room.code)).toEqual([first.rooms[1].code]);
+  expect(second.total).toBe(3);
+
+  // A stranger with no cookie is told about an empty walk, not somebody
+  // else's.
+  expect(await (await fetch(`${base}/api/shared/visited`)).json())
+    .toEqual({ rooms: [], total: 0 });
+});
+
+it("takes a jelly to a room by its code, and refuses it without the fare", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  // The room next door, which this client has now been in.
+  await fetch(`${base}/api/shared/view`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "view", "content-type": "application/json" },
+    body: JSON.stringify({ x: 16, z: 0 }),
+  });
+  const { rooms } = await (await fetch(`${base}/api/shared/visited`, { headers: { cookie } })).json();
+  expect(rooms.length).toBeGreaterThan(0);
+
+  const go = (body, action = "go") => fetch(`${base}/api/shared/go`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  // No coins, so no travelling; a code of the wrong shape never reaches the
+  // room; and a request dressed as something else is refused before it does.
+  expect((await go({ code: rooms[0].code })).status).toBe(409);
+  expect((await go({ code: "abc" })).status).toBe(400);
+  expect((await go({ code: 5 })).status).toBe(400);
+  expect((await go({ code: rooms[0].code }, "push")).status).toBe(403);
+});
+
+it("says how many rooms the world is made of", async () => {
+  const base = await start();
+
+  const told = await (await fetch(`${base}/api/shared/rooms`)).json();
+
+  // Nine to begin with, as the world was asked to start with.
+  expect(told.rooms).toBe(9);
+  expect(told.halfExtent).toBe(SHARED_ROOM_HALF_EXTENT);
+  expect(told.jellies).toBe(0);
+});
 
 it("only lets the operator start the room over", async () => {
   const base = await start({ adminToken: "s3cret" });
@@ -416,7 +619,11 @@ it("sends each client the part of the world it is standing in", async () => {
 
   expect(mine.bodies.map((body) => body.owner).sort()).toEqual([1, 2]);
   expect(theirs.bodies).toHaveLength(0);
-  expect(theirs.pieces).toHaveLength(0);
+
+  // Food is stocked wherever somebody is, so the far client is not sent an
+  // empty floor - it is sent its own ground, and none of the other's.
+  const ours = new Set(mine.pieces.map((piece) => piece.id));
+  expect(theirs.pieces.some((piece) => ours.has(piece.id))).toBe(false);
 
   await firstReader.cancel();
   await secondReader.cancel();

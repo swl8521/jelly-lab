@@ -46,7 +46,8 @@ it("replaces the cached world when shared physics code changes", async () => {
     const stream = await fetch(`${next}/api/shared/events`, {signal: after.signal});
     const frame = new TextDecoder().decode((await stream.body.getReader().read()).value);
     const snapshot = JSON.parse(frame.split("\n").find(line => line.startsWith("data: ")).slice(6));
-    expect(snapshot.divisionAt).toBe(2);
+    // Nothing divides a jelly any more; the growth limit is still sent.
+    expect(snapshot.scaleLimit).toBe(2);
     expect(snapshot.bodies).toHaveLength(0); // A fresh world, not the old instance retained by the API closure.
   } finally {
     controller.abort();

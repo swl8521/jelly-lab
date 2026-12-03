@@ -5,17 +5,69 @@ export interface JellyPiece {
   x: number;
   y: number;
   z: number;
+  /**
+   * What this one is worth, as a multiple of the smallest.
+   *
+   * Rolled when it is put out rather than when it is eaten: what something
+   * is worth has to be settled before anybody walks over to it, or a jelly
+   * would be choosing between morsels that are all secretly the same.
+   */
+  tier: number;
+}
+
+/**
+ * How much wider a morsel of this tier is than the smallest.
+ *
+ * The cube root of its worth, so a fourfold morsel is four times the volume
+ * rather than four times as wide - which would be a boulder beside a jelly.
+ * Both the drawing and the reach that eats it come from here, so what looks
+ * like a touch is a touch.
+ */
+export function morselScale(tier: number): number {
+  const whole = Number.isFinite(tier) ? Math.round(tier) : 1;
+
+  return Math.cbrt(Math.max(1, whole));
 }
 
 export interface JellyPiecesOptions {
-  /** How many are out on the floor at once. */
+  /** How many are out on the floor at once, when the whole floor is stocked. */
   count?: number;
   /** How far from the middle they are scattered. */
   extent?: number;
   radius?: number;
-  /** Volume each one adds, as a fraction of a jelly's own. */
+  /** Volume the smallest one adds, as a fraction of a jelly's own. */
   volumeFraction?: number;
+  /** How many kinds there are, by what they are worth. One means all alike. */
+  tiers?: number;
+  /**
+   * Morsels per square of floor, for stocking a region at a time. Defaults to
+   * what `count` over `extent` comes to, so both ways of stocking scatter
+   * food as thickly as each other.
+   */
+  density?: number;
   random?: () => number;
+}
+
+/**
+ * A patch of floor to keep stocked, and what to call it.
+ *
+ * A world may be thousands wide while a person sees tens of it, so food
+ * cannot be a fixed number of morsels spread over the whole of it: that is
+ * hundreds of paces between one morsel and the next. It is stocked where
+ * somebody is instead, at the same thickness however wide the world is.
+ */
+export interface MorselRegion {
+  readonly key: string;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  /**
+   * How many morsels this region should have out, if it knows better than
+   * the density does. A room is stocked with what that room holds, and
+   * recovers on its own clock, which no amount of floor area can say.
+   */
+  readonly quota?: number;
 }
 
 /**
@@ -33,7 +85,22 @@ export class JellyPieces {
   readonly radius: number;
   readonly volumeFraction: number;
 
+  readonly density: number;
+  readonly tiers: number;
+
   private readonly live: JellyPiece[] = [];
+  /** Which region each morsel was put out in, so a region can be topped up. */
+  private readonly regionById = new Map<number, string>();
+  /**
+   * The morsels of regions that are no longer offered, kept where they lay.
+   *
+   * A region nobody is watching is not sent, and its morsels come off the
+   * list so the list stays the size of what anybody can see. But taking them
+   * off is not the same as them being eaten: leaving a room and coming back
+   * to a floor swept bare - or scattered afresh - is not a room. These wait
+   * here, in their places, for somebody to come back.
+   */
+  private readonly dormant = new Map<string, JellyPiece[]>();
   private nextId = 1;
 
   constructor(options: JellyPiecesOptions = {}) {
@@ -42,6 +109,8 @@ export class JellyPieces {
     this.radius = options.radius ?? 0.18;
     this.volumeFraction = options.volumeFraction ?? 0.12;
     this.random = options.random ?? Math.random;
+    this.density = options.density ?? this.count / (2 * this.extent) ** 2;
+    this.tiers = options.tiers ?? 1;
 
     if (!Number.isInteger(this.count) || this.count < 0) {
       throw new Error("Piece count must be a non-negative integer");
@@ -52,26 +121,135 @@ export class JellyPieces {
     if (!Number.isFinite(this.radius) || this.radius <= 0) {
       throw new Error("Piece radius must be finite and positive");
     }
+    if (!Number.isFinite(this.density) || this.density < 0) {
+      throw new Error("Piece density must be finite and non-negative");
+    }
+    if (!Number.isInteger(this.tiers) || this.tiers < 1) {
+      throw new Error("Piece tiers must be a whole number of at least one");
+    }
   }
 
   get pieces(): readonly JellyPiece[] {
     return this.live;
   }
 
+  /** How big a morsel of this tier is: what it is worth, made visible. */
+  radiusOf(tier: number): number {
+    return this.radius * morselScale(tier);
+  }
+
   /** Puts out as many as are missing, at fresh places on the floor. */
   refill(): void {
     while (this.live.length < this.count) {
-      this.live.push({
-        id: this.nextId++,
-        x: (this.random() * 2 - 1) * this.extent,
-        y: this.radius,
-        z: (this.random() * 2 - 1) * this.extent,
-      });
+      // Place, then worth, in that order: the rolls are a sequence, and a
+      // test that stubs it expects a morsel's place to be drawn first.
+      const x = (this.random() * 2 - 1) * this.extent;
+      const z = (this.random() * 2 - 1) * this.extent;
+      const tier = this.rollTier();
+
+      this.live.push({ id: this.nextId++, x, y: this.radiusOf(tier), z, tier });
+    }
+  }
+
+  /**
+   * Keeps these regions stocked, and only these.
+   *
+   * Food is where somebody is. A region nobody can see is not stocked, and
+   * its morsels are taken away rather than kept in a list that grows with
+   * everywhere anyone has ever been: a jelly left there is not stepping
+   * either, so it is not eating while nobody looks.
+   */
+  stock(regions: Iterable<MorselRegion>): void {
+    const wanted = [...regions];
+    const offered = new Set(wanted.map((region) => region.key));
+
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const piece = this.live[i];
+      const was = this.regionById.get(piece.id) ?? "";
+      if (offered.has(was)) continue;
+
+      // Set aside rather than thrown away, so the room still has its floor
+      // when somebody walks back into it.
+      if (was !== "") this.sleeping(was).push(piece);
+      this.regionById.delete(piece.id);
+      this.live.splice(i, 1);
+    }
+
+    const held = new Map<string, number>();
+    for (const piece of this.live) {
+      const key = this.regionById.get(piece.id);
+      if (key !== undefined) held.set(key, (held.get(key) ?? 0) + 1);
+    }
+
+    // Asking for fewer than are out takes the extra away, so a region whose
+    // stock has shrunk is not left holding yesterday's.
+    for (const region of wanted) {
+      if (region.quota === undefined) continue;
+
+      for (let out = held.get(region.key) ?? 0; out > region.quota; out--) {
+        const i = this.live.findIndex((piece) => this.regionById.get(piece.id) === region.key);
+        if (i < 0) break;
+        this.regionById.delete(this.live[i].id);
+        this.live.splice(i, 1);
+        held.set(region.key, out - 1);
+      }
+    }
+
+    for (const region of wanted) {
+      const wide = Math.max(0, region.maxX - region.minX);
+      const deep = Math.max(0, region.maxZ - region.minZ);
+      const quota = region.quota ?? Math.round(this.density * wide * deep);
+
+      // What this region already had comes back first, in the places it was
+      // left. Only what is missing is scattered anew.
+      const waiting = this.dormant.get(region.key);
+      while (waiting !== undefined && waiting.length > 0 && (held.get(region.key) ?? 0) < quota) {
+        const piece = waiting.pop();
+        if (!piece) break;
+        this.live.push(piece);
+        this.regionById.set(piece.id, region.key);
+        held.set(region.key, (held.get(region.key) ?? 0) + 1);
+      }
+      if (waiting !== undefined && waiting.length === 0) this.dormant.delete(region.key);
+
+      for (let out = held.get(region.key) ?? 0; out < quota; out++) {
+        const id = this.nextId++;
+        const x = region.minX + this.random() * wide;
+        const z = region.minZ + this.random() * deep;
+        const tier = this.rollTier();
+        this.live.push({ id, x, y: this.radiusOf(tier), z, tier });
+        this.regionById.set(id, region.key);
+      }
     }
   }
 
   clear(): void {
     this.live.length = 0;
+    this.regionById.clear();
+    this.dormant.clear();
+  }
+
+  /**
+   * How many morsels this region has, counting the ones set aside.
+   *
+   * What a room holds does not change because nobody is looking at it. The
+   * room's own clock asks this to tell "eaten" from "not being watched":
+   * without the sleeping ones, walking away would read as the floor being
+   * picked clean, and the room would grow it all back one morsel every five
+   * minutes.
+   */
+  heldIn(key: string): number {
+    let held = this.dormant.get(key)?.length ?? 0;
+    for (const piece of this.live) if (this.regionById.get(piece.id) === key) held++;
+
+    return held;
+  }
+
+  /** Where this region's set-aside morsels are kept. */
+  private sleeping(key: string): JellyPiece[] {
+    const kept = this.dormant.get(key) ?? [];
+    this.dormant.set(key, kept);
+    return kept;
   }
 
   /**
@@ -84,8 +262,8 @@ export class JellyPieces {
   collect(
     world: PhysicsWorld,
     bodyIds: readonly string[],
-  ): string[] {
-    const fed: string[] = [];
+  ): { bodyId: string; tier: number }[] {
+    const fed: { bodyId: string; tier: number }[] = [];
 
     for (let i = this.live.length - 1; i >= 0; i--) {
       const piece = this.live[i];
@@ -93,10 +271,21 @@ export class JellyPieces {
       if (!eater) continue;
 
       this.live.splice(i, 1);
-      fed.push(eater);
+      this.regionById.delete(piece.id);
+      // What it was worth goes with it: a body that ate a fourfold morsel
+      // grows four times as much as one that ate the smallest.
+      fed.push({ bodyId: eater, tier: piece.tier });
     }
 
     return fed;
+  }
+
+  /** What the next morsel put out is worth. */
+  private rollTier(): number {
+    const roll = this.random();
+    if (!Number.isFinite(roll)) return 1;
+
+    return Math.min(this.tiers, Math.max(1, Math.floor(roll * this.tiers) + 1));
   }
 
   private bodyTouching(
@@ -105,7 +294,8 @@ export class JellyPieces {
     piece: JellyPiece,
   ): string | null {
     for (const bodyId of bodyIds) {
-      const reach = this.radius + world.bodyCollisionRadiusOf(bodyId);
+      // A bigger morsel is eaten from further out, because it is bigger.
+      const reach = this.radiusOf(piece.tier) + world.bodyCollisionRadiusOf(bodyId);
       const reachSquared = reach * reach;
 
       for (const particle of world.getBodyParticles(bodyId)) {

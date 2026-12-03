@@ -3,19 +3,20 @@ import {
   DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS,
 } from "../physics/createDemoSimulation";
 import { JellyGrowth } from "../physics/JellyGrowth";
-import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
-import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
+import { JellyPieces, type JellyPiece, type MorselRegion } from "../physics/JellyPieces";
 import {
   DEFAULT_SHARED_ROOM_BOUNDS, DEFAULT_WORLD_BOUNDS,
   MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
-  coordinateLimitFor, isInsideWorld, type WorldBounds,
+  coordinateLimitFor, createWorldBounds, isInsideWorld, type WorldBounds,
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
 import {
-  cellKeyOf, cellOf, distanceToCell, isWithinInterest, type AoiCell,
+  AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell, isWithinInterest,
+  type AoiCell,
 } from "./aoi";
 import type { Particle } from "../physics/Particle";
+import { MORSEL_TIERS, Rooms } from "./Rooms";
 
 // The server sends snapshots as bytes, and loads this module as one bundle.
 export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
@@ -29,7 +30,7 @@ export interface SharedBodySnapshot {
   positions: number[];
   /** Edge length relative to the size it was built at. */
   scale: number;
-  /** Morsels eaten since creation or its latest division. */
+  /** Coins this jelly has earned by eating, over its life. */
   fed: number;
 }
 
@@ -47,7 +48,13 @@ export interface SharedSnapshot {
   piecesToFull: number;
   /** The widest a jelly in this room may get, along one edge. */
   scaleLimit: number;
-  /** Capability marker: absent on a running server from before automatic division. */
+  /**
+   * What a jelly divided at, on a server that divided them.
+   *
+   * Nothing sends it any more: a jelly that has grown as far as it can stays
+   * one jelly. Kept so a viewer meeting an older server still reads its
+   * messages.
+   */
   divisionAt?: number;
   /**
    * Half the width of the world, so the viewer draws the room the server is
@@ -58,6 +65,14 @@ export interface SharedSnapshot {
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
   /**
+   * The code of the room this message is the inside of: five letters and
+   * digits, written on its floor.
+   *
+   * Absent when there is no one room to name - the lab, and a room small
+   * enough that the whole world is one payload.
+   */
+  code?: string;
+  /**
    * This message holds only what is near: whatever it leaves out is still
    * there, and the viewer keeps the last it was told. Absent on a complete
    * message, which is also what a room with no far ring always sends.
@@ -66,6 +81,38 @@ export interface SharedSnapshot {
 }
 
 /** The closest two jellies may be placed: a jelly is one wide, plus a little air. */
+/**
+ * How close to the wall a jelly has to come for the world to open past it.
+ *
+ * Far enough out that the next room exists before the jelly is pressed
+ * against the wall, rather than after it has already stopped there.
+ */
+const WALKING_OUT_MARGIN = 4;
+
+/**
+ * How fast a jelly leaves the floor when it jumps.
+ *
+ * Enough to get a jelly's own height off the ground and no more. A jump is
+ * for seeing over your own jelly and hopping a morsel, not for flying.
+ */
+const JUMP_SPEED = 5;
+
+/** How close to the floor the lowest part of a jelly must be to jump. */
+const STANDING_HEIGHT = 0.35;
+
+/**
+ * How long a client may send nothing before the room lets its jellies go.
+ *
+ * Five minutes. Watching sends nothing at all, which is the point: a room
+ * full of jellies belonging to tabs nobody is at is a room with nowhere to
+ * stand. Coming back means connecting again, and the viewer says so rather
+ * than leaving somebody to wonder where their jelly went.
+ *
+ * Here because both sides have to agree on it: the server lets go, and the
+ * page says why.
+ */
+export const IDLE_MS = 5 * 60 * 1000;
+
 const SPAWN_SPACING = 1.2;
 
 /**
@@ -84,6 +131,15 @@ const SPAWN_SPACING = 1.2;
 const SPAWN_BREATHING_ROOM = 3;
 
 /**
+ * How far from where somebody is looking a place is still looked for.
+ *
+ * A world may be thousands wide, and rings of candidates going out to its
+ * rim would be millions of places to check for one arrival. A few regions
+ * out is as far as anyone would want to be put anyway.
+ */
+const SPAWN_SEARCH_REACH = AOI_CELL_SIZE * 4;
+
+/**
  * Morsels per square of floor: six over the first arena's floor, which was
  * ten wide. A wider room scatters more of them rather than the same six, so
  * widening the room does not quietly make growing slower.
@@ -100,6 +156,59 @@ function morselsFor(extent: number): number {
 }
 
 /** Speed one keyboard push adds, and the most a jelly can be pushed to. */
+/**
+ * Morsels are money.
+ *
+ * Eating no longer makes a jelly bigger. What it gives is coins, and the
+ * coins buy things: a bigger body, a faster one, a different colour. The
+ * change is what it does to a room - a floor of food used to be growth that
+ * happened to you, and now it is what you spend on what you wanted.
+ *
+ * A morsel is worth its tier, so the fourfold ones are worth walking to.
+ */
+
+/** Coins for one step of size: a morsel's worth of volume, as eating was. */
+export const SIZE_PRICE = 2;
+
+/** Coins for one step of speed, and how many steps there are. */
+export const SPEED_PRICE = 8;
+export const SPEED_STEPS = 4;
+
+/** How much faster each step of speed makes a jelly. */
+export const SPEED_STEP = 0.25;
+
+/** Coins for a change of colour. */
+export const COLOR_PRICE = 3;
+
+/**
+ * Coins for going straight to a room by its code.
+ *
+ * Dear on purpose, and the dearest thing the room sells: walking is what a
+ * world of rooms is, and a free way to skip it would make the floor between
+ * rooms scenery. Fifty is many rooms' worth of food, so travelling is a
+ * thing somebody saves up for.
+ */
+export const TRAVEL_PRICE = 50;
+
+/**
+ * How many of the rooms a client has been in are kept.
+ *
+ * Generous rather than a screenful: the list is read by scrolling, so a cap
+ * the size of a panel would stop counting while somebody was still walking
+ * (the first one, 24, did exactly that). It is still a cap - a list that
+ * grows for ever is memory the room cannot get back - and five hundred
+ * rooms is a long walk.
+ */
+export const VISITED_LIMIT = 500;
+
+/** A room a client has been in, and when it was last there. */
+export interface VisitedRoom {
+  /** The room's own five-character code. */
+  code: string;
+  /** When this client was last in it, as a wall clock in milliseconds. */
+  at: number;
+}
+
 const PUSH_SPEED = 0.45;
 const MAX_PUSH_SPEED = 4;
 
@@ -115,7 +224,11 @@ export const JELLIES_PER_CLIENT = 1;
  */
 export class SharedWorld {
   /** How big this world is. Everything that used to read a constant asks it. */
-  readonly bounds: WorldBounds;
+  /**
+   * How big this world is. It grows: a world is made of rooms, and walking
+   * out of the ones that exist makes one more.
+   */
+  bounds: WorldBounds;
   private readonly session: SimulationSession;
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<
@@ -132,6 +245,50 @@ export class SharedWorld {
    */
   private readonly endedDrags = new Map<string, string>();
   private readonly colorByBody = new Map<string, number>();
+  /**
+   * Where each client last said it was looking.
+   *
+   * The room is authoritative about the world, not about where somebody is
+   * pointing a camera, so this is taken as reported - checked against the
+   * world's own bounds, and no further.
+   */
+  private readonly viewByClient = new Map<string, { x: number; z: number }>();
+  /**
+   * The codes of the rooms each client has been in, oldest first.
+   *
+   * A world of rooms you cannot name is a world you cannot come back to.
+   * Rooms are kept rather than counted so somebody can read out where they
+   * have been, and the newest is last because that is the one they are in.
+   */
+  private readonly visitedByClient = new Map<string, VisitedRoom[]>();
+  /**
+   * Which one jelly each client is moving.
+   *
+   * One at a time. A client can own more than one once it has divided, and a
+   * push that went to all of them moved a crowd with one key: nobody can
+   * steer that, and the jellies shove each other awake into the bargain.
+   * Taking hold of a jelly is how you choose it.
+   */
+  private readonly chosenByClient = new Map<string, string>();
+  /** What each client has earned and not yet spent. */
+  private readonly coinsByClient = new Map<string, number>();
+  /** How many steps of speed each client has bought. */
+  private readonly speedByClient = new Map<string, number>();
+  /** What each jelly has earned in its life, so the viewer can show it. */
+  private readonly earnedByBody = new Map<string, number>();
+  /**
+   * The cells somebody is watching, or null while the room has never been
+   * told. A room that is never told stocks its whole floor, which is how the
+   * lab and the tests run.
+   */
+  private watchedCells: string[] | null = null;
+  /**
+   * The rooms this world is made of. Nine to begin with, and one more every
+   * time somebody looks into a part of the world nobody has been to.
+   */
+  private readonly rooms: Rooms;
+  /** The clock the rooms grow their food back on, which tests replace. */
+  private readonly now: () => number;
   private readonly growth = new JellyGrowth();
   private readonly pieces: JellyPieces;
   private readonly ownerNumbers = new Map<string, number>();
@@ -147,14 +304,31 @@ export class SharedWorld {
    * how big the world is; it defaults to the shared room's own size, which is
    * wider than the lab's arena because sixteen jellies have to stand apart.
    */
-  constructor(options: { random?: () => number; bounds?: WorldBounds } = {}) {
+  constructor(options: {
+    random?: () => number;
+    bounds?: WorldBounds;
+    /** For tests: five minutes is a long time to wait for a morsel. */
+    now?: () => number;
+    /** For tests: rooms whose stocks are the same every run. */
+    rooms?: Rooms;
+  } = {}) {
     this.bounds = options.bounds ?? DEFAULT_SHARED_ROOM_BOUNDS;
     this.session = new SimulationSession();
     // Morsels stay off the rim, where a jelly cannot reach past the wall.
     const reach = Math.max(1, this.bounds.halfExtent - 2);
+    // Its own source of chance, not the one that scatters morsels: rolling a
+    // room's stock from that would move where the morsels land, and where
+    // they land is what a test pins when it asks which jelly grows.
+    this.rooms = options.rooms ?? new Rooms();
+    this.now = options.now ?? (() => Date.now());
     this.pieces = new JellyPieces({
       extent: reach,
       count: morselsFor(reach),
+      tiers: MORSEL_TIERS,
+      // Given rather than worked back from the count, which is capped: in a
+      // world thousands wide the cap is what makes food vanish, and that cap
+      // is about one message's size, not about how thickly a floor is fed.
+      density: MORSEL_DENSITY,
       random: options.random,
     });
 
@@ -182,18 +356,28 @@ export class SharedWorld {
    * it has space elsewhere is paying for nothing. Only when no roomy place is
    * left does it place them close.
    */
-  private pickSpawn(): Vector3 | null {
+  private pickSpawn(view?: { x: number; z: number }): Vector3 | null {
     const edge = Math.max(1, this.bounds.halfExtent - 1);
+    const here = view ?? { x: 0, z: 0 };
+    const atTheMiddle = cellKeyOf(here.x, here.z) === cellKeyOf(0, 0);
 
     // The arena's eight, at the distance the arena itself puts them: anything
-    // wider here would move the first jellies a room ever holds.
-    const arena = this.firstFreePlace(
-      DEMO_JELLY_CENTERS.map((centre) => centre.clone()), edge, SPAWN_SPACING,
-    );
-    if (arena) return arena;
+    // wider here would move the first jellies a room ever holds. They are
+    // places in the middle of the world, so they are only on offer to
+    // somebody looking at the middle.
+    if (atTheMiddle) {
+      const arena = this.firstFreePlace(
+        DEMO_JELLY_CENTERS.map((centre) => centre.clone()), edge, SPAWN_SPACING,
+      );
+      if (arena) return arena;
+    }
 
+    // Otherwise it lands where this client is looking. A jelly added from
+    // another region belongs to that region: going somewhere else and adding
+    // one is how you bring a jelly along.
+    const reach = Math.min(edge, SPAWN_SEARCH_REACH);
     for (const spacing of [SPAWN_BREATHING_ROOM, SPAWN_SPACING]) {
-      const place = this.firstFreePlace(this.spawnRings(edge, spacing), edge, spacing);
+      const place = this.firstFreePlace(this.spawnRings(reach, spacing, here), edge, spacing);
       if (place) return place;
     }
 
@@ -216,8 +400,18 @@ export class SharedWorld {
     return null;
   }
 
-  /** Rings of places going outward, as far apart along each ring as asked. */
-  private *spawnRings(edge: number, spacing: number): Generator<Vector3> {
+  /**
+   * Rings of places going outward from a middle, as far apart along each ring
+   * as asked. The middle is where the newcomer is looking, so a wide world
+   * does not walk somebody back to its centre.
+   */
+  private *spawnRings(
+    edge: number,
+    spacing: number,
+    middle: { x: number; z: number } = { x: 0, z: 0 },
+  ): Generator<Vector3> {
+    yield new Vector3(middle.x, DEMO_JELLY_CENTERS[0].y, middle.z);
+
     const rings = Math.ceil(edge / spacing);
     for (let ring = 1; ring <= rings; ring++) {
       const radius = ring * spacing;
@@ -225,9 +419,9 @@ export class SharedWorld {
       for (let step = 0; step < around; step++) {
         const angle = (2 * Math.PI * step) / around;
         yield new Vector3(
-          radius * Math.cos(angle),
+          middle.x + radius * Math.cos(angle),
           DEMO_JELLY_CENTERS[0].y,
-          radius * Math.sin(angle),
+          middle.z + radius * Math.sin(angle),
         );
       }
     }
@@ -287,7 +481,7 @@ export class SharedWorld {
 
     // Where it would land is where it would be crowding, so the place is
     // chosen before the body exists rather than adding one and taking it back.
-    const landing = this.pickSpawn();
+    const landing = this.pickSpawn(this.viewByClient.get(token));
     if (!landing) return null;
 
     const added = this.session.addJellyAt(landing);
@@ -298,7 +492,29 @@ export class SharedWorld {
     this.ownerNumber(token);
     this.ownerByBody.set(added.bodyId, token);
     this.growth.add(added.bodyId, added);
+    // A client with one jelly never has to say which one it means.
+    this.choose(token, added.bodyId);
     return added.bodyId;
+  }
+
+  /**
+   * Lets go of a client entirely: its jellies, its hold, its view, and the
+   * coins it had saved.
+   *
+   * For a client the room has given up on after five minutes of silence,
+   * which is not the same as somebody taking their own jelly out and
+   * carrying on - that keeps the purse.
+   */
+  forget(token: string): number {
+    const removed = this.removeJellies(token);
+
+    this.clearView(token);
+    this.coinsByClient.delete(token);
+    this.speedByClient.delete(token);
+    this.chosenByClient.delete(token);
+    this.visitedByClient.delete(token);
+
+    return removed;
   }
 
   /** Removes the jellies this token owns. Returns how many went. */
@@ -329,6 +545,61 @@ export class SharedWorld {
     this.ownerByBody.delete(bodyId);
     this.colorByBody.delete(bodyId);
     this.growth.forget(bodyId);
+    this.earnedByBody.delete(bodyId);
+    for (const [owner, chosen] of this.chosenByClient) {
+      if (chosen === bodyId) this.chosenByClient.delete(owner);
+    }
+    return true;
+  }
+
+  /**
+   * Says which of this client's jellies it is moving.
+   *
+   * Refuses a jelly that is not this client's, which is the whole of what
+   * stops somebody steering a stranger's.
+   */
+  choose(token: string, bodyId: string): boolean {
+    if (this.ownerByBody.get(bodyId) !== token) return false;
+
+    this.chosenByClient.set(token, bodyId);
+    return true;
+  }
+
+  /** Which jelly this client is moving, or null while it has none. */
+  chosenBody(token: string): string | null {
+    const chosen = this.chosenByClient.get(token);
+    if (chosen !== undefined && this.ownerByBody.get(chosen) === token) return chosen;
+
+    // Its chosen jelly is gone, divided away or never set: the oldest one it
+    // owns stands in, so a client is never left unable to move anything.
+    for (const [id, owner] of this.ownerByBody) if (owner === token) {
+      this.chosenByClient.set(token, id);
+      return id;
+    }
+
+    this.chosenByClient.delete(token);
+    return null;
+  }
+
+  /**
+   * Jumps the jelly this client is moving.
+   *
+   * Only from the floor. Jumping in the air is how a jelly climbs the sky on
+   * a held key, and the room would be a place where people hover.
+   */
+  jump(token: string): boolean {
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return false;
+
+    const world = this.session.simulation.world;
+    const particles = world.getBodyParticles(bodyId);
+    if (particles.length === 0) return false;
+
+    const lowest = Math.min(...particles.map((particle) => particle.position.y));
+    if (!Number.isFinite(lowest) || lowest > STANDING_HEIGHT) return false;
+
+    for (const particle of particles) particle.velocity.y += JUMP_SPEED;
+    world.wakeBody(bodyId);
     return true;
   }
 
@@ -343,43 +614,159 @@ export class SharedWorld {
   push(token: string, x: number, z: number): boolean {
     if (![x, z].every(Number.isFinite)) return false;
 
-    const bodyIds = [...this.ownerByBody].filter(([, owner]) => owner === token).map(([id]) => id);
-    if (bodyIds.length === 0) return false;
+    // The one it is moving, not everything it owns: a key that shoved a
+    // crowd steered nothing and woke them all into each other.
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return false;
 
     const length = Math.hypot(x, z);
     if (length === 0) return false;
 
     // A direction, whatever was sent: the strength is not the caller's to pick.
-    const dx = (x / length) * PUSH_SPEED;
-    const dz = (z / length) * PUSH_SPEED;
+    // Speed is bought a step at a time, and it is the client's rather than
+    // the jelly's: what they paid for is how fast they get about.
+    const bought = 1 + (this.speedByClient.get(token) ?? 0) * SPEED_STEP;
+    const dx = (x / length) * PUSH_SPEED * bought;
+    const dz = (z / length) * PUSH_SPEED * bought;
+    const ceiling = MAX_PUSH_SPEED * bought;
     const world = this.session.simulation.world;
 
-    for (const bodyId of bodyIds) {
-      for (const particle of world.getBodyParticles(bodyId)) {
-        particle.velocity.x += dx;
-        particle.velocity.z += dz;
+    for (const particle of world.getBodyParticles(bodyId)) {
+      particle.velocity.x += dx;
+      particle.velocity.z += dz;
 
       // Held keys would otherwise pile up into a jelly nobody can catch.
-        const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
-        if (speed <= MAX_PUSH_SPEED) continue;
+      const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
+      if (speed <= ceiling) continue;
 
-        particle.velocity.x *= MAX_PUSH_SPEED / speed;
-        particle.velocity.z *= MAX_PUSH_SPEED / speed;
-      }
-      world.wakeBody(bodyId);
+      particle.velocity.x *= ceiling / speed;
+      particle.velocity.z *= ceiling / speed;
     }
+    world.wakeBody(bodyId);
     return true;
   }
 
-  /** Paints this client's jelly, so everyone sees the same colour. */
+  /**
+   * Paints this client's jelly, so everyone sees the same colour. Bought
+   * with coins like everything else: a colour somebody paid a few morsels
+   * for is a colour they chose on purpose.
+   */
   setColor(token: string, color: number): boolean {
     if (!Number.isSafeInteger(color) || color < 0 || color > 0xffffff) return false;
+    if ((this.coinsByClient.get(token) ?? 0) < COLOR_PRICE) return false;
 
     let painted = false;
     for (const [id, owner] of this.ownerByBody) if (owner === token) {
       this.colorByBody.set(id, color); painted = true;
     }
+    // Only a change that happened is paid for.
+    if (painted) this.spend(token, COLOR_PRICE);
+
     return painted;
+  }
+
+  /**
+   * Takes this client's jelly to the room with this code, for coins.
+   *
+   * The jelly goes, not the camera: the camera follows the jelly, and a
+   * camera that went alone would be somebody watching a room they are not
+   * in. The body keeps its shape and its speed - it is the same jelly, put
+   * down somewhere else - and the client's view goes with it so the next
+   * payload is of the room it arrived in.
+   *
+   * Refused, with nothing spent, when the code names no room, when there is
+   * nowhere free to stand in it, or when the purse is short.
+   */
+  goTo(token: string, code: string): boolean {
+    if (typeof code !== "string" || !/^[A-Z0-9]{5}$/.test(code)) return false;
+    if ((this.coinsByClient.get(token) ?? 0) < TRAVEL_PRICE) return false;
+
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return false;
+
+    const room = this.rooms.ofCode(code);
+    if (!room) return false;
+
+    const floor = this.rooms.floorOf(room.key);
+    const middle = {
+      x: (floor.minX + floor.maxX) / 2,
+      z: (floor.minZ + floor.maxZ) / 2,
+    };
+
+    const world = this.session.simulation.world;
+    const particles = world.getBodyParticles(bodyId);
+    if (particles.length === 0) return false;
+
+    // Where it would stand is checked before it is moved: a jelly put down
+    // on top of somebody else is worse than a refusal.
+    const standing = centreOf(particles);
+    const landing = this.firstFreePlace(
+      this.spawnRings(Math.min(AOI_CELL_SIZE / 2, SPAWN_SEARCH_REACH), SPAWN_SPACING, middle),
+      Math.max(1, this.bounds.halfExtent - 1),
+      SPAWN_SPACING,
+    );
+    if (!landing) return false;
+
+    // Dragging it while it travels would pull it straight back.
+    this.endGrab(token);
+
+    const dx = landing.x - standing.x;
+    const dz = landing.z - standing.z;
+    for (const particle of particles) {
+      particle.position.x += dx;
+      particle.position.z += dz;
+      // The step before it moved has to move with it, or the solver reads the
+      // whole journey as this frame's speed and fires the jelly off.
+      particle.previousPosition.x += dx;
+      particle.previousPosition.z += dz;
+    }
+    world.wakeBody(bodyId);
+
+    this.setView(token, middle);
+    this.spend(token, TRAVEL_PRICE);
+    return true;
+  }
+
+  /** What this client has to spend, and what it has bought. */
+  wallet(token: string): { coins: number; speed: number } {
+    return {
+      coins: this.coinsByClient.get(token) ?? 0,
+      speed: this.speedByClient.get(token) ?? 0,
+    };
+  }
+
+  /**
+   * Spends coins on a bigger or a faster jelly.
+   *
+   * Size goes to the jelly this client is moving, by the step eating used to
+   * give; speed is the client's own. Refused rather than part-spent when
+   * there is nothing to apply it to: a jelly already as big as the room
+   * allows, or speed already paid up.
+   */
+  buy(token: string, what: "size" | "speed"): boolean {
+    const price = what === "size" ? SIZE_PRICE : SPEED_PRICE;
+    if ((this.coinsByClient.get(token) ?? 0) < price) return false;
+
+    if (what === "speed") {
+      const steps = this.speedByClient.get(token) ?? 0;
+      if (steps >= SPEED_STEPS) return false;
+
+      this.speedByClient.set(token, steps + 1);
+      this.spend(token, price);
+      return true;
+    }
+
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return false;
+    // One morsel's worth of volume, which is the step growth was made of.
+    if (!this.growth.addVolume(bodyId, this.pieces.volumeFraction)) return false;
+
+    this.spend(token, price);
+    return true;
+  }
+
+  private spend(token: string, price: number): void {
+    this.coinsByClient.set(token, (this.coinsByClient.get(token) ?? 0) - price);
   }
 
   /**
@@ -433,6 +820,8 @@ export class SharedWorld {
     // round of watched cells says so too; this is for the step in between.
     this.session.simulation.world.thawBody(bodyId);
     this.grabs.set(token, { bodyId, constraint, drag });
+    // Taking hold of a jelly is how a player says which one they are moving.
+    this.choose(token, bodyId);
 
     return true;
   }
@@ -476,7 +865,7 @@ export class SharedWorld {
     this.colorByBody.clear();
     this.growth.clear();
     this.pieces.clear();
-    this.pieces.refill();
+    this.restock();
     // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
@@ -502,7 +891,16 @@ export class SharedWorld {
    */
   setWatchedCells(cells: Iterable<string>): void {
     const world = this.session.simulation.world;
-    const watching = [...new Set(cells)].map((key) => cellOf(key));
+    const told = [...new Set(cells)].sort();
+    // Ground that nobody has moved across and nothing has eaten from needs no
+    // restocking, and this runs every tick.
+    const moved = this.watchedCells === null
+      || told.length !== this.watchedCells.length
+      || told.some((key, i) => key !== this.watchedCells?.[i]);
+
+    this.watchedCells = told;
+    const watching = told.map((key) => cellOf(key));
+    if (moved) this.restock();
 
     for (const body of this.session.simulation.bodies) {
       const centre = centreOf(body.lattice.getParticles());
@@ -513,6 +911,89 @@ export class SharedWorld {
       if (seen) world.thawBody(body.bodyId);
       else world.freezeBody(body.bodyId);
     }
+  }
+
+  /**
+   * Keeps the ground people can see stocked with food.
+   *
+   * A fixed number of morsels over the whole world is hundreds of paces
+   * between them as soon as the world is wide, so food is put out region by
+   * region instead, at the thickness the first arena had. The ground somebody
+   * can see is several regions of it, not just the one they stand in, or the
+   * parts nobody stands in would look swept clean.
+   *
+   * Regions are clipped to the floor a jelly can actually reach, so no morsel
+   * is put out beyond the wall where nothing could ever eat it.
+   */
+  private restock(): void {
+    if (this.watchedCells === null) {
+      this.pieces.refill();
+      return;
+    }
+
+    const reach = Math.max(1, this.bounds.halfExtent - 2);
+    const now = this.now();
+    const held = this.morselsByRoom();
+
+    const regions = new Map<string, MorselRegion>();
+
+    for (const watched of this.watchedCells) {
+      for (const key of cellsWithinInterest(watched, this.bounds.interestRadius)) {
+        if (regions.has(key)) continue;
+
+        // Looking into a part of the world nobody has been to makes the room
+        // there, with its own floor and its own stock.
+        this.rooms.enter(key);
+
+        const cell = cellOf(key);
+        const clipped = {
+          key,
+          minX: Math.max(cell.minX, -reach),
+          maxX: Math.min(cell.maxX, reach),
+          minZ: Math.max(cell.minZ, -reach),
+          maxZ: Math.min(cell.maxZ, reach),
+          // What the room holds, including the morsels set aside while
+          // nobody was watching: walking away is not eating.
+          quota: this.rooms.quotaOf(key, held.get(key) ?? 0, now),
+        };
+        if (clipped.maxX <= clipped.minX || clipped.maxZ <= clipped.minZ) continue;
+
+        regions.set(key, clipped);
+      }
+    }
+
+    this.pieces.stock(regions.values());
+  }
+
+  /**
+   * How many morsels each room is holding at the moment.
+   *
+   * Counted per region rather than by where a morsel lies, and including
+   * the ones set aside while nobody is watching that room: a room does not
+   * lose its floor because everybody left.
+   */
+  private morselsByRoom(): Map<string, number> {
+    const held = new Map<string, number>();
+    if (this.watchedCells === null) return held;
+
+    for (const watched of this.watchedCells) {
+      for (const key of cellsWithinInterest(watched, this.bounds.interestRadius)) {
+        held.set(key, this.pieces.heldIn(key));
+      }
+    }
+
+    return held;
+  }
+
+  /**
+   * How many rooms this world is made of, which grows as people walk out.
+   *
+   * Nothing else says: a snapshot carries the world's size but not its
+   * rooms, and counting walls on screen cannot tell a room somebody has been
+   * to from floor nobody has walked on yet.
+   */
+  get roomCount(): number {
+    return this.rooms.count;
   }
 
   /** How many bodies are frozen for want of a watcher, for measuring. */
@@ -528,8 +1009,6 @@ export class SharedWorld {
     this.stepMs = this.session.lastStepMs;
 
     const world = this.session.simulation.world;
-    // A jelly that cannot grow any further does not eat: the morsel would
-    // vanish for nothing and is worth more left for someone else.
     const fed = this.pieces.collect(
       world,
       this.session.simulation.bodies
@@ -537,62 +1016,206 @@ export class SharedWorld {
         // A jelly nobody is watching is not eating either. Checking it would
         // be the larger part of what an unattended region still costs: every
         // morsel against every particle of it.
-        .filter((bodyId) => !this.growth.isFull(bodyId) && !world.isBodyFrozen(bodyId)),
+        //
+        // A jelly grown as far as it goes still eats, unlike before: what it
+        // gets is money, and money is worth having at any size.
+        .filter((bodyId) => !world.isBodyFrozen(bodyId)),
     );
 
-    for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
-    if (fed.length > 0) this.pieces.refill();
-    this.divideFullJellies();
+    // Coins, not volume. A morsel is worth its tier.
+    for (const { bodyId, tier } of fed) {
+      const owner = this.ownerByBody.get(bodyId);
+      if (owner === undefined) continue;
+
+      this.coinsByClient.set(owner, (this.coinsByClient.get(owner) ?? 0) + tier);
+      this.earnedByBody.set(bodyId, (this.earnedByBody.get(bodyId) ?? 0) + tier);
+    }
+    if (fed.length > 0) this.restock();
+    this.openTheWayOut();
   }
 
-  /** Runs outside solver iteration; each completed 2x body becomes two equal-volume owned bodies. */
-  private divideFullJellies(): void {
-    for (const parent of [...this.session.simulation.bodies]) {
-      if (this.jellyCount >= this.bounds.roomCapacity) break;
-      const scale = this.growth.scaleOf(parent.bodyId);
-      if (scale < this.growth.limit) continue;
-      const owner = this.ownerByBody.get(parent.bodyId);
-      if (!owner) continue;
-      const childScale = scale*DIVISION_FACTOR;
-      const radius = DEMO_BODY_COLLISION_RADIUS*childScale;
-      const positions = planJellyDivision(parent, radius, this.bounds.halfExtent - 0.02);
-      if (!positions) continue;
-      // Dividing is another jelly in this cell, and the cap is about what is
-      // in one place rather than how it got there.
-      // Where the child's middle lands, not its first particle: a corner of a
-      // jelly can sit in the next cell along from the jelly itself.
-      const landing = middleOf(positions[1]);
-      if (this.isCellFull(cellKeyOf(landing.x, landing.z))) continue;
-      const child = this.session.addJellyAt(new Vector3(landing.x, 0, landing.z));
-      if (!child) continue;
-      const source = parent.lattice.getParticles().map(p => ({ velocity: p.velocity.clone(), inverseMass: p.inverseMass }));
-      if (this.grabs.get(owner)?.bodyId === parent.bodyId) this.endGrab(owner);
-      this.growth.add(child.bodyId, child);
-      this.growth.rebase(parent.bodyId, childScale);
-      this.growth.rebase(child.bodyId, childScale);
-      [parent, child].forEach((body, side) => {
-        body.lattice.getParticles().forEach((p, i) => {
-          p.position.copy(positions[side][i]);
-          p.previousPosition.copy(p.position);
-          p.predictedPosition.copy(p.position);
-          p.velocity.copy(source[i].velocity);
-          p.inverseMass = source[i].inverseMass*2;
-        });
-        this.session.simulation.world.setBodyCollisionRadius(body.bodyId, radius);
-        this.session.simulation.world.wakeBody(body.bodyId);
-      });
-      this.ownerByBody.set(child.bodyId, owner);
-      const color = this.colorByBody.get(parent.bodyId);
-      if (color !== undefined) this.colorByBody.set(child.bodyId, color);
+  /**
+   * Makes the next room for a jelly that has walked up to the wall.
+   *
+   * The world grows because somebody goes to its edge, and going somewhere
+   * is the jelly moving: a camera follows its own jelly, so a view never
+   * wanders out past the wall on its own any more. Without this the nine
+   * rooms the world starts with would be all there ever is, and a player who
+   * crossed one boundary would find the wall and nothing past it.
+   *
+   * One room per side, the same as walking out ever did, and only for a
+   * jelly that is actually against the wall - the far rooms of a world stay
+   * unmade until somebody comes.
+   */
+  private openTheWayOut(): void {
+    // A world narrower than one room is not a world of rooms: the arena the
+    // lab runs, and the small rooms the tests pin a wall with. Growing those
+    // by a room would be ignoring the size they asked for.
+    if (this.bounds.halfExtent < AOI_CELL_SIZE) return;
+
+    for (const body of this.session.simulation.bodies) {
+      if (this.session.simulation.world.isBodyFrozen(body.bodyId)) continue;
+
+      const centre = centreOf(body.lattice.getParticles());
+      const edge = this.bounds.halfExtent - WALKING_OUT_MARGIN;
+
+      // Sideways and forwards are separate steps: a jelly in a corner opens
+      // both, and neither is a diagonal room nobody has been to.
+      if (Math.abs(centre.x) > edge) {
+        this.makeRoomBeyond({ x: centre.x + Math.sign(centre.x) * AOI_CELL_SIZE, z: centre.z });
+      }
+      if (Math.abs(centre.z) > edge) {
+        this.makeRoomBeyond({ x: centre.x, z: centre.z + Math.sign(centre.z) * AOI_CELL_SIZE });
+      }
     }
   }
 
   /**
-   * Which interest cell a client is in: the middle of its own jellies,
-   * rounded. A client with nothing placed yet is shown the middle of the
-   * world, which is where its first jelly will land.
+   * Where a client is looking, which is where it is.
+   *
+   * A watcher and its jelly are not the same thing and do not have to be in
+   * the same place. Somebody may carry their view off to another part of the
+   * world and leave their jelly behind: the jelly then belongs to the region
+   * it is standing in, and the region the camera went to does not have it.
+   * That is the point of regions rather than a bug to correct.
+   *
+   * Out-of-bounds is refused rather than clamped, like every other point a
+   * client sends: a view at infinity would freeze the whole world.
+   */
+  setView(token: string, point: { x: number; z: number }): boolean {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return false;
+
+    const place = { x: point.x, y: 0, z: point.z };
+    if (!isInsideWorld(this.bounds, place)) {
+      // One room beyond the edge is walking out, which makes the next room.
+      // Further than that is not a step, it is a point out of the blue, and
+      // the world is not grown to meet it.
+      if (!this.makeRoomBeyond(point)) return false;
+    }
+
+    this.viewByClient.set(token, { x: point.x, z: point.z });
+    this.remember(token, cellKeyOf(point.x, point.z));
+    return true;
+  }
+
+  /**
+   * Writes this room down as one this client has been in.
+   *
+   * Only on arriving: a view is reported every frame, and a list that grew
+   * with frames rather than with rooms would be the same code over and over.
+   */
+  private remember(token: string, key: string): void {
+    const code = this.rooms.enter(key).code;
+    const been = this.visitedByClient.get(token) ?? [];
+    const last = been[been.length - 1];
+    // Standing still is not arriving, but the stamp is still of now: a room
+    // you are in is a room you were in a moment ago.
+    if (last !== undefined && last.code === code) {
+      last.at = this.now();
+      return;
+    }
+
+    // Been here before: it moves to the end rather than being written twice.
+    const already = been.findIndex((room) => room.code === code);
+    if (already >= 0) been.splice(already, 1);
+
+    been.push({ code, at: this.now() });
+    // The oldest fall off the front.
+    while (been.length > VISITED_LIMIT) been.shift();
+    this.visitedByClient.set(token, been);
+  }
+
+  /** The rooms this client has been in, oldest first, newest last. */
+  visited(token: string): VisitedRoom[] {
+    return (this.visitedByClient.get(token) ?? []).map((room) => ({ ...room }));
+  }
+
+  /**
+   * A page of the rooms this client has been in, newest first.
+   *
+   * Asked for a page at a time because the list has no screenful-sized cap
+   * any more: five hundred rooms down a channel that is polled twice a
+   * second would be more bytes than the room itself sends.
+   */
+  visitedPage(token: string, from: number, count: number): {
+    rooms: VisitedRoom[];
+    total: number;
+  } {
+    const been = this.visitedByClient.get(token) ?? [];
+    const start = Number.isFinite(from) ? Math.max(0, Math.floor(from)) : 0;
+    const wanted = Number.isFinite(count) ? Math.max(0, Math.min(100, Math.floor(count))) : 0;
+
+    const rooms: VisitedRoom[] = [];
+    // Newest first: the room you are looking for is the one you just left.
+    for (let at = been.length - 1 - start; at >= 0 && rooms.length < wanted; at--) {
+      rooms.push({ ...been[at] });
+    }
+
+    return { rooms, total: been.length };
+  }
+
+  /**
+   * Makes the room just outside the world, and widens the world to hold it.
+   *
+   * One room at a time: a world that grew to wherever somebody pointed would
+   * be a world of empty floor with a wall at the horizon.
+   */
+  private makeRoomBeyond(point: { x: number; z: number }): boolean {
+    const step = AOI_CELL_SIZE;
+    if (
+      Math.abs(point.x) > this.bounds.halfExtent + step
+      || Math.abs(point.z) > this.bounds.halfExtent + step
+    ) {
+      return false;
+    }
+
+    const key = cellKeyOf(point.x, point.z);
+    const floor = cellOf(key);
+    const corner = Math.max(
+      Math.abs(floor.minX), Math.abs(floor.maxX), Math.abs(floor.minZ), Math.abs(floor.maxZ),
+    );
+    // The floor a jelly can reach stops two short of the wall, so the wall
+    // goes that far past the new room's far corner.
+    const wanted = Math.min(MAX_WORLD_HALF_EXTENT, corner + 2);
+    if (wanted > MAX_WORLD_HALF_EXTENT) return false;
+
+    this.rooms.enter(key);
+
+    if (wanted > this.bounds.halfExtent) {
+      this.bounds = createWorldBounds(wanted, {
+        walls: this.bounds.walls,
+        ceiling: this.bounds.ceiling,
+        interestRadius: this.bounds.interestRadius,
+        nearRadius: this.bounds.nearRadius,
+        cellCapacity: this.bounds.cellCapacity,
+        roomCapacity: this.bounds.roomCapacity,
+      });
+      this.session.simulation.world.wallHalfExtent = this.bounds.halfExtent;
+    }
+
+    return true;
+  }
+
+  /** Forgets where a client was looking, so its jelly speaks for it again. */
+  clearView(token: string): void {
+    this.viewByClient.delete(token);
+  }
+
+  /**
+   * Which interest cell a client is in: where it last said it was looking,
+   * or the middle of its own jellies while it has not said. A client with
+   * neither is shown the middle of the world, which is where its first jelly
+   * will land.
    */
   cellKeyOf(token: string): string {
+    const view = this.viewByClient.get(token);
+    if (view) return cellKeyOf(view.x, view.z);
+
+    return this.cellOfJellies(token);
+  }
+
+  /** The middle of a client's own jellies, rounded to a cell. */
+  private cellOfJellies(token: string): string {
     let x = 0;
     let z = 0;
     let bodies = 0;
@@ -659,7 +1282,8 @@ export class SharedWorld {
             (particle) => [particle.position.x, particle.position.y, particle.position.z],
           ),
           scale: this.growth.scaleOf(body.bodyId),
-          fed: this.growth.fedCountOf(body.bodyId),
+          // What this jelly has earned, now that eating is earning.
+          fed: this.earnedByBody.get(body.bodyId) ?? 0,
         },
       };
     });
@@ -698,9 +1322,13 @@ export class SharedWorld {
       ).map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
-      divisionAt: this.growth.limit,
       halfExtent: this.bounds.halfExtent,
     };
+
+    // Named only if this payload is one room. A room nobody has been to has
+    // no code yet either: it is made when somebody arrives.
+    const code = key === undefined ? undefined : this.rooms.get(key)?.code;
+    if (code !== undefined) snapshot.code = code;
 
     if (partial) snapshot.near = true;
 
@@ -727,7 +1355,9 @@ function isPiece(value: unknown, limit: number): value is JellyPiece {
   const piece = value as JellyPiece;
 
   return Number.isSafeInteger(piece.id) && piece.id > 0
- && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < limit);
+ && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < limit)
+ // A tier the viewer has no look for would be drawn as nothing at all.
+ && Number.isInteger(piece.tier) && piece.tier >= 1 && piece.tier <= MORSEL_TIERS;
 }
 
 export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
@@ -763,7 +1393,10 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
 
  && (snapshot.you === undefined
  || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0))
- && (snapshot.near === undefined || snapshot.near === true);
+ && (snapshot.near === undefined || snapshot.near === true)
+ // A name to draw on the floor, so it is spelled the way the floor expects:
+ // five letters or digits, and nothing a page would have to escape.
+ && (snapshot.code === undefined || /^[A-Z0-9]{5}$/.test(snapshot.code));
 }
 
 function nearestParticle(
@@ -818,9 +1451,4 @@ function nearestFirst<T extends { x: number; z: number }>(
   return [...entries].sort(
     (a, b) => distanceToCell(cell, a.x, a.z) - distanceToCell(cell, b.x, b.z),
   );
-}
-
-/** The middle of a set of points, for a body that does not exist yet. */
-function middleOf(positions: readonly Vector3[]): { x: number; z: number } {
-  return centreOf(positions.map((position) => ({ position })));
 }

@@ -15,11 +15,14 @@
  */
 
 /**
- * How coarsely a viewpoint is rounded before it is used. Bigger cells mean
- * fewer payloads to build and more bytes sent to each person; smaller cells
- * mean the opposite.
+ * How wide one room is.
+ *
+ * A room is the arena people already know, near enough: the floor they have
+ * been standing on all along, with the world's first jellies all in it rather
+ * than split across four rooms. Bigger rooms mean fewer payloads to build and
+ * more bytes in each; smaller ones mean the opposite.
  */
-export const AOI_CELL_SIZE = 8;
+export const AOI_CELL_SIZE = 16;
 
 /** The square of world a viewpoint was rounded to. */
 export interface AoiCell {
@@ -30,11 +33,19 @@ export interface AoiCell {
   readonly maxZ: number;
 }
 
+/**
+ * Cells are laid out around the middle of the world, not from its corner.
+ *
+ * Cell `0:0` is the square the origin sits in the middle of, so the world's
+ * first room is centred on the place its first jellies stand. With the grid
+ * starting at the origin instead, that place would be the corner where four
+ * rooms meet and the jellies a room begins with would be split between them.
+ */
 export function cellKeyOf(x: number, z: number, size: number = AOI_CELL_SIZE): string {
   // A viewpoint that is not a number means a client with nothing placed yet,
   // which is shown the middle of the world.
-  const column = Number.isFinite(x) ? Math.floor(x / size) : 0;
-  const row = Number.isFinite(z) ? Math.floor(z / size) : 0;
+  const column = Number.isFinite(x) ? Math.floor(x / size + 0.5) : 0;
+  const row = Number.isFinite(z) ? Math.floor(z / size + 0.5) : 0;
 
   return `${column}:${row}`;
 }
@@ -48,10 +59,10 @@ export function cellOf(key: string, size: number = AOI_CELL_SIZE): AoiCell {
 
   return {
     key,
-    minX: column * size,
-    maxX: (column + 1) * size,
-    minZ: row * size,
-    maxZ: (row + 1) * size,
+    minX: (column - 0.5) * size,
+    maxX: (column + 0.5) * size,
+    minZ: (row - 0.5) * size,
+    maxZ: (row + 0.5) * size,
   };
 }
 
@@ -77,4 +88,60 @@ export function isWithinInterest(
   if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
 
   return distanceToCell(cell, x, z) <= radius;
+}
+
+/**
+ * Every cell a watcher in this one can see, itself included.
+ *
+ * Interest reaches past the cell somebody is standing in, so the ground they
+ * can see is several cells of it. Anything scattered on that ground - food,
+ * and whatever else is put out per region later - has to be put out for all
+ * of them, or the parts nobody is standing in look swept clean.
+ */
+export function cellsWithinInterest(
+  key: string,
+  radius: number,
+  size: number = AOI_CELL_SIZE,
+): string[] {
+  const here = cellOf(key, size);
+  if (!Number.isFinite(radius) || radius < 0) return [here.key];
+
+  const reach = Math.ceil(radius / size);
+  const middleX = (here.minX + here.maxX) / 2;
+  const middleZ = (here.minZ + here.maxZ) / 2;
+  const seen: string[] = [];
+
+  for (let x = -reach; x <= reach; x++) {
+    for (let z = -reach; z <= reach; z++) {
+      const neighbour = cellKeyOf(middleX + x * size, middleZ + z * size, size);
+      if (isWithinInterest(here, ...middleOfKey(neighbour, size), radius)) seen.push(neighbour);
+    }
+  }
+
+  return seen;
+}
+
+/** The middle of a cell, as the pair `isWithinInterest` takes. */
+function middleOfKey(key: string, size: number): [number, number] {
+  const cell = cellOf(key, size);
+  return [(cell.minX + cell.maxX) / 2, (cell.minZ + cell.maxZ) / 2];
+}
+
+/**
+ * Whether a viewer that has moved here is worth telling the room about.
+ *
+ * The room only uses a view to pick a region, so a camera drifting inside
+ * one region is nothing it needs to hear: this reports a crossing into
+ * another cell, and nothing else. Sending every small pan would be a message
+ * every frame to say nothing has changed.
+ */
+export function hasLeftCell(
+  reported: { x: number; z: number } | null,
+  now: { x: number; z: number },
+  size: number = AOI_CELL_SIZE,
+): boolean {
+  if (!Number.isFinite(now.x) || !Number.isFinite(now.z)) return false;
+  if (!reported) return true;
+
+  return cellKeyOf(reported.x, reported.z, size) !== cellKeyOf(now.x, now.z, size);
 }

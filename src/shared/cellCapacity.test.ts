@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
-import type { SimulationSession } from "../engine/SimulationSession";
-import type { JellyGrowth } from "../physics/JellyGrowth";
 import { cellKeyOf } from "./aoi";
 import {
   DEFAULT_CELL_CAPACITY, DEFAULT_ROOM_CAPACITY, DEFAULT_WORLD_BOUNDS, createWorldBounds,
@@ -64,51 +62,6 @@ describe("how many jellies one place may hold", () => {
 
     expect(fill(world)).toBe(5);
     expect(world.addJelly("one-too-many")).toBeNull();
-  });
-});
-
-describe("a jelly that has grown enough to split", () => {
-  /** Grown to twice its size, which is when a jelly divides. */
-  function makeFull(world: SharedWorld): void {
-    const internal = world as unknown as {
-      session: SimulationSession;
-      growth: JellyGrowth;
-    };
-    const parent = internal.session.simulation.bodies[0];
-    const points = parent.lattice.getParticles();
-    const centre = points[0].position.clone().multiplyScalar(0);
-    for (const point of points) centre.add(point.position);
-    centre.multiplyScalar(1 / points.length);
-    const factor = 2 / internal.growth.scaleOf(parent.bodyId);
-    for (const point of points) {
-      point.position.sub(centre).multiplyScalar(factor).add(centre);
-      point.previousPosition.copy(point.position);
-      point.predictedPosition.copy(point.position);
-    }
-    internal.growth.rebase(parent.bodyId, 2);
-  }
-
-  it("does not split into a cell that is full", () => {
-    const world = new SharedWorld({ bounds: createWorldBounds(400, { cellCapacity: 1 }) });
-    world.addJelly("mine");
-    makeFull(world);
-
-    world.advance(0);
-
-    // A child lands beside its parent, so it has nowhere else to go: unlike
-    // adding a jelly, dividing cannot be moved to the next cell along.
-    expect(world.snapshot().bodies).toHaveLength(1);
-    expect(world.snapshot().bodies[0].scale).toBeCloseTo(2, 5);
-  });
-
-  it("splits when the cell has room for the child", () => {
-    const world = new SharedWorld({ bounds: createWorldBounds(400, { cellCapacity: 2 }) });
-    world.addJelly("mine");
-    makeFull(world);
-
-    world.advance(0);
-
-    expect(world.snapshot().bodies).toHaveLength(2);
   });
 });
 

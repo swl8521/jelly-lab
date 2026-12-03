@@ -297,26 +297,163 @@
   right: 12px;
 }
 
+/* Why the jelly is gone, where it cannot be missed. */
+.idle-notice {
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.5rem;
+  padding: 14px 18px;
+  border-radius: 14px;
+  white-space: normal;
+  max-width: min(22rem, calc(100vw - 24px));
+  text-align: center;
+}
+
+.idle-notice p {
+  margin: 0;
+}
+
+.idle-notice .lab-actions {
+  justify-content: center;
+}
+
 .growth {
   display: grid;
   gap: 0.3rem;
 }
 
-/* A bar because the number barely moves per morsel: one bite is about 1.04x
-   along an edge, which reads as nothing happening. */
-.growth-bar {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(104, 120, 140, 0.18);
+/* The log of rooms somebody has been in, on the right of a desktop screen.
+   It is read by scrolling rather than shown whole, so it takes the height it
+   is given and keeps its own scrollbar. */
+.visited-panel {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  width: 190px;
+  max-height: calc(100% - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 12px 40px rgba(61, 38, 49, 0.08);
+  color: #352c32;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-.growth-bar > span {
-  display: block;
-  height: 100%;
+.visited-panel h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #766b73;
+}
+
+.visited-list {
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 12px;
+}
+
+.visited-list li {
+  border-bottom: 1px solid #f1edf0;
+}
+
+/* The whole row is the button: a five-character code is a small target. */
+.visited-go {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.visited-go:hover:enabled { background: #fbf2f6; }
+.visited-go:disabled { cursor: default; opacity: 0.55; }
+
+.visited-note { margin: 0 0 8px; color: #948a92; font-size: 11px; line-height: 1.5; }
+
+.visited-code {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  letter-spacing: 0.06em;
+}
+
+.visited-list time { color: #948a92; }
+
+/* Paging rather than a list that grows as it is scrolled: a page somebody
+   can come back to beats a scroll position they cannot. */
+.visited-paging {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  color: #948a92;
+  font-size: 11px;
+}
+
+.visited-paging button {
+  padding: 4px 9px;
+  border: 1px solid #e6dfe4;
   border-radius: 999px;
-  background: #3fa96b;
-  transition: width 0.2s ease-out;
+  background: #fff;
+  color: #5c5159;
+  font: inherit;
+  cursor: pointer;
+}
+
+.visited-paging button:disabled { color: #c6bec4; cursor: default; }
+
+.visited-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.visited-close {
+  display: none;
+  padding: 3px 9px;
+  border: 1px solid #e6dfe4;
+  border-radius: 999px;
+  background: #fff;
+  color: #5c5159;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* Put away rather than always on: the button in the panel opens it. */
+.visited-panel { display: none; }
+.visited-panel.is-open { display: flex; }
+
+/* On a narrow screen it is a sheet over the room, not a card beside it:
+   there is no beside. It sits above the panel so the button that opened it
+   is not what gets tapped next. */
+@media (max-width: 950px), (max-height: 500px) {
+  .visited-panel.is-open {
+    top: 8px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 60%;
+    z-index: 3;
+  }
+
+  .visited-close { display: block; }
 }
 
 .connection-dot {
@@ -341,3 +478,40 @@
   background: #c4544f;
   box-shadow: 0 0 0 3px rgba(196, 84, 79, 0.22);
 }
+
+/* Buttons for looking around, for a screen with no wheel and no modifier
+   key. Only where there is no hover, which is what a touch screen is. */
+.camera-pad {
+  position: absolute;
+  /* Halfway up the right edge: the bottom of a narrow screen is the panel's
+     sheet and the top right is the diagnostics card. */
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: repeat(3, 38px);
+  gap: 6px;
+  z-index: 2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .camera-pad { display: none; }
+}
+
+.camera-pad button {
+  height: 38px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 6px 18px rgba(61, 38, 49, 0.1);
+  color: #5c5159;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  /* A tap is a tap: no double-tap zoom, no text selection on a long press. */
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.camera-pad button:active { background: #fbf2f6; }

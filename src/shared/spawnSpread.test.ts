@@ -4,6 +4,9 @@ import {
   createWorldBounds, DEFAULT_WORLD_BOUNDS, DEFAULT_WORLD_HALF_EXTENT,
 } from "../physics/WorldBounds";
 
+// How much food a floor holds is a room's business now, not a floor's:
+// see regionFood.test.ts.
+
 /** Where each jelly is standing, on the floor plane. */
 function placesIn(world: SharedWorld): { x: number; z: number }[] {
   return world.snapshot().bodies.map((body) => {
@@ -45,22 +48,6 @@ describe("how close together a room puts people", () => {
     const crowded = nearestNeighbours(world).filter((distance) => distance < 2.5);
 
     expect(crowded.length).toBeLessThanOrEqual(8);
-  });
-
-  it("scatters more food on a wider floor, not the same six", () => {
-    const room = new SharedWorld();
-    const arena = new SharedWorld({ bounds: createWorldBounds(DEFAULT_WORLD_HALF_EXTENT) });
-
-    const roomFloor = (room.bounds.halfExtent - 2) ** 2;
-    const arenaFloor = (arena.bounds.halfExtent - 2) ** 2;
-    const perFloor = (world: SharedWorld, floor: number) =>
-      world.snapshot().pieces.length / floor;
-
-    // Spreading people out would otherwise make growing slower by stealth:
-    // the same six morsels over a floor four times the size is four times
-    // the walk between them.
-    expect(room.snapshot().pieces.length).toBeGreaterThan(arena.snapshot().pieces.length);
-    expect(perFloor(room, roomFloor)).toBeCloseTo(perFloor(arena, arenaFloor), 2);
   });
 
   it("still takes people in when nowhere roomy is left", () => {
