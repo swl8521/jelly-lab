@@ -1,4 +1,4 @@
-import { MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
+import { MAX_VISIBLE_BODIES } from "../physics/WorldBounds";
 import type { JellyPiece } from "../physics/JellyPieces";
 import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
 
@@ -187,7 +187,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
 
   if (!left(2)) return null;
   const bodyCount = view.getUint16(at, true); at += 2;
-  if (bodyCount > MAX_DEMO_JELLY_COUNT) return null;
+  if (bodyCount > MAX_VISIBLE_BODIES) return null;
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const bodies: SharedBodySnapshot[] = [];

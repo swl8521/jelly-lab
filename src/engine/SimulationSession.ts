@@ -1,7 +1,8 @@
 import {
   addJellyBody, bondSettingsFor, createDemoSimulation, DEMO_FLOOR_FRICTION,
-  DEMO_JELLY_CENTERS, demoBodyId, MAX_DEMO_JELLY_COUNT,
+  DEMO_JELLY_CENTERS, demoBodyId, MAX_DEMO_JELLY_COUNT, type JellyBody,
 } from "../physics/createDemoSimulation";
+import { Vector3 } from "../physics/math/Vector3";
 import {
   clampMaterial, materialOf, matchingPreset,
   type MaterialPreset, type MaterialSettings,
@@ -196,6 +197,29 @@ export class SimulationSession {
     this.refreshWorldFromBodies();
 
     return true;
+  }
+
+  /**
+   * Puts a jelly at a chosen place, outside the lab's eight slots.
+   *
+   * The lab offers a fixed set of starting places and a count to pick from
+   * them; a shared world decides where a jelly goes itself, and how many it
+   * holds is a question about cells rather than about slots. The id is the
+   * first free one, so a jelly removed from the middle leaves its name for
+   * the next.
+   */
+  addJellyAt(centre: Vector3): JellyBody | null {
+    const world = this.simulation.world;
+
+    let index = 0;
+    while (world.getBodyParticles(demoBodyId(index)).length > 0) index++;
+
+    const body = addJellyBody(world, demoBodyId(index), centre, this.material);
+    this.simulation.bodies.push(body);
+    this.jellyCount = this.simulation.bodies.length;
+    this.refreshWorldFromBodies();
+
+    return body;
   }
 
   /**

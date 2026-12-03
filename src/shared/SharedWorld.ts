@@ -1,17 +1,19 @@
 import { SimulationSession } from "../engine/SimulationSession";
 import {
-  DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS, MAX_DEMO_JELLY_COUNT,
+  DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS,
 } from "../physics/createDemoSimulation";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
 import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
 import {
-  DEFAULT_WORLD_BOUNDS, MAX_WORLD_HALF_EXTENT, coordinateLimitFor, isInsideWorld,
-  type WorldBounds,
+  DEFAULT_WORLD_BOUNDS, MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
+  coordinateLimitFor, isInsideWorld, type WorldBounds,
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
-import { cellKeyOf, cellOf, isWithinInterest } from "./aoi";
+import {
+  cellKeyOf, cellOf, distanceToCell, isWithinInterest, type AoiCell,
+} from "./aoi";
 import type { Particle } from "../physics/Particle";
 
 // The server sends snapshots as bytes, and loads this module as one bundle.
@@ -62,6 +64,9 @@ export interface SharedSnapshot {
   near?: true;
 }
 
+/** How far apart jellies are placed: a jelly is one wide, plus a little air. */
+const SPAWN_SPACING = 1.2;
+
 /** Speed one keyboard push adds, and the most a jelly can be pushed to. */
 const PUSH_SPEED = 0.45;
 const MAX_PUSH_SPEED = 4;
@@ -80,9 +85,6 @@ export class SharedWorld {
   /** How big this world is. Everything that used to read a constant asks it. */
   readonly bounds: WorldBounds;
   private readonly session: SimulationSession;
-  private get capacity(): number {
-    return MAX_DEMO_JELLY_COUNT;
-  }
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<
     string,
@@ -136,6 +138,58 @@ export class SharedWorld {
   }
 
   /**
+   * Where the next jelly goes, or null if there is nowhere for it.
+   *
+   * The arena's own starting places come first, so a room that fits in one
+   * cell looks exactly as it always has. Past those it spirals outward,
+   * skipping anywhere another jelly is already standing and any cell that is
+   * full. There is no room-wide cap: what a world holds is decided by how
+   * much room its cells have.
+   */
+  private pickSpawn(): Vector3 | null {
+    const edge = Math.max(1, this.bounds.halfExtent - 1);
+    const spacing = SPAWN_SPACING;
+
+    for (const candidate of this.spawnCandidates(edge, spacing)) {
+      if (Math.abs(candidate.x) > edge || Math.abs(candidate.z) > edge) continue;
+      if (this.isCellFull(cellKeyOf(candidate.x, candidate.z))) continue;
+      if (this.isTaken(candidate, spacing)) continue;
+      return candidate;
+    }
+
+    return null;
+  }
+
+  /** The arena's places first, then rings of them going outward. */
+  private *spawnCandidates(edge: number, spacing: number): Generator<Vector3> {
+    for (const centre of DEMO_JELLY_CENTERS) yield centre.clone();
+
+    const rings = Math.ceil(edge / spacing);
+    for (let ring = 1; ring <= rings; ring++) {
+      const radius = ring * spacing;
+      const around = Math.max(6, Math.round((2 * Math.PI * radius) / spacing));
+      for (let step = 0; step < around; step++) {
+        const angle = (2 * Math.PI * step) / around;
+        yield new Vector3(
+          radius * Math.cos(angle),
+          DEMO_JELLY_CENTERS[0].y,
+          radius * Math.sin(angle),
+        );
+      }
+    }
+  }
+
+  /** Whether a jelly is already standing close enough to overlap this place. */
+  private isTaken(place: Vector3, spacing: number): boolean {
+    for (const body of this.session.simulation.bodies) {
+      const centre = centreOf(body.lattice.getParticles());
+      if (Math.hypot(centre.x - place.x, centre.z - place.z) < spacing) return true;
+    }
+
+    return false;
+  }
+
+  /**
    * Whether one more jelly in this cell would be one too many.
    *
    * The cap is per cell rather than per world: a wide world is cheap, and
@@ -175,14 +229,14 @@ export class SharedWorld {
   /** Adds a jelly for this token. Null when the room or the client is full. */
   addJelly(token: string): string | null {
     if (this.countOwnedBy(token) >= JELLIES_PER_CLIENT) return null;
-    if (this.jellyCount >= this.capacity) return null;
-    // Where the next one lands is where it would be crowding, so the cell is
-    // asked before the body exists rather than adding one and taking it back.
-    const landing = DEMO_JELLY_CENTERS[this.jellyCount];
-    if (landing && this.isCellFull(cellKeyOf(landing.x, landing.z))) return null;
-    if (!this.session.addJelly()) return null;
+    if (this.jellyCount >= this.bounds.roomCapacity) return null;
 
-    const added = this.session.simulation.bodies.at(-1);
+    // Where it would land is where it would be crowding, so the place is
+    // chosen before the body exists rather than adding one and taking it back.
+    const landing = this.pickSpawn();
+    if (!landing) return null;
+
+    const added = this.session.addJellyAt(landing);
     if (!added) return null;
 
     // Give the client its number now, so the very next snapshot already
@@ -440,7 +494,7 @@ export class SharedWorld {
   /** Runs outside solver iteration; each completed 2x body becomes two equal-volume owned bodies. */
   private divideFullJellies(): void {
     for (const parent of [...this.session.simulation.bodies]) {
-      if (this.jellyCount >= this.capacity) break;
+      if (this.jellyCount >= this.bounds.roomCapacity) break;
       const scale = this.growth.scaleOf(parent.bodyId);
       if (scale < this.growth.limit) continue;
       const owner = this.ownerByBody.get(parent.bodyId);
@@ -455,8 +509,8 @@ export class SharedWorld {
       // jelly can sit in the next cell along from the jelly itself.
       const landing = middleOf(positions[1]);
       if (this.isCellFull(cellKeyOf(landing.x, landing.z))) continue;
-      if (!this.session.addJelly()) continue;
-      const child = this.session.simulation.bodies.at(-1)!;
+      const child = this.session.addJellyAt(new Vector3(landing.x, 0, landing.z));
+      if (!child) continue;
       const source = parent.lattice.getParticles().map(p => ({ velocity: p.velocity.clone(), inverseMass: p.inverseMass }));
       if (this.grabs.get(owner)?.bodyId === parent.bodyId) this.endGrab(owner);
       this.growth.add(child.bodyId, child);
@@ -578,10 +632,12 @@ export class SharedWorld {
       step: this.step,
       simulationTime: this.step / 60,
       stepMs: this.stepMs,
-      bodies: cell === null
-        ? bodies.map((entry) => entry.body)
-        : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, radius))
-            .map((entry) => entry.body),
+      bodies: nearestFirst(
+        cell === null
+          ? bodies
+          : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, radius)),
+        cell,
+      ).slice(0, MAX_VISIBLE_BODIES).map((entry) => entry.body),
       pieces: (cell === null
         ? this.pieces.pieces
         : this.pieces.pieces.filter((piece) => isWithinInterest(cell, piece.x, piece.z, radius))
@@ -643,7 +699,7 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
       .every((n) => Number.isSafeInteger(n) && n >= 0)
  && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
  && Array.isArray(snapshot.bodies)
- && snapshot.bodies.length <= MAX_DEMO_JELLY_COUNT
+ && snapshot.bodies.length <= MAX_VISIBLE_BODIES
  && snapshot.bodies.every((body) => isBody(body, limit))
  && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
  && snapshot.pieces.every((piece) => isPiece(piece, limit))
@@ -689,6 +745,25 @@ function centreOf(particles: readonly { position: Vector3 }[]): { x: number; z: 
   }
 
   return { x: x / particles.length, z: z / particles.length };
+}
+
+/**
+ * Sorts bodies by how close they are to the cell being sent.
+ *
+ * It only matters when there are more in sight than one message may carry:
+ * then the nearest are the ones worth drawing. The order is left alone when
+ * nothing is being left out, so the room keeps sending them in the order it
+ * holds them.
+ */
+function nearestFirst<T extends { x: number; z: number }>(
+  entries: readonly T[],
+  cell: AoiCell | null,
+): readonly T[] {
+  if (cell === null || entries.length <= MAX_VISIBLE_BODIES) return entries;
+
+  return [...entries].sort(
+    (a, b) => distanceToCell(cell, a.x, a.z) - distanceToCell(cell, b.x, b.z),
+  );
 }
 
 /** The middle of a set of points, for a body that does not exist yet. */

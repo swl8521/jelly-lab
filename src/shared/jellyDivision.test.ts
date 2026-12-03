@@ -56,19 +56,21 @@ describe("shared jelly division",() => {
     expect(isSharedSnapshot(snapshot)).toBe(true);
     expect(world.addJelly("mine")).toBeNull(); // Division is not an unlimited manual-add loophole.
   });
-  it("waits at room capacity, splits when a slot opens, and releases an old hold",() => {
+  it("waits at room capacity, splits when a place opens, and releases an old hold",() => {
     const {world, growth, parent}=setup();
-    for (let i = 0;i<7;i++) world.addJelly(`other-${i}`);
+    const capacity = world.bounds.roomCapacity;
+    // Full but for the one that is about to split in two.
+    for (let i = 0;i<capacity-1;i++) world.addJelly(`other-${i}`);
     makeFull(growth, parent);
     const point = parent.lattice.getParticles()[0].position;
     world.beginGrab("mine", point);
     world.advance(0);
     expect(world.countOwnedBy("mine")).toBe(1);
-    expect(world.jellyCount).toBe(8);
-    world.removeJellies("other-6");
+    expect(world.jellyCount).toBe(capacity);
+    world.removeJellies(`other-${capacity-2}`);
     world.advance(0);
     expect(world.countOwnedBy("mine")).toBe(2);
-    expect(world.jellyCount).toBe(8);
+    expect(world.jellyCount).toBe(capacity);
     expect(world.endGrab("mine")).toBe(false);
   });
   it("allows either offspring to be dragged, paints and pushes both, then removes both",() => {

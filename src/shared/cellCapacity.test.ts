@@ -2,79 +2,79 @@ import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
 import type { SimulationSession } from "../engine/SimulationSession";
 import type { JellyGrowth } from "../physics/JellyGrowth";
-import { DEMO_JELLY_CENTERS, MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
 import { cellKeyOf } from "./aoi";
 import {
-  DEFAULT_CELL_CAPACITY, DEFAULT_WORLD_BOUNDS, createWorldBounds,
+  DEFAULT_CELL_CAPACITY, DEFAULT_ROOM_CAPACITY, DEFAULT_WORLD_BOUNDS, createWorldBounds,
 } from "../physics/WorldBounds";
 
-/**
- * Where the room puts each jelly it is asked for, by cell.
- *
- * The eight starting places sit in four cells, three or two to a cell, so a
- * cap below three turns clients away while the world is nowhere near full.
- */
-const landings = DEMO_JELLY_CENTERS.map((centre) => cellKeyOf(centre.x, centre.z));
+/** How many jellies ended up in each cell. */
+function byCell(world: SharedWorld): Map<string, number> {
+  const counted = new Map<string, number>();
 
-function room(cellCapacity: number): SharedWorld {
-  return new SharedWorld({ bounds: createWorldBounds(400, { cellCapacity }) });
+  for (const body of world.snapshot().bodies) {
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < body.positions.length; i += 3) {
+      x += body.positions[i];
+      z += body.positions[i + 2];
+    }
+    const points = body.positions.length / 3;
+    const key = cellKeyOf(x / points, z / points);
+    counted.set(key, (counted.get(key) ?? 0) + 1);
+  }
+
+  return counted;
 }
 
-/** Adds jellies one client at a time until the room refuses one. */
-function fill(world: SharedWorld): number {
+/** Adds jellies, one client each, until the room refuses one. */
+function fill(world: SharedWorld, limit = 200): number {
   let added = 0;
-  for (let i = 0; i < MAX_DEMO_JELLY_COUNT; i++) {
-    if (world.addJelly(`client-${i}`) === null) break;
-    added++;
-  }
+  while (added < limit && world.addJelly(`client-${added}`) !== null) added++;
   return added;
 }
 
 describe("how many jellies one place may hold", () => {
-  it("knows the starting places are spread over several cells", () => {
-    // What the cases below rest on, stated rather than assumed.
-    expect(new Set(landings).size).toBe(4);
-    expect(landings.filter((key) => key === landings[0]).length).toBe(3);
+  it("puts the ones that do not fit in a cell somewhere else", () => {
+    const world = new SharedWorld({
+      bounds: createWorldBounds(40, { cellCapacity: 2, roomCapacity: 12 }),
+    });
+
+    expect(fill(world)).toBe(12);
+
+    // The cap is about crowding, not about turning people away: a world with
+    // room elsewhere puts them elsewhere.
+    for (const held of byCell(world).values()) expect(held).toBeLessThanOrEqual(2);
+    expect(byCell(world).size).toBeGreaterThan(1);
   });
 
-  it("turns a client away once the place it would land in is full", () => {
-    const world = room(2);
+  it("turns a client away when the world itself has nowhere left", () => {
+    // A world barely wider than a jelly, so the ring of places runs out.
+    const world = new SharedWorld({
+      bounds: createWorldBounds(1.4, { cellCapacity: 1 }),
+    });
 
-    // Six fit: two in each of the first two cells, and the two cells behind.
-    expect(fill(world)).toBe(6);
-    expect(world.addJelly("one-too-many")).toBeNull();
-  });
-
-  it("counts each cell on its own rather than the world", () => {
-    const world = room(1);
-
-    // The first two land in different cells, so one each is fine. The third
-    // would be a second in the first cell.
     expect(world.addJelly("first")).not.toBeNull();
-    expect(world.addJelly("second")).not.toBeNull();
-    expect(landings[0]).not.toBe(landings[1]);
-    expect(landings[2]).toBe(landings[0]);
-    expect(world.addJelly("third")).toBeNull();
+    expect(world.addJelly("second")).toBeNull();
   });
 
-  it("lets the room's own cap still have the last word", () => {
-    const world = room(MAX_DEMO_JELLY_COUNT + 10);
+  it("stops at the room's own capacity however widely it spreads", () => {
+    const world = new SharedWorld({
+      bounds: createWorldBounds(200, { cellCapacity: 1, roomCapacity: 5 }),
+    });
 
-    expect(fill(world)).toBe(MAX_DEMO_JELLY_COUNT);
+    expect(fill(world)).toBe(5);
+    expect(world.addJelly("one-too-many")).toBeNull();
   });
 });
 
 describe("a jelly that has grown enough to split", () => {
-  it("does not split into a cell that is full", () => {
-    const world = room(1);
-    world.addJelly("mine");
+  /** Grown to twice its size, which is when a jelly divides. */
+  function makeFull(world: SharedWorld): void {
     const internal = world as unknown as {
       session: SimulationSession;
       growth: JellyGrowth;
     };
     const parent = internal.session.simulation.bodies[0];
-
-    // Grown to twice its size, which is when a jelly divides.
     const points = parent.lattice.getParticles();
     const centre = points[0].position.clone().multiplyScalar(0);
     for (const point of points) centre.add(point.position);
@@ -86,33 +86,25 @@ describe("a jelly that has grown enough to split", () => {
       point.predictedPosition.copy(point.position);
     }
     internal.growth.rebase(parent.bodyId, 2);
+  }
+
+  it("does not split into a cell that is full", () => {
+    const world = new SharedWorld({ bounds: createWorldBounds(400, { cellCapacity: 1 }) });
+    world.addJelly("mine");
+    makeFull(world);
 
     world.advance(0);
 
-    // The child would land beside its parent, in the same cell.
+    // A child lands beside its parent, so it has nowhere else to go: unlike
+    // adding a jelly, dividing cannot be moved to the next cell along.
     expect(world.snapshot().bodies).toHaveLength(1);
     expect(world.snapshot().bodies[0].scale).toBeCloseTo(2, 5);
   });
 
   it("splits when the cell has room for the child", () => {
-    const world = room(2);
+    const world = new SharedWorld({ bounds: createWorldBounds(400, { cellCapacity: 2 }) });
     world.addJelly("mine");
-    const internal = world as unknown as {
-      session: SimulationSession;
-      growth: JellyGrowth;
-    };
-    const parent = internal.session.simulation.bodies[0];
-    const points = parent.lattice.getParticles();
-    const centre = points[0].position.clone().multiplyScalar(0);
-    for (const point of points) centre.add(point.position);
-    centre.multiplyScalar(1 / points.length);
-    const factor = 2 / internal.growth.scaleOf(parent.bodyId);
-    for (const point of points) {
-      point.position.sub(centre).multiplyScalar(factor).add(centre);
-      point.previousPosition.copy(point.position);
-      point.predictedPosition.copy(point.position);
-    }
-    internal.growth.rebase(parent.bodyId, 2);
+    makeFull(world);
 
     world.advance(0);
 
@@ -121,14 +113,29 @@ describe("a jelly that has grown enough to split", () => {
 });
 
 describe("the default room", () => {
-  it("is no stricter than it was", () => {
-    // Its cap is the room's own, so every client that could add a jelly
-    // before still can.
-    expect(DEFAULT_WORLD_BOUNDS.cellCapacity).toBe(MAX_DEMO_JELLY_COUNT);
-    expect(DEFAULT_CELL_CAPACITY).toBe(MAX_DEMO_JELLY_COUNT);
+  it("holds more than the eight it used to, and says where the limit comes from", () => {
+    expect(DEFAULT_WORLD_BOUNDS.roomCapacity).toBe(DEFAULT_ROOM_CAPACITY);
+    expect(DEFAULT_WORLD_BOUNDS.cellCapacity).toBe(DEFAULT_CELL_CAPACITY);
+    // Both are what measurement allows rather than what the old slots did,
+    // with a third of the step budget kept in hand.
+    expect(DEFAULT_ROOM_CAPACITY).toBe(16);
+    expect(DEFAULT_CELL_CAPACITY).toBe(16);
 
     const world = new SharedWorld({ random: () => 0.5 });
 
-    expect(fill(world)).toBe(MAX_DEMO_JELLY_COUNT);
+    expect(fill(world)).toBe(DEFAULT_ROOM_CAPACITY);
+  });
+
+  it("still starts its first jellies where it always did", () => {
+    const world = new SharedWorld({ random: () => 0.5 });
+    world.addJelly("first");
+    world.addJelly("second");
+
+    const [first, second] = world.snapshot().bodies;
+
+    // The arena's own starting places, so a room of a few jellies looks
+    // exactly as it did before the limit was lifted.
+    expect(first.positions[0]).toBeCloseTo(1.5, 5);
+    expect(second.positions[0]).toBeCloseTo(-0.9, 5);
   });
 });

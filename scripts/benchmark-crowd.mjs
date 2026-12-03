@@ -132,6 +132,31 @@ try {
   const fits = crowding.filter((row) => row.withinBudget).map((row) => row.count);
   const largest = fits.length ? Math.max(...fits) : 0;
 
+  // The real room, filled to its own limit: what a full arena costs the
+  // server now that the limit is what measurement allows rather than eight.
+  const full = new SharedWorld({ random: () => 0.5 });
+  let joined = 0;
+  while (full.addJelly(`client-${joined++}`) !== null && joined < 200) { /* until refused */ }
+  full.setWatchedCells([cellKeyOf(0, 0)]);
+  for (let i = 0; i < warmup; i++) full.advance(1 / 60);
+
+  const roomTimes = [];
+  for (let i = 0; i < steps; i++) {
+    const at = performance.now();
+    full.advance(1 / 60);
+    roomTimes.push(performance.now() - at);
+  }
+
+  const roomP95 = percentile(roomTimes, 0.95);
+  const defaultRoom = {
+    held: full.snapshot().bodies.length,
+    capacity: full.bounds.roomCapacity,
+    meanMs: Number((roomTimes.reduce((sum, n) => sum + n, 0) / roomTimes.length).toFixed(4)),
+    p95Ms: Number(roomP95.toFixed(4)),
+    withinBudget: roomP95 <= BUDGET_MS,
+  };
+  console.log(`기본 방 ${defaultRoom.held}개 가득: p95 ${roomP95.toFixed(3)}ms`);
+
   // What the far ring costs when it goes out every message rather than every
   // fourth. A room caps at eight and spawns them all within sight of each
   // other, so the tiers are projected from a real snapshot: `shown` bodies in
@@ -171,6 +196,7 @@ try {
   report.results = {
     crowding,
     largestCrowdWithinBudget: largest,
+    defaultRoom,
     defaultCellCapacity: DEFAULT_CELL_CAPACITY,
     traffic: {
       shown,

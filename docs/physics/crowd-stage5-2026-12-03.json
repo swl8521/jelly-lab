@@ -1,10 +1,9 @@
 {
-  "timestamp": "2026-12-03T11:16:41.640Z",
+  "timestamp": "2026-12-03T11:29:15.272Z",
   "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
   "node": "v22.14.0",
   "conditions": {
     "counts": [
-      4,
       8,
       16,
       20,
@@ -23,50 +22,50 @@
   "results": {
     "crowding": [
       {
-        "count": 4,
-        "fitsInOneCell": true,
-        "meanMs": 1.5715,
-        "p95Ms": 2.589,
-        "withinBudget": true
-      },
-      {
         "count": 8,
         "fitsInOneCell": true,
-        "meanMs": 2.4787,
-        "p95Ms": 3.4118,
+        "meanMs": 3.3288,
+        "p95Ms": 5.0356,
         "withinBudget": true
       },
       {
         "count": 16,
         "fitsInOneCell": true,
-        "meanMs": 5.9862,
-        "p95Ms": 7.983,
+        "meanMs": 8.1603,
+        "p95Ms": 11.3369,
         "withinBudget": true
       },
       {
         "count": 20,
         "fitsInOneCell": true,
-        "meanMs": 7.0551,
-        "p95Ms": 8.6037,
+        "meanMs": 11.0465,
+        "p95Ms": 14.845,
         "withinBudget": true
       },
       {
         "count": 24,
         "fitsInOneCell": true,
-        "meanMs": 10.5928,
-        "p95Ms": 13.9353,
-        "withinBudget": true
+        "meanMs": 14.2575,
+        "p95Ms": 19.3352,
+        "withinBudget": false
       },
       {
         "count": 28,
         "fitsInOneCell": true,
-        "meanMs": 12.1629,
-        "p95Ms": 17.8977,
+        "meanMs": 16.6044,
+        "p95Ms": 21.6694,
         "withinBudget": false
       }
     ],
-    "largestCrowdWithinBudget": 24,
-    "defaultCellCapacity": 8,
+    "largestCrowdWithinBudget": 20,
+    "defaultRoom": {
+      "held": 16,
+      "capacity": 16,
+      "meanMs": 6.868,
+      "p95Ms": 11.5704,
+      "withinBudget": true
+    },
+    "defaultCellCapacity": 20,
     "traffic": {
       "shown": 24,
       "near": 8,

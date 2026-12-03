@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { JELLIES_PER_CLIENT, SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import { SnapshotBuffer } from "./SnapshotBuffer";
-import { MAX_DEMO_JELLY_COUNT } from "../physics/createDemoSimulation";
 
 describe("authoritative shared world", () => {
   it("provides detached snapshots without advancing physics for each reader", () => {
@@ -130,13 +129,14 @@ describe("who owns which jelly", () => {
 
   it("stops when the room is full", () => {
     const world = new SharedWorld();
+    const capacity = world.bounds.roomCapacity;
 
-    for (let i = 0; world.jellyCount < MAX_DEMO_JELLY_COUNT; i++) {
+    for (let i = 0; world.jellyCount < capacity; i++) {
       expect(world.addJelly(`token-${i}`)).not.toBeNull();
     }
 
     expect(world.addJelly("one-too-many")).toBeNull();
-    expect(world.jellyCount).toBe(MAX_DEMO_JELLY_COUNT);
+    expect(world.jellyCount).toBe(capacity);
   });
 
   it("takes back only the jellies that client owns", () => {

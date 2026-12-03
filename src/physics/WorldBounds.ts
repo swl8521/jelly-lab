@@ -40,6 +40,15 @@ export interface WorldBounds {
    */
   readonly nearRadius: number;
   /**
+   * How many jellies the whole world may hold.
+   *
+   * The cell cap bounds one place; this bounds the server's own step, which
+   * is one thread however widely the jellies are spread. A world with
+   * watchers in a few far-apart places can afford more, because the parts
+   * nobody is in are not stepped at all.
+   */
+  readonly roomCapacity: number;
+  /**
    * How many jellies one cell may hold.
    *
    * A world can be made as wide as you like, but what costs is how many
@@ -70,6 +79,7 @@ export interface WorldBoundsOptions {
   interestRadius?: number;
   nearRadius?: number;
   cellCapacity?: number;
+  roomCapacity?: number;
 }
 
 /**
@@ -80,14 +90,44 @@ export interface WorldBoundsOptions {
 export const DEFAULT_INTEREST_RADIUS = 24;
 
 /**
- * How many jellies one cell holds by default: the whole room's cap, so the
- * single-cell arena is not made stricter than it was.
+ * How many jellies one cell holds by default.
  *
- * Written out rather than read from `MAX_DEMO_JELLY_COUNT`, which lives in a
- * module that reads this one - a cycle would leave it undefined here at load.
- * worldBounds.test.ts keeps the two in step.
+ * Measured rather than inherited from the lab's eight slots: shoulder to
+ * shoulder in one cell, 16 jellies run a p95 of 11.3ms against a 16.67ms
+ * budget, 20 run 14.8ms and 24 run 19.3ms - and repeat runs vary by several
+ * milliseconds, so the ceiling sits between 20 and 24 depending on the run.
+ * 16 keeps a third of the budget in hand. A world that spreads its watchers
+ * out can raise it, because the parts nobody is in are not stepped.
+ * See docs/MULTIPLAYER_DESIGN.md stage 5 and
+ * docs/physics/crowd-stage5-2026-12-03.json.
  */
-export const DEFAULT_CELL_CAPACITY = 8;
+export const DEFAULT_CELL_CAPACITY = 16;
+
+/**
+ * How many jellies a world holds by default.
+ *
+ * The room used to stop at eight, which was what the lab's slots offered
+ * rather than anything about the world. The ceiling measures at 24 in one
+ * place, but a full room of 20 all awake runs a p95 of 14-15ms against a
+ * 16.67ms budget, and repeat runs vary by several milliseconds. A full room
+ * of 16 runs 11.6ms, which keeps a third of the budget in hand while still
+ * holding twice what it used to.
+ * See docs/MULTIPLAYER_DESIGN.md stage 5.
+ */
+export const DEFAULT_ROOM_CAPACITY = 16;
+
+/** A guard on what a server may claim, not a budget. */
+export const MAX_ROOM_CAPACITY = 1024;
+
+/**
+ * The most bodies one message may carry, whatever the world holds.
+ *
+ * A jelly is a transmissive material and costs the renderer an extra pass
+ * each, so this is a limit on what a client is asked to draw rather than on
+ * what the world may contain. A cell with more than this in sight sends the
+ * nearest.
+ */
+export const MAX_VISIBLE_BODIES = 64;
 
 export function coordinateLimitFor(halfExtent: number): number {
   return Math.max(MIN_COORDINATE_LIMIT, halfExtent * 2);
@@ -134,6 +174,14 @@ export function createWorldBounds(
     throw new Error("Cell capacity must be a whole number of at least one");
   }
 
+  const roomCapacity = options.roomCapacity ?? DEFAULT_ROOM_CAPACITY;
+
+  if (
+    !Number.isInteger(roomCapacity) || roomCapacity < 1 || roomCapacity > MAX_ROOM_CAPACITY
+  ) {
+    throw new Error(`Room capacity must be a whole number from 1 to ${MAX_ROOM_CAPACITY}`);
+  }
+
   return {
     halfExtent,
     walls: options.walls ?? true,
@@ -142,6 +190,7 @@ export function createWorldBounds(
     interestRadius,
     nearRadius,
     cellCapacity,
+    roomCapacity,
   };
 }
 
