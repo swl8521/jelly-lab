@@ -182,3 +182,25 @@ it("sends the same bytes to everyone in one cell and nothing extra", async () =>
   expect(payloads[1].equals(payloads[0]) || payloads[2].equals(payloads[0])).toBe(true);
   for (const payload of payloads) expect(decodeSnapshot(new Uint8Array(payload)).you).toBeUndefined();
 });
+
+it("tells the room where its watchers are, so the rest of it can stop", async () => {
+  const watched = [];
+  const world = new SharedWorld();
+  const setWatchedCells = (cells) => watched.push([...cells]);
+  const base = await start({}, Object.assign(world, { setWatchedCells }));
+
+  // Nothing is being looked at until somebody connects.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  expect(watched.at(-1)).toEqual([]);
+
+  const { socket, hello } = arrive(base);
+  await hello;
+  const seen = watched.length;
+  await new Promise((resolve) => setTimeout(resolve, 120));
+
+  const since = watched.slice(seen);
+  expect(since.length).toBeGreaterThan(0);
+  for (const cells of since) expect(cells).toEqual([world.cellKeyOf("")]);
+
+  socket.close();
+});

@@ -9,6 +9,11 @@ export function createSharedApi(
     cellKeyOf(token: string): string;
     /** One payload per cell, shared by everyone standing in that cell. */
     snapshotsByCell(cells: Iterable<string>): Map<string, unknown>;
+    /**
+     * Where the watchers are, so the rest of the world can stop. Optional:
+     * a room from before this does not stop, which is how it behaved.
+     */
+    setWatchedCells?(cells: Iterable<string>): void;
     reset(): void;
     ownerNumber(token: string): number;
     addJelly(token: string): string | null;

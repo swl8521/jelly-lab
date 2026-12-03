@@ -17,6 +17,7 @@
     "colors:benchmark": "node scripts/benchmark-colors.mjs",
     "load:benchmark": "node scripts/benchmark-load.mjs",
     "transport:benchmark": "node scripts/benchmark-transport.mjs",
+    "cells:benchmark": "node scripts/benchmark-cells.mjs",
     "serve:dist": "node server/start.mjs"
   },
   "dependencies": {

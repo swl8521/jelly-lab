@@ -146,6 +146,17 @@ export class PhysicsWorld {
   /** Seconds of quiet before a body is put to sleep. */
   public sleepDelay: number = 1;
   private readonly asleepBodies = new Set<string>();
+  /**
+   * Bodies nobody is watching, which are not stepped at all.
+   *
+   * This is a different question from sleeping. Sleeping asks whether a body
+   * has stopped moving, and anything that disturbs it wakes it. Freezing asks
+   * whether a body is in a part of the world somebody is looking at, which a
+   * collision cannot change: only the watchers moving does. A frozen body
+   * keeps its velocity rather than being parked, so it carries on falling
+   * from where it was when it thaws.
+   */
+  private readonly frozenBodies = new Set<string>();
   private readonly quietSeconds = new Map<string, number>();
   /** Rebuilt each step: the bodies whose constraints are worth solving. */
   private readonly awakeBodyIds: string[] = [];
@@ -412,6 +423,32 @@ export class PhysicsWorld {
     return this.asleepBodies.has(bodyId);
   }
 
+  /** Takes a body out of the step until somebody is watching it again. */
+  freezeBody(bodyId: string): void {
+    this.frozenBodies.add(bodyId);
+  }
+
+  thawBody(bodyId: string): void {
+    this.frozenBodies.delete(bodyId);
+  }
+
+  isBodyFrozen(bodyId: string): boolean {
+    return this.frozenBodies.has(bodyId);
+  }
+
+  get frozenBodyCount(): number {
+    return this.frozenBodies.size;
+  }
+
+  thawAll(): void {
+    this.frozenBodies.clear();
+  }
+
+  /** Whether this body's constraints are worth solving at all this step. */
+  private isResting(bodyId: string): boolean {
+    return this.asleepBodies.has(bodyId) || this.frozenBodies.has(bodyId);
+  }
+
   get sleepingBodyCount(): number {
     return this.asleepBodies.size;
   }
@@ -429,9 +466,9 @@ export class PhysicsWorld {
   }
 
   private isAsleep(particle: Particle): boolean {
-    if (this.asleepBodies.size === 0) return false;
+    if (this.asleepBodies.size === 0 && this.frozenBodies.size === 0) return false;
     const bodyId = this.bodyOf.get(particle);
-    return bodyId !== undefined && this.asleepBodies.has(bodyId);
+    return bodyId !== undefined && this.isResting(bodyId);
   }
 
   /** Counts quiet time and parks bodies that have been still long enough. */
@@ -443,7 +480,9 @@ export class PhysicsWorld {
     const limit = this.sleepSpeed * this.sleepSpeed;
 
     for (const [bodyId, group] of this.bodies) {
-      if (this.asleepBodies.has(bodyId)) continue;
+      // A frozen body is not still, it is unattended: how long it has been
+      // quiet is not being counted while nothing is moving it.
+      if (this.isResting(bodyId)) continue;
 
       let moving = false;
 
@@ -520,6 +559,7 @@ export class PhysicsWorld {
     this.contactedBodies.clear();
     this.contactedComponents.clear();
     this.asleepBodies.clear();
+    this.frozenBodies.clear();
     this.quietSeconds.clear();
     this.bonds.length = 0;
     this.bondPartners.clear();
@@ -549,7 +589,7 @@ export class PhysicsWorld {
 
     for (const [bodyId, group] of this.bodies) {
       this.refreshConstraintCache(bodyId, group);
-      if (!this.asleepBodies.has(bodyId)) this.awakeBodyIds.push(bodyId);
+      if (!this.isResting(bodyId)) this.awakeBodyIds.push(bodyId);
     }
 
     if (this.bodyCollisionEnabled) {
@@ -739,7 +779,7 @@ export class PhysicsWorld {
     }
 
     for (const [bodyId, group] of this.bodies) {
-      if (this.asleepBodies.has(bodyId)) continue;
+      if (this.isResting(bodyId)) continue;
 
       const root = this.componentRootOf(bodyId);
       if (this.disabledComponents.has(root)) continue;

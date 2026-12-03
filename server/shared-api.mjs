@@ -99,12 +99,11 @@ export function createSharedApi(world, options = {}) {
 
   const timer = setInterval(() => {
     const now = performance.now();
-    world.advance(Math.min((now - previous) / 1000, 0.1));
-    previous = now;
 
     // Which part of the world each client is in. Clients in the same cell
     // share one payload, so the work of encoding does not grow with the
-    // number of people watching.
+    // number of people watching, and the parts of the world nobody is in are
+    // not stepped at all.
     const cellByClient = new Map();
     for (const client of clients) {
       cellByClient.set(client, world.cellKeyOf(tokenByClient.get(client) ?? ""));
@@ -112,6 +111,10 @@ export function createSharedApi(world, options = {}) {
     for (const socket of sockets) {
       cellByClient.set(socket, world.cellKeyOf(tokenBySocket.get(socket) ?? ""));
     }
+
+    world.setWatchedCells?.(cellByClient.values());
+    world.advance(Math.min((now - previous) / 1000, 0.1));
+    previous = now;
 
     const snapshots = world.snapshotsByCell(cellByClient.values());
     // A cell is turned into a message once, and only into the forms somebody

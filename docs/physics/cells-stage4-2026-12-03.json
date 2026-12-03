@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-12-03T10:52:18.463Z",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "node": "v22.14.0",
+  "conditions": {
+    "bodies": 8,
+    "steps": 240,
+    "warmup": 60,
+    "physicsHz": 60,
+    "sleeping": "방 기본값"
+  },
+  "results": {
+    "cases": [
+      {
+        "case": "모두 관전",
+        "frozen": 0,
+        "bodies": 8,
+        "msPerStep": 2.4126
+      },
+      {
+        "case": "멀리 한 명",
+        "frozen": 8,
+        "bodies": 8,
+        "msPerStep": 0.2286
+      },
+      {
+        "case": "아무도 없음",
+        "frozen": 8,
+        "bodies": 8,
+        "msPerStep": 0.2194
+      }
+    ],
+    "emptyShareOfWatched": 0.091,
+    "oneWatcherShareOfWatched": 0.095
+  }
+}

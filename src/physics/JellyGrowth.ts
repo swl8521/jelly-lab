@@ -130,6 +130,10 @@ export class JellyGrowth {
 
     for (const [bodyId, state] of this.growing) {
       if (state.applied === state.wanted) continue;
+      // Nobody is watching this one and it is not being stepped, so it is not
+      // growing either. What it has eaten is kept: it goes on from here when
+      // somebody arrives.
+      if (world.isBodyFrozen(bodyId)) continue;
 
       // A steady rate rather than an easing curve, so growing actually
       // finishes instead of creeping toward the size for ever.

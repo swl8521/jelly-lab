@@ -294,6 +294,9 @@ export class SharedWorld {
     this.session.simulation.world.addConstraint(constraint);
     // Someone pulling is an outside force, so the body keeps the spin it gets.
     this.session.simulation.world.setBodyCorrectionEnabled(bodyId, false);
+    // Somebody has hold of it, so it is plainly being watched. The next
+    // round of watched cells says so too; this is for the step in between.
+    this.session.simulation.world.thawBody(bodyId);
     this.grabs.set(token, { bodyId, constraint, drag });
 
     return true;
@@ -348,6 +351,40 @@ export class SharedWorld {
     this.stepMs = 0;
   }
 
+  /**
+   * Says where the watchers are, so the rest of the world can stop.
+   *
+   * A body nobody can see is not stepped: in a world far wider than anyone's
+   * sight, almost all of it is unattended almost all of the time, and solving
+   * its constraints is the whole cost of a step. Freezing is not sleeping - a
+   * frozen jelly keeps its velocity and carries on falling when somebody
+   * arrives - and it is decided only here, by who is watching.
+   *
+   * Told nobody is watching, the whole room stops. That is the honest answer
+   * to the question: with no client connected, nothing is being looked at.
+   * A room that is never told anything keeps running, which is what the
+   * viewer-less tests and the lab expect.
+   */
+  setWatchedCells(cells: Iterable<string>): void {
+    const world = this.session.simulation.world;
+    const watching = [...new Set(cells)].map((key) => cellOf(key));
+
+    for (const body of this.session.simulation.bodies) {
+      const centre = centreOf(body.lattice.getParticles());
+      const seen = watching.some(
+        (cell) => isWithinInterest(cell, centre.x, centre.z, this.bounds.interestRadius),
+      );
+
+      if (seen) world.thawBody(body.bodyId);
+      else world.freezeBody(body.bodyId);
+    }
+  }
+
+  /** How many bodies are frozen for want of a watcher, for measuring. */
+  get frozenCount(): number {
+    return this.session.simulation.world.frozenBodyCount;
+  }
+
   advance(seconds: number): void {
     this.session.advance(seconds, (dt) => {
       this.step++;
@@ -362,7 +399,10 @@ export class SharedWorld {
       world,
       this.session.simulation.bodies
         .map((body) => body.bodyId)
-        .filter((bodyId) => !this.growth.isFull(bodyId)),
+        // A jelly nobody is watching is not eating either. Checking it would
+        // be the larger part of what an unattended region still costs: every
+        // morsel against every particle of it.
+        .filter((bodyId) => !this.growth.isFull(bodyId) && !world.isBodyFrozen(bodyId)),
     );
 
     for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
