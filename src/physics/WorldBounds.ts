@@ -60,8 +60,20 @@ export interface WorldBounds {
   readonly cellCapacity: number;
 }
 
-/** The arena this project started with, and still the default room. */
+/** The arena this project started with: one table, for the lab's own jellies. */
 export const DEFAULT_WORLD_HALF_EXTENT = 7;
+
+/**
+ * How wide a shared room is, which is not the lab's arena any more.
+ *
+ * Measured. A room's step cost follows how many jellies are *awake*, and a
+ * jelly shoved by its neighbour wakes up, so what costs is how close together
+ * people stand. Sixteen in the lab's arena cannot stand at arm's length -
+ * there is no floor for it - and dragging one wakes 7.5 of them for 4.5ms a
+ * step. The same sixteen in this one wake 2.8 for 1.6ms, which is less than
+ * eight cost in the old arena. See `docs/physics/spawn-spread-2026-12-03.json`.
+ */
+export const SHARED_ROOM_HALF_EXTENT = 14;
 
 /**
  * The smallest coordinate limit, so the default room keeps the 1000 it has
@@ -196,6 +208,15 @@ export function createWorldBounds(
 
 /** The room every existing client and test assumes. */
 export const DEFAULT_WORLD_BOUNDS: WorldBounds = createWorldBounds();
+
+/**
+ * The room everyone shares, which is wider than the lab's arena.
+ *
+ * The lab is one person's table and stays the size it was; a room is a place
+ * sixteen jellies have to stand apart in.
+ */
+export const DEFAULT_SHARED_ROOM_BOUNDS: WorldBounds =
+  createWorldBounds(SHARED_ROOM_HALF_EXTENT);
 
 /**
  * Whether a point a client sent may be acted on. The point arrives from a

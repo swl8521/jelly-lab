@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import {
+  DEFAULT_SHARED_ROOM_BOUNDS,
   DEFAULT_WORLD_BOUNDS,
   DEFAULT_WORLD_HALF_EXTENT,
+  SHARED_ROOM_HALF_EXTENT,
   MAX_WORLD_HALF_EXTENT,
   createWorldBounds,
 } from "../physics/WorldBounds";
@@ -15,11 +17,15 @@ function roomWith(token: string, bounds = DEFAULT_WORLD_BOUNDS): SharedWorld {
 }
 
 describe("a room that knows its own size", () => {
-  it("is the arena unless it is told otherwise", () => {
+  it("is wider than the lab's arena unless it is told otherwise", () => {
     const world = new SharedWorld();
 
-    expect(world.bounds).toEqual(DEFAULT_WORLD_BOUNDS);
-    expect(world.snapshot().halfExtent).toBe(DEFAULT_WORLD_HALF_EXTENT);
+    // A room is not the lab's table. Sixteen jellies have to stand apart in
+    // it, and what a step costs is how many of them a shove wakes.
+    expect(world.bounds).toEqual(DEFAULT_SHARED_ROOM_BOUNDS);
+    expect(world.snapshot().halfExtent).toBe(SHARED_ROOM_HALF_EXTENT);
+    expect(SHARED_ROOM_HALF_EXTENT).toBeGreaterThan(DEFAULT_WORLD_HALF_EXTENT);
+    expect(DEFAULT_WORLD_BOUNDS.halfExtent).toBe(DEFAULT_WORLD_HALF_EXTENT);
   });
 
   it("tells the viewer the size it is running", () => {

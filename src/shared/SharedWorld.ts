@@ -6,7 +6,8 @@ import { JellyGrowth } from "../physics/JellyGrowth";
 import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
 import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
 import {
-  DEFAULT_WORLD_BOUNDS, MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
+  DEFAULT_SHARED_ROOM_BOUNDS, DEFAULT_WORLD_BOUNDS,
+  MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
   coordinateLimitFor, isInsideWorld, type WorldBounds,
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
@@ -64,8 +65,39 @@ export interface SharedSnapshot {
   near?: true;
 }
 
-/** How far apart jellies are placed: a jelly is one wide, plus a little air. */
+/** The closest two jellies may be placed: a jelly is one wide, plus a little air. */
 const SPAWN_SPACING = 1.2;
+
+/**
+ * How far apart the room would rather place them.
+ *
+ * Measured rather than chosen for looks. What a step costs is not how many
+ * jellies a room holds but how many are awake, and a jelly shoved by its
+ * neighbour wakes it. Dragging one jelly through sixteen standing 1.2 apart
+ * wakes 10.5 of them and costs 7.1ms a step; the same sixteen standing 3
+ * apart wake 3.8 and cost 2.1ms, which is what eight used to cost. Spread
+ * out, twenty-four cost less than eight packed together.
+ *
+ * It is a preference, not a rule: a room with nowhere roomy left places the
+ * next arrival close rather than turning it away.
+ */
+const SPAWN_BREATHING_ROOM = 3;
+
+/**
+ * Morsels per square of floor: six over the first arena's floor, which was
+ * ten wide. A wider room scatters more of them rather than the same six, so
+ * widening the room does not quietly make growing slower.
+ */
+const MORSEL_DENSITY = 6 / 10 ** 2;
+
+/** However wide a room is, this many morsels at most: a message carries them all. */
+const MAX_MORSELS = 48;
+
+/** How many morsels a floor of this reach holds, at the density above. */
+function morselsFor(extent: number): number {
+  const spread = Math.round(MORSEL_DENSITY * (2 * extent) ** 2);
+  return Math.min(MAX_MORSELS, Math.max(1, spread));
+}
 
 /** Speed one keyboard push adds, and the most a jelly can be pushed to. */
 const PUSH_SPEED = 0.45;
@@ -112,14 +144,17 @@ export class SharedWorld {
   /**
    * `random` is for tests: where the morsels land decides which jelly grows,
    * so two rooms only behave alike if they scatter them alike. `bounds` is
-   * how big the world is; it defaults to the arena the room has always had.
+   * how big the world is; it defaults to the shared room's own size, which is
+   * wider than the lab's arena because sixteen jellies have to stand apart.
    */
   constructor(options: { random?: () => number; bounds?: WorldBounds } = {}) {
-    this.bounds = options.bounds ?? DEFAULT_WORLD_BOUNDS;
+    this.bounds = options.bounds ?? DEFAULT_SHARED_ROOM_BOUNDS;
     this.session = new SimulationSession();
+    // Morsels stay off the rim, where a jelly cannot reach past the wall.
+    const reach = Math.max(1, this.bounds.halfExtent - 2);
     this.pieces = new JellyPieces({
-      // Morsels stay off the rim, where a jelly cannot reach past the wall.
-      extent: Math.max(1, this.bounds.halfExtent - 2),
+      extent: reach,
+      count: morselsFor(reach),
       random: options.random,
     });
 
@@ -142,15 +177,36 @@ export class SharedWorld {
    *
    * The arena's own starting places come first, so a room that fits in one
    * cell looks exactly as it always has. Past those it spirals outward,
-   * skipping anywhere another jelly is already standing and any cell that is
-   * full. There is no room-wide cap: what a world holds is decided by how
-   * much room its cells have.
+   * **giving each arrival room to itself before it gives anybody a place at
+   * all**: crowding is what a step costs, so a room that packs people in when
+   * it has space elsewhere is paying for nothing. Only when no roomy place is
+   * left does it place them close.
    */
   private pickSpawn(): Vector3 | null {
     const edge = Math.max(1, this.bounds.halfExtent - 1);
-    const spacing = SPAWN_SPACING;
 
-    for (const candidate of this.spawnCandidates(edge, spacing)) {
+    // The arena's eight, at the distance the arena itself puts them: anything
+    // wider here would move the first jellies a room ever holds.
+    const arena = this.firstFreePlace(
+      DEMO_JELLY_CENTERS.map((centre) => centre.clone()), edge, SPAWN_SPACING,
+    );
+    if (arena) return arena;
+
+    for (const spacing of [SPAWN_BREATHING_ROOM, SPAWN_SPACING]) {
+      const place = this.firstFreePlace(this.spawnRings(edge, spacing), edge, spacing);
+      if (place) return place;
+    }
+
+    return null;
+  }
+
+  /** The first of these places that is inside, empty, and in a cell with room. */
+  private firstFreePlace(
+    candidates: Iterable<Vector3>,
+    edge: number,
+    spacing: number,
+  ): Vector3 | null {
+    for (const candidate of candidates) {
       if (Math.abs(candidate.x) > edge || Math.abs(candidate.z) > edge) continue;
       if (this.isCellFull(cellKeyOf(candidate.x, candidate.z))) continue;
       if (this.isTaken(candidate, spacing)) continue;
@@ -160,10 +216,8 @@ export class SharedWorld {
     return null;
   }
 
-  /** The arena's places first, then rings of them going outward. */
-  private *spawnCandidates(edge: number, spacing: number): Generator<Vector3> {
-    for (const centre of DEMO_JELLY_CENTERS) yield centre.clone();
-
+  /** Rings of places going outward, as far apart along each ring as asked. */
+  private *spawnRings(edge: number, spacing: number): Generator<Vector3> {
     const rings = Math.ceil(edge / spacing);
     for (let ring = 1; ring <= rings; ring++) {
       const radius = ring * spacing;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JELLIES_PER_CLIENT, SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import { SnapshotBuffer } from "./SnapshotBuffer";
+import { createWorldBounds, DEFAULT_WORLD_HALF_EXTENT } from "../physics/WorldBounds";
 
 describe("authoritative shared world", () => {
   it("provides detached snapshots without advancing physics for each reader", () => {
@@ -424,6 +425,13 @@ describe("running the view between snapshots", () => {
 });
 
 describe("growing on the morsels in the room", () => {
+  /**
+   * A room the size of the lab's arena. Where a morsel lands is a fraction of
+   * the floor's reach, and these tests are about eating rather than about how
+   * wide a shared room is, so they pin the floor they were written for.
+   */
+  const ARENA = createWorldBounds(DEFAULT_WORLD_HALF_EXTENT);
+
   /** The floor is 5 wide either way here, so 0.7 and 0.5 mean x=2, z=0. */
   const ON_THE_FIRST_JELLY = [0.7, 0.5];
   const IN_THE_FAR_CORNER = [0, 0];
@@ -445,7 +453,7 @@ describe("growing on the morsels in the room", () => {
   }
 
   it("puts morsels out for people to find, and says where in the snapshot", () => {
-    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
     const snapshot = world.snapshot();
 
     expect(snapshot.version).toBe(4);
@@ -458,7 +466,7 @@ describe("growing on the morsels in the room", () => {
   });
 
   it("hands a copy of the morsels out rather than the room's own list", () => {
-    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
 
     const first = world.snapshot();
     first.pieces[0].x = 999;
@@ -467,7 +475,7 @@ describe("growing on the morsels in the room", () => {
   });
 
   it("says how big a jelly is and how far along eating is", () => {
-    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
     world.addJelly("mine");
 
     const fresh = world.snapshot();
@@ -492,7 +500,7 @@ describe("growing on the morsels in the room", () => {
   }, 20000);
 
   it("grows the jelly that lands on them, and puts more out", () => {
-    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
     world.addJelly("mine");
 
     const before = widthOf(world);
@@ -508,7 +516,7 @@ describe("growing on the morsels in the room", () => {
   }, 20000);
 
   it("leaves the morsels alone when nothing is near them", () => {
-    const world = new SharedWorld({ random: placing(IN_THE_FAR_CORNER) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
     world.addJelly("mine");
 
     const before = widthOf(world);
@@ -521,7 +529,7 @@ describe("growing on the morsels in the room", () => {
   }, 20000);
 
   it("divides after growing to the threshold and keeps the offspring owned", () => {
-    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
     world.addJelly("mine");
 
     // Every morsel lands on this jelly, so it fills up in a few seconds.
@@ -535,7 +543,7 @@ describe("growing on the morsels in the room", () => {
   }, 30000);
 
   it("scatters a fresh floor on reset", () => {
-    const world = new SharedWorld({ random: placing(ON_THE_FIRST_JELLY) });
+    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
     world.addJelly("mine");
     for (let i = 0; i < 60 * 2; i++) world.advance(1 / 60);
 

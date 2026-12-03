@@ -67,7 +67,12 @@ describe("a snapshot as bytes", () => {
     const text = new TextEncoder().encode(JSON.stringify(snapshot)).length;
     const bytes = encodeSnapshot(snapshot).byteLength;
 
-    expect(bytes * 6).toBeLessThan(text);
+    // How much smaller depends on what the room holds. A jelly is 64 points
+    // of three numbers and shrinks eightfold; a morsel is an id and a place,
+    // nearly as short written out as packed, so a room of two jellies on a
+    // floor full of food is the format's worst case. The per-body number
+    // below is what the transfer budget actually rests on.
+    expect(bytes * 5).toBeLessThan(text);
 
     // A jelly is 64 particles of 3 int16 each - 384 bytes - and the rest is
     // its id, colour, size and origin. This is the number the transfer

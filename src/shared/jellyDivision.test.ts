@@ -120,8 +120,8 @@ describe("shared jelly division",() => {
     makeFull(growth, parent);
     world.advance(0);
     for (const b of session.simulation.bodies) for (const p of b.lattice.getParticles()) {
-      expect(Math.abs(p.position.x)).toBeLessThan(7);
-      expect(Math.abs(p.position.z)).toBeLessThan(7);
+      expect(Math.abs(p.position.x)).toBeLessThan(world.bounds.halfExtent);
+      expect(Math.abs(p.position.z)).toBeLessThan(world.bounds.halfExtent);
     }
     for (let i = 0;i<180;i++) world.advance(1/60);
     expect(isSharedSnapshot(world.snapshot())).toBe(true);
