@@ -188,6 +188,51 @@ it("passes a pull through and refuses one without a token", async () => {
   await reader.cancel();
 }, 10000);
 
+it("lets go of a named pull and refuses a name it cannot read", async () => {
+  const base = await start();
+  const stream = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(stream);
+  const reader = stream.body.getReader();
+  await readSnapshot(reader, (s) => s.you !== undefined);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  const placed = await readSnapshot(reader, (s) => s.bodies.length === 1);
+  const point = {
+    x: placed.bodies[0].positions[0],
+    y: placed.bodies[0].positions[1],
+    z: placed.bodies[0].positions[2],
+  };
+
+  const pull = (body) => fetch(`${base}/api/shared/grab`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "grab", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  expect((await pull({ ...point, drag: "pull-1" })).status).toBe(204);
+
+  const release = await fetch(`${base}/api/shared/grab?drag=pull-1`, {
+    method: "DELETE", headers: { cookie, "x-jelly-action": "grab" },
+  });
+  expect(release.status).toBe(204);
+
+  // The move the client sent just before letting go, arriving just after it:
+  // refused rather than taken as the start of a new pull.
+  expect((await pull({ ...point, drag: "pull-1" })).status).toBe(409);
+  // A new pull is not affected.
+  expect((await pull({ ...point, drag: "pull-2" })).status).toBe(204);
+
+  expect((await pull({ ...point, drag: "no spaces allowed" })).status).toBe(400);
+  const badRelease = await fetch(`${base}/api/shared/grab?drag=${"x".repeat(40)}`, {
+    method: "DELETE", headers: { cookie, "x-jelly-action": "grab" },
+  });
+  expect(badRelease.status).toBe(400);
+
+  await reader.cancel();
+}, 10000);
+
 it("will not let one client pull another client's jelly", async () => {
   const base = await start();
 

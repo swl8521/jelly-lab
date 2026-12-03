@@ -74,7 +74,19 @@ export class SharedWorld {
     return MAX_DEMO_JELLY_COUNT;
   }
   private readonly ownerByBody = new Map<string, string>();
-  private readonly grabs = new Map<string, { bodyId: string; constraint: GrabConstraint }>();
+  private readonly grabs = new Map<
+    string,
+    { bodyId: string; constraint: GrabConstraint; drag?: string }
+  >();
+  /**
+   * The last pull each client let go of.
+   *
+   * Messages of one pull can arrive out of order: a move sent just before the
+   * release can land just after it. Without this the server would read that
+   * move as the start of a new pull and the jelly would hang in the air with
+   * nobody holding it.
+   */
+  private readonly endedDrags = new Map<string, string>();
   private readonly colorByBody = new Map<string, number>();
   private readonly growth = new JellyGrowth();
   private readonly pieces: JellyPieces;
@@ -153,6 +165,8 @@ export class SharedWorld {
   /** Removes the jellies this token owns. Returns how many went. */
   removeJellies(token: string): number {
     this.endGrab(token);
+    // Nothing of this client's is left to protect from its own late messages.
+    this.endedDrags.delete(token);
     let removed = 0;
 
     for (const [bodyId, owner] of [...this.ownerByBody]) {
@@ -237,8 +251,18 @@ export class SharedWorld {
    * actually there. The nearest particle of that client's own jelly is what
    * gets held.
    */
-  beginGrab(token: string, point: { x: number; y: number; z: number }): boolean {
+  /**
+   * Takes hold. `drag` names one pull from its start to its release, so a
+   * message that outlived its pull can be told from a new one.
+   */
+  beginGrab(
+    token: string,
+    point: { x: number; y: number; z: number },
+    drag?: string,
+  ): boolean {
     if (!isInsideWorld(this.bounds, point)) return false;
+    // This pull is over. Whatever arrived late belongs to it, not to a new one.
+    if (drag !== undefined && this.endedDrags.get(token) === drag) return false;
 
     // After division, choose the owned surface nearest the actual click rather than the first body.
     let bodyId: string | undefined;
@@ -266,24 +290,36 @@ export class SharedWorld {
     this.session.simulation.world.addConstraint(constraint);
     // Someone pulling is an outside force, so the body keeps the spin it gets.
     this.session.simulation.world.setBodyCorrectionEnabled(bodyId, false);
-    this.grabs.set(token, { bodyId, constraint });
+    this.grabs.set(token, { bodyId, constraint, drag });
 
     return true;
   }
 
-  moveGrab(token: string, point: { x: number; y: number; z: number }): boolean {
+  moveGrab(
+    token: string,
+    point: { x: number; y: number; z: number },
+    drag?: string,
+  ): boolean {
     if (!isInsideWorld(this.bounds, point)) return false;
 
     const grab = this.grabs.get(token);
     if (!grab) return false;
+    // A straggler from a finished pull must not move the one that replaced it.
+    if (drag !== undefined && grab.drag !== undefined && grab.drag !== drag) return false;
 
     grab.constraint.setTarget(new Vector3(point.x, point.y, point.z));
     return true;
   }
 
-  endGrab(token: string): boolean {
+  endGrab(token: string, drag?: string): boolean {
+    // Remembered even when there is nothing to let go of: the release can
+    // arrive before the moves it follows.
+    if (drag !== undefined) this.endedDrags.set(token, drag);
+
     const grab = this.grabs.get(token);
     if (!grab) return false;
+    // A release that arrives after the next pull has begun is not about it.
+    if (drag !== undefined && grab.drag !== undefined && grab.drag !== drag) return false;
 
     this.session.simulation.world.removeConstraint(grab.constraint);
     this.session.simulation.world.setBodyCorrectionEnabled(grab.bodyId, true);

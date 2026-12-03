@@ -25,6 +25,17 @@ async function readBody(request) {
   }
 }
 
+/**
+ * The name of one pull, from the click to the release.
+ *
+ * Only our own client sends it, and its shape is fixed, so anything else is
+ * a client that should be fixed rather than guessed at.
+ */
+function asDrag(value) {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(value) ? value : null;
+}
+
 function asPoint(value) {
   if (!value) return null;
   const { x, y, z } = value;
@@ -110,7 +121,8 @@ export function createSharedApi(world, options = {}) {
 
   return {
     handle(request, response) {
-      const path = new URL(request.url ?? "/", "http://localhost").pathname;
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const path = url.pathname;
       if (!path.startsWith("/api/shared/")) return false;
 
       if (path === "/api/shared/events" && request.method === "GET") {
@@ -239,7 +251,16 @@ export function createSharedApi(world, options = {}) {
         touch(token);
 
         if (request.method === "DELETE") {
-          world.endGrab(token);
+          // In the query rather than a body, so the release can still be sent
+          // with keepalive as the page goes away.
+          const drag = asDrag(url.searchParams.get("drag"));
+
+          if (drag === null) {
+            response.writeHead(400).end();
+            return true;
+          }
+
+          world.endGrab(token, drag);
           response.writeHead(204, { "cache-control": "no-store" }).end();
           return true;
         }
@@ -251,15 +272,18 @@ export function createSharedApi(world, options = {}) {
 
         readBody(request).then((value) => {
           const point = asPoint(value);
+          const drag = asDrag(value?.drag);
 
-          if (!point) {
+          if (!point || drag === null) {
             response.writeHead(400).end();
             return;
           }
 
           // Moving an existing hold is the common case; the first call takes
-          // hold. Either way the server decides whether this client may.
-          const held = world.moveGrab(token, point) || world.beginGrab(token, point);
+          // hold. Either way the server decides whether this client may, and
+          // the drag name keeps a late message from starting a pull nobody
+          // asked for.
+          const held = world.moveGrab(token, point, drag) || world.beginGrab(token, point, drag);
           response.writeHead(held ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 

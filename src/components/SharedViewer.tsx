@@ -112,18 +112,22 @@ export default function SharedViewer() {
     }, 50);
     // Dragging is sent to the room rather than solved here.
     let lastSent = 0;
-    const post = (method: "POST" | "DELETE", point?: { x: number; y: number; z: number }) => {
+    // One name per pull. These messages can arrive out of order, and without
+    // it a move sent just before the release would be read as a new pull and
+    // leave the jelly hanging in the air.
+    let drag = "";
+    const post = (point: { x: number; y: number; z: number }) => {
       void fetch("/api/shared/grab", {
-        method,
+        method: "POST",
         headers: { "x-jelly-action": "grab", "content-type": "application/json" },
-        body: point ? JSON.stringify(point) : undefined,
-        keepalive: method === "DELETE",
+        body: JSON.stringify({ x: point.x, y: point.y, z: point.z, drag }),
       }).catch(() => {});
     };
     const sender = {
       begin: (point: { x: number; y: number; z: number }) => {
+        drag = Math.random().toString(36).slice(2, 12);
         lastSent = performance.now();
-        post("POST", { x: point.x, y: point.y, z: point.z });
+        post(point);
         return true;
       },
       move: (point: { x: number; y: number; z: number }) => {
@@ -132,9 +136,16 @@ export default function SharedViewer() {
         const now = performance.now();
         if (now - lastSent < 50) return;
         lastSent = now;
-        post("POST", { x: point.x, y: point.y, z: point.z });
+        post(point);
       },
-      end: () => post("DELETE"),
+      end: () => {
+        void fetch(`/api/shared/grab?drag=${drag}`, {
+          method: "DELETE",
+          headers: { "x-jelly-action": "grab" },
+          // Still sent when the page is going away.
+          keepalive: true,
+        }).catch(() => {});
+      },
     };
 
     let events: EventSource;
