@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { viewFollowing, viewToReport } from "./cameraFollow";
+import { FOLLOW_SLACK, viewFollowing, viewToReport } from "./cameraFollow";
 import { AOI_CELL_SIZE } from "./aoi";
 
 const HERE = { x: 0, z: 0 };
@@ -14,6 +14,18 @@ describe("the camera keeping up with its own jelly", () => {
     // Inside one room the camera is the player's to aim. The room sends the
     // same world either way, so there is nothing to follow.
     expect(viewFollowing(HERE, { x: AOI_CELL_SIZE / 4, z: 1 })).toBeNull();
+  });
+
+  it("goes after a jelly that got away without leaving the room", () => {
+    // A shove is an impulse: a flung jelly crosses a room long before it
+    // crosses into the next one, and by then it is off the screen.
+    const flung = { x: FOLLOW_SLACK + 1, z: 0 };
+
+    expect(viewFollowing(HERE, flung)).toEqual(flung);
+    // Just inside the slack is still the player's camera to aim.
+    expect(viewFollowing(HERE, { x: FOLLOW_SLACK - 0.1, z: 0 })).toBeNull();
+    // Diagonally too: it is a distance, not an axis.
+    expect(viewFollowing(HERE, { x: FOLLOW_SLACK, z: FOLLOW_SLACK })).not.toBeNull();
   });
 
   it("has nothing to follow before this player has a jelly", () => {

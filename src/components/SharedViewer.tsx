@@ -469,10 +469,11 @@ export default function SharedViewer() {
     // same thing with the news.
     let reported: { x: number; z: number } | null = null;
     const looking = window.setInterval(() => {
-      // The jelly moves under its own force and the camera keeps up with it.
-      // Only when it has walked into another room: inside one, the camera is
-      // the player's to aim, and dragging the view back onto the jelly every
-      // quarter second would fight them for it.
+      // The jelly moves under its own force and the camera keeps up with it:
+      // when it has walked into another room, and when it has got further
+      // than `FOLLOW_SLACK` from the middle of the view. Nearer than that the
+      // camera is the player's to aim, and dragging the view back onto the
+      // jelly every quarter second would fight them for it.
       const own = manager.getOwnCentre();
       const chase = viewFollowing(manager.getViewCentre(), own);
       if (chase) manager.moveViewTo(chase);
@@ -723,6 +724,19 @@ export default function SharedViewer() {
         </p>
       )}
       <div className="lab-actions">
+        <button
+          type="button"
+          // Losing sight of your own jelly is the most ordinary accident
+          // here: a shove is an impulse, and a bought-up speed sends it
+          // further than the camera chases it.
+          disabled={!myBody}
+          onClick={() => {
+            const own = scene.current?.getOwnCentre();
+            if (own) scene.current?.moveViewTo(own);
+          }}
+        >
+          내 젤리로
+        </button>
         {visitedTotal > 0 && (
           /* The way in on a narrow screen, where the list is a sheet rather
              than a card beside the room. */
