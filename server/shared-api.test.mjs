@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { createServer } from "node:http";
 import { createSharedApi } from "./shared-api.mjs";
 import { SharedWorld } from "../src/shared/SharedWorld";
+import { createWorldBounds } from "../src/physics/WorldBounds";
 
 let server;
 let api;
@@ -16,8 +17,8 @@ afterEach(async () => {
   }
 });
 
-async function start(options) {
-  api = createSharedApi(new SharedWorld(), options);
+async function start(options, world = new SharedWorld()) {
+  api = createSharedApi(world, options);
   server = createServer((req, res) => { if (!api.handle(req, res)) res.writeHead(404).end(); });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -367,3 +368,70 @@ it("closes the door entirely when no operator token is configured", async () => 
 
   expect(response.status).toBe(403);
 });
+
+it("sends each client the part of the world it is standing in", async () => {
+  // A wide world with a short sight, so two clients a couple of jelly widths
+  // apart are already out of each other's area. The default room is one area
+  // from corner to corner on purpose and would show nothing here.
+  const base = await start(
+    undefined,
+    new SharedWorld({ bounds: createWorldBounds(400, { interestRadius: 1 }) }),
+  );
+
+  const first = await fetch(`${base}/api/shared/events`);
+  const firstCookie = cookieOf(first);
+  const firstReader = first.body.getReader();
+  await readSnapshot(firstReader, (s) => s.you !== undefined);
+
+  const second = await fetch(`${base}/api/shared/events`);
+  const secondCookie = cookieOf(second);
+  const secondReader = second.body.getReader();
+  await readSnapshot(secondReader, (s) => s.you !== undefined);
+
+  for (const cookie of [firstCookie, secondCookie]) {
+    await fetch(`${base}/api/shared/jelly`, {
+      method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+    });
+  }
+
+  // Each client is sent its own jelly; the one two cells over is left out.
+  const mine = await readSnapshot(firstReader, (s) => s.bodies.length > 0);
+  const theirs = await readSnapshot(secondReader, (s) => s.bodies.length > 0);
+
+  expect(theirs.bodies).toHaveLength(1);
+  expect(theirs.bodies[0].owner).toBe(2);
+  expect(mine.bodies.some((body) => body.owner === 1)).toBe(true);
+  expect(theirs.bodies.some((body) => body.owner === 1)).toBe(false);
+
+  await firstReader.cancel();
+  await secondReader.cancel();
+}, 10000);
+
+it("sends everyone in the default room the same whole world", async () => {
+  const base = await start();
+
+  const first = await fetch(`${base}/api/shared/events`);
+  const firstCookie = cookieOf(first);
+  const firstReader = first.body.getReader();
+  await readSnapshot(firstReader, (s) => s.you !== undefined);
+
+  const second = await fetch(`${base}/api/shared/events`);
+  const secondCookie = cookieOf(second);
+  const secondReader = second.body.getReader();
+  await readSnapshot(secondReader, (s) => s.you !== undefined);
+
+  for (const cookie of [firstCookie, secondCookie]) {
+    await fetch(`${base}/api/shared/jelly`, {
+      method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+    });
+  }
+
+  const mine = await readSnapshot(firstReader, (s) => s.bodies.length === 2);
+  const theirs = await readSnapshot(secondReader, (s) => s.bodies.length === 2);
+
+  expect(mine.bodies.map((body) => body.owner).sort()).toEqual([1, 2]);
+  expect(theirs.bodies.map((body) => body.owner).sort()).toEqual([1, 2]);
+
+  await firstReader.cancel();
+  await secondReader.cancel();
+}, 10000);

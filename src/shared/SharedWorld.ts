@@ -11,6 +11,7 @@ import {
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
+import { cellKeyOf, cellOf, isWithinInterest } from "./aoi";
 import type { Particle } from "../physics/Particle";
 
 export interface SharedBodySnapshot {
@@ -401,38 +402,110 @@ export class SharedWorld {
     }
   }
 
-  snapshot(you?: number): SharedSnapshot {
-    const bodies = this.session.simulation.bodies.map((body) => {
+  /**
+   * Which interest cell a client is in: the middle of its own jellies,
+   * rounded. A client with nothing placed yet is shown the middle of the
+   * world, which is where its first jelly will land.
+   */
+  cellKeyOf(token: string): string {
+    let x = 0;
+    let z = 0;
+    let bodies = 0;
+
+    for (const body of this.session.simulation.bodies) {
+      if (this.ownerByBody.get(body.bodyId) !== token) continue;
+
+      const centre = centreOf(body.lattice.getParticles());
+      x += centre.x;
+      z += centre.z;
+      bodies++;
+    }
+
+    return bodies === 0 ? cellKeyOf(0, 0) : cellKeyOf(x / bodies, z / bodies);
+  }
+
+  /**
+   * One payload per cell, all sharing this tick's sequence number.
+   *
+   * Building them together is the point: everyone in a cell is sent the same
+   * bytes, so the work does not grow with the number of people. A separate
+   * sequence per cell would also make a client that walks into another cell
+   * drop frames, since the viewer refuses a snapshot older than its latest.
+   */
+  snapshotsByCell(cells: Iterable<string>): Map<string, SharedSnapshot> {
+    const sequence = ++this.sequence;
+    const bodies = this.bodySnapshots();
+    const payloads = new Map<string, SharedSnapshot>();
+
+    for (const key of new Set(cells)) {
+      if (payloads.has(key)) continue;
+      payloads.set(key, this.compose(sequence, bodies, key));
+    }
+
+    return payloads;
+  }
+
+  snapshot(you?: number, cell?: string): SharedSnapshot {
+    const snapshot = this.compose(++this.sequence, this.bodySnapshots(), cell);
+
+    if (you !== undefined) snapshot.you = you;
+    return snapshot;
+  }
+
+  /** Every body in the room, with where it is, so a cell can pick from them. */
+  private bodySnapshots(): { body: SharedBodySnapshot; x: number; z: number }[] {
+    return this.session.simulation.bodies.map((body) => {
       const owner = this.ownerByBody.get(body.bodyId);
+      const particles = body.lattice.getParticles();
+      const centre = centreOf(particles);
 
       return {
-        id: body.bodyId,
-        owner: owner === undefined ? 0 : (this.ownerNumbers.get(owner) ?? 0),
-        color: this.colorByBody.get(body.bodyId) ?? null,
-        positions: body.lattice.getParticles().flatMap(
-          (particle) => [particle.position.x, particle.position.y, particle.position.z],
-        ),
-        scale: this.growth.scaleOf(body.bodyId),
-        fed: this.growth.fedCountOf(body.bodyId),
+        x: centre.x,
+        z: centre.z,
+        body: {
+          id: body.bodyId,
+          owner: owner === undefined ? 0 : (this.ownerNumbers.get(owner) ?? 0),
+          color: this.colorByBody.get(body.bodyId) ?? null,
+          positions: particles.flatMap(
+            (particle) => [particle.position.x, particle.position.y, particle.position.z],
+          ),
+          scale: this.growth.scaleOf(body.bodyId),
+          fed: this.growth.fedCountOf(body.bodyId),
+        },
       };
     });
+  }
+
+  private compose(
+    sequence: number,
+    bodies: readonly { body: SharedBodySnapshot; x: number; z: number }[],
+    key?: string,
+  ): SharedSnapshot {
+    // No cell means the whole world, which is what a room small enough to
+    // fit in one interest area sends anyway.
+    const cell = key === undefined ? null : cellOf(key);
 
     const snapshot: SharedSnapshot = {
       version: 4,
       epoch: this.epoch,
-      sequence: ++this.sequence,
+      sequence,
       step: this.step,
       simulationTime: this.step / 60,
       stepMs: this.stepMs,
-      bodies,
-      pieces: this.pieces.pieces.map((piece) => ({ ...piece })),
+      bodies: cell === null
+        ? bodies.map((entry) => entry.body)
+        : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, this.bounds.interestRadius))
+            .map((entry) => entry.body),
+      pieces: (cell === null
+        ? this.pieces.pieces
+        : this.pieces.pieces.filter((piece) => isWithinInterest(cell, piece.x, piece.z, this.bounds.interestRadius))
+      ).map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
       divisionAt: this.growth.limit,
       halfExtent: this.bounds.halfExtent,
     };
 
-    if (you !== undefined) snapshot.you = you;
     return snapshot;
   }
 }
@@ -514,4 +587,17 @@ function nearestParticle(
   }
 
   return nearest;
+}
+
+/** The middle of a body, which is where it counts as being. */
+function centreOf(particles: readonly Particle[]): { x: number; z: number } {
+  let x = 0;
+  let z = 0;
+
+  for (const particle of particles) {
+    x += particle.position.x;
+    z += particle.position.z;
+  }
+
+  return { x: x / particles.length, z: z / particles.length };
 }

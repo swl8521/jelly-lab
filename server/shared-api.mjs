@@ -71,6 +71,8 @@ function readToken(request) {
 export function createSharedApi(world, options = {}) {
   const adminToken = options.adminToken ?? process.env.JELLY_ADMIN_TOKEN ?? "";
   const clients = new Set();
+  /** Which client holds which token, so each is sent the part of the world it is in. */
+  const tokenByClient = new Map();
   /** When a client's socket first refused more data, so a stall can be told from a pause. */
   const blockedSince = new Map();
   const lastSeen = new Map();
@@ -81,7 +83,18 @@ export function createSharedApi(world, options = {}) {
     world.advance(Math.min((now - previous) / 1000, 0.1));
     previous = now;
 
-    const message = `data: ${JSON.stringify(world.snapshot())}\n\n`;
+    // Which part of the world each client is in. Clients in the same cell
+    // share one payload, so the work of encoding does not grow with the
+    // number of people watching.
+    const cellByClient = new Map();
+    for (const client of clients) {
+      cellByClient.set(client, world.cellKeyOf(tokenByClient.get(client) ?? ""));
+    }
+
+    const messages = new Map();
+    for (const [key, snapshot] of world.snapshotsByCell(cellByClient.values())) {
+      messages.set(key, `data: ${JSON.stringify(snapshot)}\n\n`);
+    }
 
     for (const client of clients) {
       const blockedAt = blockedSince.get(client);
@@ -92,7 +105,9 @@ export function createSharedApi(world, options = {}) {
         if (now - blockedAt > DRAIN_TIMEOUT_MS) client.destroy();
         continue;
       }
-      send(client, message, now);
+
+      const message = messages.get(cellByClient.get(client));
+      if (message !== undefined) send(client, message, now);
     }
 
     // Jellies whose owner has been away too long are released, or the room
@@ -150,16 +165,17 @@ export function createSharedApi(world, options = {}) {
         touch(token);
         response.writeHead(200, headers);
         clients.add(response);
+        tokenByClient.set(response, token);
         response.on("drain", () => blockedSince.delete(response));
         response.on("close", () => {
           clients.delete(response);
+          tokenByClient.delete(response);
           blockedSince.delete(response);
         });
-        // Only this client is told its own number.
-        send(
-          response,
-          `retry: 1000\ndata: ${JSON.stringify(world.snapshot(world.ownerNumber(token)))}\n\n`,
-        );
+        // Only this client is told its own number, and only the part of the
+        // world it is standing in.
+        const first = world.snapshot(world.ownerNumber(token), world.cellKeyOf(token));
+        send(response, `retry: 1000\ndata: ${JSON.stringify(first)}\n\n`);
         return true;
       }
 
@@ -311,6 +327,7 @@ export function createSharedApi(world, options = {}) {
       clearInterval(timer);
       for (const client of clients) client.end();
       clients.clear();
+      tokenByClient.clear();
       blockedSince.clear();
       lastSeen.clear();
     },

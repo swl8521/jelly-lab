@@ -23,6 +23,12 @@ export interface WorldBounds {
    * whole room over one jelly.
    */
   readonly coordinateLimit: number;
+  /**
+   * How far from a client the world is sent. Smaller means less traffic and a
+   * shorter sight; the default takes in the whole of the arena, so the room
+   * this project started with sends everything to everyone as it always did.
+   */
+  readonly interestRadius: number;
 }
 
 /** The arena this project started with, and still the default room. */
@@ -41,7 +47,15 @@ export interface WorldBoundsOptions {
   walls?: boolean;
   ceiling?: number;
   coordinateLimit?: number;
+  interestRadius?: number;
 }
+
+/**
+ * How far a client is sent by default, in jelly widths. The arena's far corner
+ * is about 20 from the opposite one, so the default room is entirely inside a
+ * single interest area.
+ */
+export const DEFAULT_INTEREST_RADIUS = 24;
 
 export function coordinateLimitFor(halfExtent: number): number {
   return Math.max(MIN_COORDINATE_LIMIT, halfExtent * 2);
@@ -70,11 +84,18 @@ export function createWorldBounds(
     throw new Error("Coordinate limit must be a finite number no smaller than the world");
   }
 
+  const interestRadius = options.interestRadius ?? DEFAULT_INTEREST_RADIUS;
+
+  if (!Number.isFinite(interestRadius) || interestRadius <= 0) {
+    throw new Error("Interest radius must be a finite positive number");
+  }
+
   return {
     halfExtent,
     walls: options.walls ?? true,
     ceiling,
     coordinateLimit,
+    interestRadius,
   };
 }
 

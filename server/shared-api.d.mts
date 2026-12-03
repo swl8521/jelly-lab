@@ -3,14 +3,26 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 export function createSharedApi(
   world: {
     advance(seconds: number): void;
-    snapshot(you?: number): unknown;
+    snapshot(you?: number, cell?: string): unknown;
+    /** Which interest cell a client is in, so it is sent the world near it. */
+    cellKeyOf(token: string): string;
+    /** One payload per cell, shared by everyone standing in that cell. */
+    snapshotsByCell(cells: Iterable<string>): Map<string, unknown>;
     reset(): void;
     ownerNumber(token: string): number;
     addJelly(token: string): string | null;
     removeJellies(token: string): number;
-    beginGrab(token: string, point: { x: number; y: number; z: number }): boolean;
-    moveGrab(token: string, point: { x: number; y: number; z: number }): boolean;
-    endGrab(token: string): boolean;
+    beginGrab(
+      token: string,
+      point: { x: number; y: number; z: number },
+      drag?: string,
+    ): boolean;
+    moveGrab(
+      token: string,
+      point: { x: number; y: number; z: number },
+      drag?: string,
+    ): boolean;
+    endGrab(token: string, drag?: string): boolean;
     setColor(token: string, color: number): boolean;
     push(token: string, x: number, z: number): boolean;
   },

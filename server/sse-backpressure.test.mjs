@@ -28,10 +28,21 @@ function room(count = 5) {
     ownerNumber: () => 1,
     endGrab: () => {},
     removeJellies: () => {},
-    snapshot: you => ({version: 4, epoch: 0, sequence: ++sequence, step, simulationTime: step/60, stepMs: 0,
-      bodies, pieces:[], piecesToFull:19, scaleLimit:2, divisionAt:2,...(you ? {you}:{}),
-    }),
+    snapshot,
+    // One room, one interest cell: this test is about a blocked socket, not
+    // about who is sent what.
+    cellKeyOf: () => "0:0",
+    snapshotsByCell(cells) {
+      const payload = snapshot();
+      return new Map([...new Set(cells)].map(key => [key, payload]));
+    },
   };
+
+  function snapshot(you) {
+    return {version: 4, epoch: 0, sequence: ++sequence, step, simulationTime: step/60, stepMs: 0,
+      bodies, pieces:[], piecesToFull:19, scaleLimit:2, divisionAt:2,...(you ? {you}:{}),
+    };
+  }
 }
 function slowResponse() {
   const response = new EventEmitter();
