@@ -219,14 +219,20 @@ export class SceneManager {
     // Scene
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xeef1f4);
-    this.scene.fog = new THREE.Fog(0xeef1f4, 12, 35);
+    // Fog must begin past the arena and end past the furthest the camera goes,
+    // or a zoomed-out room fades into the background colour.
+    this.scene.fog = new THREE.Fog(
+      0xeef1f4,
+      DEMO_WALL_HALF_EXTENT * 1.7,
+      this.viewDistance * 2.5,
+    );
 
     // Camera
     this.camera = new THREE.PerspectiveCamera(
       45,
       width / height,
       0.1,
-      100
+      Math.max(100, this.viewDistance * 3),
     );
 
     this.camera.position.set(4, 3, 5);
@@ -279,7 +285,7 @@ export class SceneManager {
     this.controls.enablePan = true;
 
     this.controls.minDistance = 2;
-    this.controls.maxDistance = 15;
+    this.controls.maxDistance = this.viewDistance;
 
     // All the way under, so the jellies can be watched from below against the
     // sky. The ground plane only draws its top face, so it does not block the
@@ -936,12 +942,15 @@ export class SceneManager {
     directionalLight.shadow.mapSize.set(2048, 2048);
 
     // Shadow camera
-    directionalLight.shadow.camera.left = -5;
-    directionalLight.shadow.camera.right = 5;
-    directionalLight.shadow.camera.top = 5;
-    directionalLight.shadow.camera.bottom = -5;
+    // Covers the whole arena: a box smaller than the floor leaves the jellies
+    // near the rim with no shadow at all.
+    const shadowReach = DEMO_WALL_HALF_EXTENT + 2;
+    directionalLight.shadow.camera.left = -shadowReach;
+    directionalLight.shadow.camera.right = shadowReach;
+    directionalLight.shadow.camera.top = shadowReach;
+    directionalLight.shadow.camera.bottom = -shadowReach;
     directionalLight.shadow.camera.near = 0.5;
-    directionalLight.shadow.camera.far = 30;
+    directionalLight.shadow.camera.far = DEMO_WALL_HALF_EXTENT * 3 + 10;
 
     directionalLight.shadow.normalBias = 0.02;
 
@@ -990,7 +999,9 @@ export class SceneManager {
   }
 
   private setupGround(): void {
-    const geometry = new THREE.PlaneGeometry(20, 20);
+    // Reaches past the rim, so a zoomed-out view does not end in empty space.
+    const side = DEMO_WALL_HALF_EXTENT * 2 + 6;
+    const geometry = new THREE.PlaneGeometry(side, side);
 
     const material = new THREE.MeshStandardMaterial({
       color: 0x68788c,
