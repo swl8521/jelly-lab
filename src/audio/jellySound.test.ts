@@ -1,171 +1,173 @@
 import { describe, expect, it } from "vitest";
 import { JellySound } from "./JellySound";
 
-interface Recorded {
-  type: string;
-  frequency: number[];
-  stopped: number[];
-  connected: number;
-}
-
-/** Enough of an audio context to see what the sound asks for. */
-function fakeAudio() {
-  const made: Recorded[] = [];
-  const gains: number[] = [];
-  let created = 0;
-  let resumed = 0;
-  let closed = 0;
-  const state = { value: "running" as AudioContextState };
+/** Enough of an audio context to see what the voice asks for. */
+function fakeAudio(state: AudioContextState = "running") {
+  const frequency: number[] = [];
+  const cutoff: number[] = [];
+  const gain: number[] = [];
+  const counts = { created: 0, resumed: 0, closed: 0, started: 0, stopped: 0 };
+  const held = { state };
 
   const param = (into: number[]) => ({
     setValueAtTime: (value: number) => into.push(value),
-    exponentialRampToValueAtTime: (value: number) => into.push(value),
+    setTargetAtTime: (value: number) => into.push(value),
   });
 
   const context = {
-    get state() { return state.value; },
+    get state() { return held.state; },
     currentTime: 0,
     destination: { name: "out" },
-    resume: () => { resumed++; return Promise.resolve(); },
-    close: () => { closed++; return Promise.resolve(); },
-    createOscillator: () => {
-      const node: Recorded = { type: "", frequency: [], stopped: [], connected: 0 };
-      made.push(node);
-      return {
-        set type(value: string) { node.type = value; },
-        frequency: param(node.frequency),
-        connect: () => { node.connected++; },
-        start: () => {},
-        stop: (at: number) => node.stopped.push(at),
-      };
-    },
-    createBiquadFilter: () => ({
-      type: "", frequency: param([]), connect: () => {},
+    resume: () => { held.state = "running"; counts.resumed++; return Promise.resolve(); },
+    close: () => { counts.closed++; return Promise.resolve(); },
+    createOscillator: () => ({
+      type: "",
+      frequency: param(frequency),
+      connect: () => {},
+      start: () => { counts.started++; },
+      stop: () => { counts.stopped++; },
     }),
-    createGain: () => ({ gain: param(gains), connect: () => {} }),
+    createBiquadFilter: () => ({ type: "", frequency: param(cutoff), connect: () => {} }),
+    createGain: () => ({ gain: param(gain), connect: () => {} }),
   };
 
   return {
-    made, gains, state,
-    counts: () => ({ created, resumed, closed }),
-    create: () => { created++; return context as unknown as AudioContext; },
+    frequency, cutoff, gain, counts, held,
+    create: () => { counts.created++; return context as unknown as AudioContext; },
   };
 }
 
-describe("the squish of a touched jelly", () => {
-  it("builds no audio context until something is touched", () => {
+describe("the voice of a wobbling jelly", () => {
+  it("asks for no audio at all while nothing is moving", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    expect(audio.counts().created).toBe(0);
+    sound.setWobble(0);
 
-    sound.touch();
-
-    expect(audio.counts().created).toBe(1);
-
-    sound.touch();
-
-    // One context for the page, not one per touch.
-    expect(audio.counts().created).toBe(1);
-    expect(audio.made).toHaveLength(2);
+    expect(audio.counts.created).toBe(0);
+    expect(audio.counts.started).toBe(0);
   });
 
-  it("says nothing while it is turned off", () => {
+  it("starts one note and keeps it running", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.setEnabled(false);
-    expect(sound.enabled).toBe(false);
-    sound.touch();
+    sound.setWobble(0.5);
+    sound.setWobble(0.7);
+    sound.setWobble(0.2);
 
-    expect(audio.counts().created).toBe(0);
-
-    sound.setEnabled(true);
-    sound.touch();
-
-    expect(audio.made).toHaveLength(1);
+    // Stopping and starting a note per frame would click.
+    expect(audio.counts.started).toBe(1);
+    expect(audio.counts.created).toBe(1);
+    expect(audio.gain.length).toBeGreaterThan(2);
   });
 
-  it("drops the pitch over the sound rather than holding a beep", () => {
+  it("gets louder and brighter the harder the jelly shakes", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch();
+    sound.setWobble(0.2);
+    const quiet = audio.gain[audio.gain.length - 1];
+    const dull = audio.cutoff[audio.cutoff.length - 1];
 
-    const [first, second] = audio.made[0].frequency;
-    expect(audio.made[0].type).toBe("triangle");
-    expect(second).toBeLessThan(first);
-    // It has to end, or the nodes pile up one per touch.
-    expect(audio.made[0].stopped).toHaveLength(1);
-    expect(audio.made[0].stopped[0]).toBeGreaterThan(0);
+    sound.setWobble(0.9);
+
+    expect(audio.gain[audio.gain.length - 1]).toBeGreaterThan(quiet);
+    expect(audio.cutoff[audio.cutoff.length - 1]).toBeGreaterThan(dull);
+  });
+
+  it("rides the wobble with its pitch, not only its loudness", () => {
+    const audio = fakeAudio();
+    const sound = new JellySound({ create: audio.create });
+
+    sound.setWobble(0.1);
+    const low = audio.frequency[audio.frequency.length - 1];
+
+    sound.setWobble(1);
+
+    expect(audio.frequency[audio.frequency.length - 1]).toBeGreaterThan(low);
   });
 
   it("answers lower for a jelly that has grown", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch(1);
-    sound.touch(2);
+    sound.setWobble(0.5, 1);
+    const small = audio.frequency[audio.frequency.length - 1];
 
-    expect(audio.made[1].frequency[0]).toBeCloseTo(audio.made[0].frequency[0] / 2, 9);
+    sound.setWobble(0.5, 2);
+
+    expect(audio.frequency[audio.frequency.length - 1]).toBeCloseTo(small / 2, 9);
   });
 
-  it("falls back to the built size for a size that makes no sense", () => {
+  it("falls silent rather than wandering when given nonsense", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch(1);
-    sound.touch(0);
-    sound.touch(NaN);
+    sound.setWobble(0.5);
+    sound.setWobble(NaN);
 
-    expect(audio.made[1].frequency[0]).toBe(audio.made[0].frequency[0]);
-    expect(audio.made[2].frequency[0]).toBe(audio.made[0].frequency[0]);
+    expect(audio.gain[audio.gain.length - 1]).toBe(0);
+
+    sound.setWobble(5);
+    const loudest = audio.gain[audio.gain.length - 1];
+    sound.setWobble(1);
+
+    // Past one is still one; it cannot be shouted at.
+    expect(audio.gain[audio.gain.length - 1]).toBe(loudest);
   });
 
-  it("varies a little so repeats do not grate", () => {
+  it("stays quiet while it is turned off, and hushes what is playing", () => {
     const audio = fakeAudio();
-    let next = 0;
-    const sound = new JellySound({ create: audio.create, random: () => (next += 0.5) % 1 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch();
-    sound.touch();
+    sound.setWobble(0.8);
+    sound.setEnabled(false);
 
-    expect(audio.made[1].frequency[0]).not.toBe(audio.made[0].frequency[0]);
+    expect(sound.enabled).toBe(false);
+    expect(audio.gain[audio.gain.length - 1]).toBe(0);
+
+    sound.setWobble(0.8);
+
+    expect(audio.gain[audio.gain.length - 1]).toBe(0);
+
+    sound.setEnabled(true);
+    sound.setWobble(0.8);
+
+    expect(audio.gain[audio.gain.length - 1]).toBeGreaterThan(0);
   });
 
-  it("wakes a context the browser suspended", () => {
-    const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+  it("says nothing until the page has been touched", () => {
+    const audio = fakeAudio("suspended");
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch();
-    expect(audio.counts().resumed).toBe(0);
+    sound.setWobble(0.8);
 
-    audio.state.value = "suspended";
-    sound.touch();
+    // Browsers refuse to sound before a gesture; asking anyway is noise.
+    expect(audio.counts.started).toBe(0);
 
-    expect(audio.counts().resumed).toBe(1);
+    sound.unlock();
+    sound.setWobble(0.8);
+
+    expect(audio.counts.resumed).toBe(1);
+    expect(audio.counts.started).toBe(1);
   });
 
   it("stays quiet instead of throwing when audio is refused", () => {
-    const sound = new JellySound({
-      create: () => { throw new Error("no audio here"); },
-      random: () => 0.5,
-    });
+    const sound = new JellySound({ create: () => { throw new Error("no audio"); } });
 
-    expect(() => sound.touch()).not.toThrow();
+    expect(() => sound.setWobble(0.5)).not.toThrow();
+    expect(() => sound.unlock()).not.toThrow();
   });
 
-  it("closes the context it opened", () => {
+  it("stops the note and closes the context when it is done", () => {
     const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create, random: () => 0.5 });
+    const sound = new JellySound({ create: audio.create });
 
-    sound.touch();
+    sound.setWobble(0.5);
     sound.dispose();
 
-    expect(audio.counts().closed).toBe(1);
-
-    // A touch after that opens a new one rather than using a closed context.
-    sound.touch();
-    expect(audio.counts().created).toBe(2);
+    expect(audio.counts.stopped).toBe(1);
+    expect(audio.counts.closed).toBe(1);
   });
 });

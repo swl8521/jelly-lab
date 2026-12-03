@@ -10,6 +10,7 @@ import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
 import { JellySound } from "../audio/JellySound";
+import { WobbleMeter } from "../audio/WobbleMeter";
 import { readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
@@ -24,6 +25,16 @@ import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
 import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import { PointerInteraction, type ExternalDrag } from "../interaction/PointerInteraction";
+
+/**
+ * Internal speed, in world units a second, that counts as a full wobble.
+ *
+ * Measured from a standard jelly dropped from its starting height: the
+ * landing itself peaks near 2.5, the ringing that follows runs about 0.2,
+ * and by three seconds it is under 0.001. The ringing is the part worth
+ * hearing, so the scale is set around it and the landing simply tops out.
+ */
+const WOBBLE_FULL = 0.5;
 
 export class SceneManager {
   private sharedBuffer: SnapshotBuffer | null = null;
@@ -170,6 +181,7 @@ export class SceneManager {
   /** The lab grows its own jellies; the room is grown on the server. */
   private readonly growth = new JellyGrowth();
   private readonly sound = new JellySound();
+  private readonly wobble = new WobbleMeter();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
@@ -333,6 +345,10 @@ export class SceneManager {
     // The switch is remembered between visits, so the scene asks rather than
     // waiting to be told after it is already running.
     this.sound.setEnabled(readSoundPreference());
+    // Browsers keep audio shut until the page has been touched, so the
+    // first touch is where it opens, whatever that touch was for.
+    this.renderer.domElement.addEventListener("pointerdown", this.onFirstGesture);
+    window.addEventListener("keydown", this.onFirstGesture);
     this.attachPointer();
 
     this.particleVisualizers = this.bodies.map((body) => {
@@ -416,10 +432,7 @@ export class SceneManager {
       this.physicsWorld,
       (isGrabbing, bodyId) => {
         this.controls.enabled = !isGrabbing;
-        if (isGrabbing) {
-          this.session.markManualInput();
-          this.sound.touch(this.scaleOfBody(bodyId));
-        }
+        if (isGrabbing) this.session.markManualInput();
 
         // Only the grabbed jelly stops being corrected. Correcting the others
         // is the whole point: they must not spin on the floor meanwhile.
@@ -594,15 +607,44 @@ export class SceneManager {
     this.sound.setEnabled(enabled);
   }
 
+  private readonly onFirstGesture = () => {
+    this.sound.unlock();
+    this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
+    window.removeEventListener("keydown", this.onFirstGesture);
+  };
+
   /**
-   * How big the touched jelly is, whichever side is simulating it. In the
-   * room the size is the server's to know, so it comes from the snapshot.
+   * How big a jelly is, whichever side is simulating it. In the room the
+   * size is the server's to know, so it comes from the snapshot.
    */
-  private scaleOfBody(bodyId: string | null): number {
-    if (!bodyId) return 1;
+  private scaleOfBody(bodyId: string): number {
     return this.sharedBuffer
       ? this.sharedScaleByBody.get(bodyId) ?? 1
       : this.growth.scaleOf(bodyId);
+  }
+
+  /**
+   * Gives the sound the hardest wobble on screen.
+   *
+   * The loudest jelly speaks for all of them: a note each would be a chord
+   * that says nothing more, and most of the time they move together anyway.
+   */
+  private listenToJellies(deltaTime: number): void {
+    let loudest = 0;
+    let scale = 1;
+
+    for (const body of this.bodies) {
+      const level = this.wobble.sample(
+        body.bodyId, body.lattice.getParticles(), deltaTime,
+      ) / WOBBLE_FULL;
+
+      if (level > loudest) {
+        loudest = level;
+        scale = this.scaleOfBody(body.bodyId);
+      }
+    }
+
+    this.sound.setWobble(loudest, scale);
   }
 
   private rebuild(change: () => void): void {
@@ -666,6 +708,7 @@ export class SceneManager {
         this.lastMeshStep = this.physicsStep;
       }
 
+      this.listenToJellies(deltaTime);
       this.clampView();
       this.controls.update();
       const meshEnd = this.profiling ? performance.now() : 0;
@@ -694,6 +737,8 @@ export class SceneManager {
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
     this.sound.dispose();
+    this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
+    window.removeEventListener("keydown", this.onFirstGesture);
 
     this.scene.traverse((object) => {
       if (object instanceof THREE.Mesh) {
