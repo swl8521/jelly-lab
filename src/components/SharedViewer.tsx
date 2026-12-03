@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SceneManager } from "../engine/SceneManager";
-import { isSharedSnapshot, type SharedSnapshot } from "../shared/SharedWorld";
+import { type SharedSnapshot } from "../shared/SharedWorld";
+import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
 import { PanelGrip } from "./PanelGrip";
@@ -9,23 +10,19 @@ import { hexOf } from "../objects/colorPreview";
 import "../App.css";
 
 /**
- * How the connection is doing, carried alongside the words.
+ * How the connection is doing comes from the transport, which also says which
+ * one it is using.
  *
- * The badge takes its colour from this rather than from matching the message,
- * so rewording a message cannot quietly turn the light the wrong colour.
- * Waiting covers anything that recovers on its own; broken is for what will
- * not come back without help.
+ * The badge takes its colour from the tone rather than from matching the
+ * message, so rewording a message cannot quietly turn the light the wrong
+ * colour. Waiting covers anything that recovers on its own; broken is for
+ * what will not come back without help.
  */
-type ConnectionTone = "live" | "waiting" | "broken";
-
-interface Connection {
-  tone: ConnectionTone;
-  text: string;
-}
-
 export default function SharedViewer() {
   const container = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState<Connection>({ tone: "waiting", text: "연결 중" });
+  const [status, setStatus] = useState<ConnectionStatus>(
+    { tone: "waiting", text: "연결 중", kind: "socket" },
+  );
   const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
   const [you, setYou] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -39,7 +36,10 @@ export default function SharedViewer() {
     let manager: SceneManager;
     try { manager = new SceneManager(container.current); }
     catch {
-      const timer = window.setTimeout(() => setStatus({ tone: "broken", text: "WebGL 초기화 실패" }), 0);
+      const timer = window.setTimeout(
+        () => setStatus({ tone: "broken", text: "WebGL 초기화 실패", kind: "socket" }),
+        0,
+      );
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
@@ -148,38 +148,23 @@ export default function SharedViewer() {
       },
     };
 
-    let events: EventSource;
-    let lastMessage = performance.now();
-    const connect = () => {
-      events?.close();
-      events = new EventSource("/api/shared/events");
-      lastMessage = performance.now();
-      events.onopen = () => { manager.enableSharedViewer(); lastMessage = performance.now(); };
-      events.onmessage = (event) => {
-        try {
-          const data: unknown = JSON.parse(event.data);
-          if (!isSharedSnapshot(data)) { setStatus({ tone: "broken", text: "서버 데이터 형식 오류" }); return; }
-          manager.receiveSharedSnapshot(data);
-          lastMessage = performance.now();
-          setSnapshot(data);
-          // Only the first message of a connection carries it. Dragging can
-          // only be set up once this client knows which jelly is its own.
-          if (data.you !== undefined) {
-            setYou(data.you);
-            manager.enableSharedDrag(data.you, sender);
-          }
-          setStatus({ tone: "live", text: "연결됨" });
-        } catch { setStatus({ tone: "broken", text: "서버 데이터 해석 오류" }); }
-      };
-      events.onerror = () => setStatus({ tone: "waiting", text: "연결 끊김 · 자동 재연결 중" });
-    };
-    connect();
-    const stale = window.setInterval(() => {
-      if (events.readyState === EventSource.CLOSED || performance.now() - lastMessage > 5000) {
-        setStatus({ tone: "waiting", text: "서버 연결 재시도 중" });
-        connect();
-      } else if (performance.now() - lastMessage > 3000) setStatus({ tone: "waiting", text: "서버 응답 대기 중" });
-    }, 1000);
+    // Snapshots arrive as bytes over a socket where that works, and as text
+    // on the event stream where it does not. Which one is in use is the
+    // transport's business; what arrives here is a snapshot either way.
+    const connection = connectShared({
+      onSnapshot: (data) => {
+        manager.receiveSharedSnapshot(data);
+        setSnapshot(data);
+        // Only the first message of a connection carries it. Dragging can
+        // only be set up once this client knows which jelly is its own.
+        if (data.you !== undefined) {
+          setYou(data.you);
+          manager.enableSharedDrag(data.you, sender);
+        }
+      },
+      onStatus: setStatus,
+    });
+    const stale = window.setInterval(() => connection.check(), 1000);
     return () => {
       clearInterval(stale);
       clearInterval(steering);
@@ -187,7 +172,7 @@ export default function SharedViewer() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("contextmenu", onContextMenu);
-      events.close();
+      connection.close();
       observer.disconnect();
       scene.current = null;
       manager.dispose();
@@ -238,6 +223,8 @@ export default function SharedViewer() {
     <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
       <span className="connection-dot" aria-hidden="true" />
       {status.text}
+      {/* The socket is the ordinary way in, so only the fallback is named. */}
+      {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
     </p>
     {snapshot && (
       <p className="hud-badge count-badge">현재 젤리 {snapshot.bodies.length}</p>

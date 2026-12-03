@@ -76,7 +76,7 @@ async function findFile(root, requestPath) {
 }
 
 export function createStaticServer(root, api) {
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     if (api?.handle(request, response)) return;
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { "allow": "GET, HEAD" }).end();
@@ -107,4 +107,12 @@ export function createStaticServer(root, api) {
     }
     createReadStream(file.filePath).pipe(response);
   });
+
+  // 스냅샷을 바이트로 보내는 소켓. 공유방 경로가 아닌 업그레이드는 거절한다.
+  server.on("upgrade", (request, socket, head) => {
+    if (api?.upgrade?.(request, socket, head)) return;
+    socket.destroy();
+  });
+
+  return server;
 }

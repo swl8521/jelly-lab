@@ -14,6 +14,9 @@ import { Vector3 } from "../physics/math/Vector3";
 import { cellKeyOf, cellOf, isWithinInterest } from "./aoi";
 import type { Particle } from "../physics/Particle";
 
+// The server sends snapshots as bytes, and loads this module as one bundle.
+export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
+
 export interface SharedBodySnapshot {
   id: string;
   /** Opaque number for the client that owns this jelly; 0 means nobody. */

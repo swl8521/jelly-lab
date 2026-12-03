@@ -1,6 +1,13 @@
 import { randomBytes } from "node:crypto";
+import { WebSocketServer } from "ws";
 
 const COOKIE = "jelly_client";
+/** Where a client opens a socket, which carries snapshots as bytes. */
+const SOCKET_PATH = "/api/shared/socket";
+/** As many watchers as the room allows, whichever transport they arrive on. */
+const MAX_CLIENTS = 32;
+/** A socket holding more than this is not sent another snapshot this tick. */
+const SOCKET_BACKLOG = 256 * 1024;
 /** A client that has been gone this long loses the jelly it was holding. */
 const ABANDON_MS = 120_000;
 /** A blocked socket may recover; disconnect only when it has not drained for this long. */
@@ -70,11 +77,23 @@ function readToken(request) {
  */
 export function createSharedApi(world, options = {}) {
   const adminToken = options.adminToken ?? process.env.JELLY_ADMIN_TOKEN ?? "";
+  /**
+   * Turns a snapshot into bytes. Without it there is nothing to put on a
+   * socket, so the upgrade is refused and clients stay on the event stream:
+   * a build that cannot encode is better off serving text than nothing.
+   */
+  const encode = options.encodeSnapshot ?? null;
+  const sockets = new Set();
+  /** The cookie to hand back on a handshake that is issuing a new token. */
+  const freshToken = new Map();
+  const wss = encode ? new WebSocketServer({ noServer: true }) : null;
   const clients = new Set();
   /** Which client holds which token, so each is sent the part of the world it is in. */
   const tokenByClient = new Map();
   /** When a client's socket first refused more data, so a stall can be told from a pause. */
   const blockedSince = new Map();
+  /** Which token each socket holds, the same question as for a stream client. */
+  const tokenBySocket = new Map();
   const lastSeen = new Map();
   let previous = performance.now();
 
@@ -90,11 +109,23 @@ export function createSharedApi(world, options = {}) {
     for (const client of clients) {
       cellByClient.set(client, world.cellKeyOf(tokenByClient.get(client) ?? ""));
     }
-
-    const messages = new Map();
-    for (const [key, snapshot] of world.snapshotsByCell(cellByClient.values())) {
-      messages.set(key, `data: ${JSON.stringify(snapshot)}\n\n`);
+    for (const socket of sockets) {
+      cellByClient.set(socket, world.cellKeyOf(tokenBySocket.get(socket) ?? ""));
     }
+
+    const snapshots = world.snapshotsByCell(cellByClient.values());
+    // A cell is turned into a message once, and only into the forms somebody
+    // in it is actually waiting for.
+    const text = new Map();
+    const bytes = new Map();
+    const asText = (key) => {
+      if (!text.has(key)) text.set(key, `data: ${JSON.stringify(snapshots.get(key))}\n\n`);
+      return text.get(key);
+    };
+    const asBytes = (key) => {
+      if (!bytes.has(key)) bytes.set(key, encode(snapshots.get(key)));
+      return bytes.get(key);
+    };
 
     for (const client of clients) {
       const blockedAt = blockedSince.get(client);
@@ -106,8 +137,26 @@ export function createSharedApi(world, options = {}) {
         continue;
       }
 
-      const message = messages.get(cellByClient.get(client));
-      if (message !== undefined) send(client, message, now);
+      const key = cellByClient.get(client);
+      if (snapshots.has(key)) send(client, asText(key), now);
+    }
+
+    for (const socket of sockets) {
+      if (socket.readyState !== socket.OPEN) continue;
+
+      // Same rule as the event stream: no backlog. A socket that is behind is
+      // skipped rather than queued, and is sent the newest snapshot once it
+      // has caught up.
+      if (socket.bufferedAmount > SOCKET_BACKLOG) {
+        const blockedAt = blockedSince.get(socket) ?? now;
+        blockedSince.set(socket, blockedAt);
+        if (now - blockedAt > DRAIN_TIMEOUT_MS) socket.terminate();
+        continue;
+      }
+
+      blockedSince.delete(socket);
+      const key = cellByClient.get(socket);
+      if (snapshots.has(key)) socket.send(asBytes(key));
     }
 
     // Jellies whose owner has been away too long are released, or the room
@@ -134,6 +183,16 @@ export function createSharedApi(world, options = {}) {
     lastSeen.set(token, performance.now());
   }
 
+  // A handshake has no place for a response header of our own, so the cookie
+  // for a client that arrives without one is added here, on the way out.
+  wss?.on("headers", (headers, request) => {
+    const token = freshToken.get(request);
+    if (token === undefined) return;
+    headers.push(
+      `Set-Cookie: ${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/api/shared; Max-Age=86400`,
+    );
+  });
+
   return {
     handle(request, response) {
       const url = new URL(request.url ?? "/", "http://localhost");
@@ -141,7 +200,7 @@ export function createSharedApi(world, options = {}) {
       if (!path.startsWith("/api/shared/")) return false;
 
       if (path === "/api/shared/events" && request.method === "GET") {
-        if (clients.size >= 32) {
+        if (clients.size + sockets.size >= MAX_CLIENTS) {
           response.writeHead(503).end();
           return true;
         }
@@ -323,11 +382,58 @@ export function createSharedApi(world, options = {}) {
       response.writeHead(404).end();
       return true;
     },
+    /**
+     * Takes over a socket handshake, and says whether it did.
+     *
+     * The host wires this to the HTTP server's upgrade event. Anything that
+     * is not this room's path is left alone: the dev server runs its own
+     * socket for reloading pages.
+     */
+    upgrade(request, socket, head) {
+      if (new URL(request.url ?? "/", "http://localhost").pathname !== SOCKET_PATH) return false;
+
+      if (!wss || clients.size + sockets.size >= MAX_CLIENTS) {
+        // The client falls back to the event stream rather than retrying.
+        socket.end("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n");
+        return true;
+      }
+
+      let token = readToken(request);
+      if (!token) {
+        token = randomBytes(16).toString("base64url");
+        freshToken.set(request, token);
+      }
+
+      const owner = token;
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        freshToken.delete(request);
+        touch(owner);
+        sockets.add(ws);
+        tokenBySocket.set(ws, owner);
+        ws.on("close", () => {
+          sockets.delete(ws);
+          tokenBySocket.delete(ws);
+          blockedSince.delete(ws);
+        });
+        // Nothing a client says comes in on this socket; input is its own
+        // request, which the server can answer.
+        ws.on("message", () => {});
+        ws.on("error", () => ws.terminate());
+        ws.send(encode(world.snapshot(world.ownerNumber(owner), world.cellKeyOf(owner))));
+      });
+
+      return true;
+    },
     close() {
       clearInterval(timer);
       for (const client of clients) client.end();
+      for (const socket of sockets) socket.close();
+      wss?.close();
       clients.clear();
+      sockets.clear();
       tokenByClient.clear();
+      tokenBySocket.clear();
+      freshToken.clear();
       blockedSince.clear();
       lastSeen.clear();
     },

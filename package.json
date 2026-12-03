@@ -16,13 +16,15 @@
     "physics:measure": "node scripts/measure-physics.mjs",
     "colors:benchmark": "node scripts/benchmark-colors.mjs",
     "load:benchmark": "node scripts/benchmark-load.mjs",
+    "transport:benchmark": "node scripts/benchmark-transport.mjs",
     "serve:dist": "node server/start.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "spectral.js": "3.0.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

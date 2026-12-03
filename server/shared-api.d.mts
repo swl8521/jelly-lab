@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 
 export function createSharedApi(
   world: {
@@ -26,8 +27,14 @@ export function createSharedApi(
     setColor(token: string, color: number): boolean;
     push(token: string, x: number, z: number): boolean;
   },
-  options?: { adminToken?: string },
+  options?: {
+    adminToken?: string;
+    /** Turns a snapshot into bytes. Without it there is no socket transport. */
+    encodeSnapshot?: (snapshot: never) => Uint8Array;
+  },
 ): {
   handle(request: IncomingMessage, response: ServerResponse): boolean;
+  /** Takes over a socket handshake for this room, and says whether it did. */
+  upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean;
   close(): void;
 };

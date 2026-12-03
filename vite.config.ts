@@ -25,19 +25,27 @@ export default defineConfig({
       }
     },
     async configureServer(server) {
-      const { SharedWorld } = await server.ssrLoadModule('/src/shared/SharedWorld.ts');
-      const api = createSharedApi(new SharedWorld());
+      const { SharedWorld, encodeSnapshot } = await server.ssrLoadModule('/src/shared/SharedWorld.ts');
+      const api = createSharedApi(new SharedWorld(), { encodeSnapshot });
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
+      });
+      // Vite runs its own socket for reloading pages, so an upgrade this room
+      // does not take is left for it rather than closed.
+      server.httpServer?.on('upgrade', (request, socket, head) => {
+        api.upgrade(request, socket, head);
       });
       server.httpServer?.once('close', () => api.close());
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
-      const { SharedWorld } = await import(runtime);
-      const api = createSharedApi(new SharedWorld());
+      const { SharedWorld, encodeSnapshot } = await import(runtime);
+      const api = createSharedApi(new SharedWorld(), { encodeSnapshot });
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
+      });
+      server.httpServer.on('upgrade', (request, socket, head) => {
+        api.upgrade(request, socket, head);
       });
       server.httpServer.once('close', () => api.close());
     },

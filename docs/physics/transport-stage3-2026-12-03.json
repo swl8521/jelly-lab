@@ -1,0 +1,27 @@
+{
+  "timestamp": "2026-12-03T10:13:10.275Z",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "node": "v22.14.0",
+  "conditions": {
+    "bodies": 24,
+    "snapshotHz": 20,
+    "ticks": 200,
+    "budgetKiBPerSecond": 200
+  },
+  "results": {
+    "bodiesInRoom": 8,
+    "bodiesShown": 24,
+    "roomBytesPerTick": 3490,
+    "roomBinaryKiBPerSecond": 68.2,
+    "roomTextKiBPerSecond": 557.1,
+    "bytesPerTick": 10210,
+    "textPerTick": 84456,
+    "bytesPerBody": 425,
+    "binaryKiBPerSecond": 199.4,
+    "textKiBPerSecond": 1649.5,
+    "ratio": 8.27,
+    "encodeMsPerTick": 0.1829,
+    "stringifyMsPerTick": 0.8809,
+    "withinBudget": true
+  }
+}

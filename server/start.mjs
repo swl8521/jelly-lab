@@ -4,13 +4,13 @@
 import { resolve } from "node:path";
 import { createStaticServer } from "./static-server.mjs";
 import { createSharedApi } from "./shared-api.mjs";
-import { SharedWorld } from "../dist-ssr/SharedWorld.js";
+import { SharedWorld, encodeSnapshot } from "../dist-ssr/SharedWorld.js";
 
 const root = resolve(process.env.STATIC_ROOT ?? "dist");
 const port = Number(process.env.PORT ?? 3200);
 const host = process.env.HOST ?? "127.0.0.1";
 
-const api = createSharedApi(new SharedWorld());
+const api = createSharedApi(new SharedWorld(), { encodeSnapshot });
 const server = createStaticServer(root, api);
 server.on("close", () => api.close());
 server.listen(port, host, () => {
