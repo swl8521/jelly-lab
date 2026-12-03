@@ -1,10 +1,6 @@
 import { Particle } from "../Particle";
-import {
-  Tetrahedron,
-  type VolumeGradients,
-} from "../math/Tetrahedron";
+import { Tetrahedron } from "../math/Tetrahedron";
 import { XPBDConstraint } from "./XPBDConstraint";
-import { Vector3 } from "../math/Vector3";
 
 export class VolumeConstraint extends XPBDConstraint {
   public readonly particleA: Particle;
@@ -16,14 +12,6 @@ export class VolumeConstraint extends XPBDConstraint {
   private lambda = 0;
 
   private static readonly EPSILON = 1e-12;
-  private readonly tempVector = new Vector3();
-
-  private readonly gradients: VolumeGradients = {
-    a: new Vector3(),
-    b: new Vector3(),
-    c: new Vector3(),
-    d: new Vector3(),
-  };
 
   constructor(
     particleA: Particle,
@@ -112,19 +100,52 @@ export class VolumeConstraint extends XPBDConstraint {
     const c = this.particleC.predictedPosition;
     const d = this.particleD.predictedPosition;
 
-    const gradients = this.gradients;
+    // The same arithmetic as `Tetrahedron.calculateVolumeAndGradients`, in the
+    // same order, but kept in locals: this is the hottest loop in a step, and
+    // writing four gradient vectors only to read them back cost measurably.
+    const abX = b.x - a.x;
+    const abY = b.y - a.y;
+    const abZ = b.z - a.z;
 
-    const volume = Tetrahedron.calculateVolumeAndGradients(
-      a, b, c, d, gradients,
-    );
+    const acX = c.x - a.x;
+    const acY = c.y - a.y;
+    const acZ = c.z - a.z;
 
-    const error = volume - this.restVolume;
+    const adX = d.x - a.x;
+    const adY = d.y - a.y;
+    const adZ = d.z - a.z;
+
+    const scale = 1 / 6;
+
+    // Gradient B = AC x AD / 6
+    const gradientBX = (acY * adZ - acZ * adY) * scale;
+    const gradientBY = (acZ * adX - acX * adZ) * scale;
+    const gradientBZ = (acX * adY - acY * adX) * scale;
+
+    // Gradient C = AD x AB / 6
+    const gradientCX = (adY * abZ - adZ * abY) * scale;
+    const gradientCY = (adZ * abX - adX * abZ) * scale;
+    const gradientCZ = (adX * abY - adY * abX) * scale;
+
+    // Gradient D = AB x AC / 6
+    const gradientDX = (abY * acZ - abZ * acY) * scale;
+    const gradientDY = (abZ * acX - abX * acZ) * scale;
+    const gradientDZ = (abX * acY - abY * acX) * scale;
+
+    // Gradient A = -(B + C + D)
+    const gradientAX = (gradientBX + gradientCX + gradientDX) * -1;
+    const gradientAY = (gradientBY + gradientCY + gradientDY) * -1;
+    const gradientAZ = (gradientBZ + gradientCZ + gradientDZ) * -1;
+
+    const volume = abX * gradientBX + abY * gradientBY + abZ * gradientBZ;
+
+    const error = volume - this._restVolume;
 
     const denominator =
-      wA * gradients.a.lengthSquared() +
-      wB * gradients.b.lengthSquared() +
-      wC * gradients.c.lengthSquared() +
-      wD * gradients.d.lengthSquared();
+      wA * (gradientAX * gradientAX + gradientAY * gradientAY + gradientAZ * gradientAZ) +
+      wB * (gradientBX * gradientBX + gradientBY * gradientBY + gradientBZ * gradientBZ) +
+      wC * (gradientCX * gradientCX + gradientCY * gradientCY + gradientCZ * gradientCZ) +
+      wD * (gradientDX * gradientDX + gradientDY * gradientDY + gradientDZ * gradientDZ);
 
     if (
       !Number.isFinite(denominator) ||
@@ -138,24 +159,24 @@ export class VolumeConstraint extends XPBDConstraint {
     if (!Number.isFinite(lambda)) return;
     this.lambda += lambda;
 
-    a.add(
-      this.tempVector.copy(gradients.a)
-        .multiplyScalar(lambda * wA),
-    );
+    const scaleA = lambda * wA;
+    a.x += gradientAX * scaleA;
+    a.y += gradientAY * scaleA;
+    a.z += gradientAZ * scaleA;
 
-    b.add(
-      this.tempVector.copy(gradients.b)
-        .multiplyScalar(lambda * wB),
-    );
+    const scaleB = lambda * wB;
+    b.x += gradientBX * scaleB;
+    b.y += gradientBY * scaleB;
+    b.z += gradientBZ * scaleB;
 
-    c.add(
-      this.tempVector.copy(gradients.c)
-        .multiplyScalar(lambda * wC),
-    );
+    const scaleC = lambda * wC;
+    c.x += gradientCX * scaleC;
+    c.y += gradientCY * scaleC;
+    c.z += gradientCZ * scaleC;
 
-    d.add(
-      this.tempVector.copy(gradients.d)
-        .multiplyScalar(lambda * wD),
-    );
+    const scaleD = lambda * wD;
+    d.x += gradientDX * scaleD;
+    d.y += gradientDY * scaleD;
+    d.z += gradientDZ * scaleD;
   }
 }

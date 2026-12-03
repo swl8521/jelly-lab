@@ -127,6 +127,8 @@ export class PhysicsWorld {
   /** Each body's tetrahedra, which is what "inside this body" is tested against. */
   private readonly bodyTetList: VolumeConstraint[][] = [];
   private readonly tetBounds: number[] = [];
+  /** Box around every tetrahedron of the last `computeTetBounds` call. */
+  private readonly tetUnion = [0, 0, 0, 0, 0, 0];
   private readonly tetCache = new Map<string, VolumeConstraint[]>();
   private readonly bodyDistanceCache = new Map<string, DistanceConstraint[]>();
   private readonly bodyVolumeCache = new Map<string, VolumeConstraint[]>();
@@ -865,9 +867,41 @@ export class PhysicsWorld {
         // Bonded bodies share a component, so their contact is an internal force.
         const external = rootA !== rootB;
 
+        // The box around the second body as it stands now, not the one from the
+        // start of the step: pairs solved before this one have moved it. A
+        // particle further than one diameter outside cannot touch anything in
+        // there, which saves the inner loop over all 64 of them.
+        //
+        // Separating a pair moves the second body too, so the box is measured
+        // again before the next particle whenever that has happened. It is
+        // therefore exact at the moment each particle is tested, and a
+        // particle more than one diameter outside it cannot reach anything in
+        // there however the rest of the pair turns out.
+        let stale = true;
+        let nearMinX = 0, nearMinY = 0, nearMinZ = 0;
+        let nearMaxX = 0, nearMaxY = 0, nearMaxZ = 0;
+
         for (const first of groups[a]) {
+          if (stale) {
+            this.measureGroup(groups[b], this.pairBox);
+            nearMinX = this.pairBox[0] - diameter;
+            nearMinY = this.pairBox[1] - diameter;
+            nearMinZ = this.pairBox[2] - diameter;
+            nearMaxX = this.pairBox[3] + diameter;
+            nearMaxY = this.pairBox[4] + diameter;
+            nearMaxZ = this.pairBox[5] + diameter;
+            stale = false;
+          }
+
+          const reach = first.predictedPosition;
+          if (reach.x < nearMinX || reach.x > nearMaxX) continue;
+          if (reach.y < nearMinY || reach.y > nearMaxY) continue;
+          if (reach.z < nearMinZ || reach.z > nearMaxZ) continue;
+
           for (const second of groups[b]) {
             if (!this.separate(first, second, diameter)) continue;
+
+            stale = true;
 
             if (external) {
               // A sleeping body still has to answer for being hit.
@@ -890,12 +924,23 @@ export class PhysicsWorld {
         // another: a particle sitting in a cell of the other lattice is
         // surrounded on all sides, so the pushes cancel and it stays put.
         // Both directions every time: `||` would skip the second.
-        const pushedA = this.pushOutOfBody(
-          groups[a], this.bodyTetList[b], this.bodyCollisionRadiusOf(ids[b]),
-        );
-        const pushedB = this.pushOutOfBody(
-          groups[b], this.bodyTetList[a], this.bodyCollisionRadiusOf(ids[a]),
-        );
+        // Measuring each body's box again is far cheaper than bounding all 162
+        // tetrahedra of the other one. A body whose particles are all outside
+        // the other's box has none inside a tetrahedron of it either, so the
+        // push would find nothing to do.
+        this.measureGroup(groups[b], this.pairBox);
+        const pushedA = this.anyInsideBox(groups[a], this.pairBox)
+          ? this.pushOutOfBody(
+            groups[a], this.bodyTetList[b], this.bodyCollisionRadiusOf(ids[b]),
+          )
+          : false;
+
+        this.measureGroup(groups[a], this.pairBox);
+        const pushedB = this.anyInsideBox(groups[b], this.pairBox)
+          ? this.pushOutOfBody(
+            groups[b], this.bodyTetList[a], this.bodyCollisionRadiusOf(ids[a]),
+          )
+          : false;
         const pushed = pushedA || pushedB;
 
         if (pushed && external) {
@@ -960,20 +1005,23 @@ export class PhysicsWorld {
     if (tets.length === 0) return false;
 
     this.computeTetBounds(tets);
+    const bounds = this.tetBounds;
+    const union = this.tetUnion;
+
+    const insideMinX = union[0];
+    const insideMinY = union[1];
+    const insideMinZ = union[2];
+    const insideMaxX = union[3];
+    const insideMaxY = union[4];
+    const insideMaxZ = union[5];
 
     let centerX = 0;
     let centerY = 0;
     let centerZ = 0;
-
-    for (const tet of tets) {
-      centerX += tet.particleA.predictedPosition.x;
-      centerY += tet.particleA.predictedPosition.y;
-      centerZ += tet.particleA.predictedPosition.z;
-    }
-
-    centerX /= tets.length;
-    centerY /= tets.length;
-    centerZ /= tets.length;
+    // Nothing has moved yet when the first candidate turns up, so working the
+    // centre out there gives the same value as working it out up front - and
+    // most pairs barely overlap, so it is usually never needed at all.
+    let haveCenter = false;
 
     let moved = false;
 
@@ -981,10 +1029,27 @@ export class PhysicsWorld {
       if (intruder.isFixed) continue;
       if (this.bondPartners.has(intruder)) continue;
 
-      const tet = this.findContainingTet(intruder, tets);
-      if (!tet) continue;
-
       const position = intruder.predictedPosition;
+      // Outside the body as a whole: it cannot be inside any one tetrahedron.
+      if (position.x < insideMinX || position.x > insideMaxX) continue;
+      if (position.y < insideMinY || position.y > insideMaxY) continue;
+      if (position.z < insideMinZ || position.z > insideMaxZ) continue;
+
+      if (!haveCenter) {
+        for (const tet of tets) {
+          centerX += tet.particleA.predictedPosition.x;
+          centerY += tet.particleA.predictedPosition.y;
+          centerZ += tet.particleA.predictedPosition.z;
+        }
+
+        centerX /= tets.length;
+        centerY /= tets.length;
+        centerZ /= tets.length;
+        haveCenter = true;
+      }
+
+      const tet = this.findContainingTet(intruder, tets, bounds);
+      if (!tet) continue;
 
       let dx = position.x - centerX;
       let dy = position.y - centerY;
@@ -1029,8 +1094,50 @@ export class PhysicsWorld {
     return moved;
   }
 
+  /** Scratch box for the pair being solved. */
+  private readonly pairBox = [0, 0, 0, 0, 0, 0];
+
+  /** The box around a body's particles as they stand right now. */
+  private measureGroup(group: readonly Particle[], into: number[]): void {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+    for (const particle of group) {
+      const { x, y, z } = particle.predictedPosition;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (z < minZ) minZ = z;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+      if (z > maxZ) maxZ = z;
+    }
+
+    into[0] = minX;
+    into[1] = minY;
+    into[2] = minZ;
+    into[3] = maxX;
+    into[4] = maxY;
+    into[5] = maxZ;
+  }
+
+  private anyInsideBox(group: readonly Particle[], box: readonly number[]): boolean {
+    for (const particle of group) {
+      const { x, y, z } = particle.predictedPosition;
+      if (x < box[0] || x > box[3]) continue;
+      if (y < box[1] || y > box[4]) continue;
+      if (z < box[2] || z > box[5]) continue;
+      return true;
+    }
+
+    return false;
+  }
+
   private computeTetBounds(tets: readonly VolumeConstraint[]): void {
-    this.tetBounds.length = tets.length * 6;
+    const bounds = this.tetBounds;
+    const union = this.tetUnion;
+    bounds.length = tets.length * 6;
+    let unionMinX = Infinity, unionMinY = Infinity, unionMinZ = Infinity;
+    let unionMaxX = -Infinity, unionMaxY = -Infinity, unionMaxZ = -Infinity;
 
     for (let i = 0; i < tets.length; i++) {
       const tet = tets[i];
@@ -1050,18 +1157,33 @@ export class PhysicsWorld {
         if (z > maxZ) maxZ = z;
       }
 
-      this.tetBounds[base] = minX;
-      this.tetBounds[base + 1] = minY;
-      this.tetBounds[base + 2] = minZ;
-      this.tetBounds[base + 3] = maxX;
-      this.tetBounds[base + 4] = maxY;
-      this.tetBounds[base + 5] = maxZ;
+      bounds[base] = minX;
+      bounds[base + 1] = minY;
+      bounds[base + 2] = minZ;
+      bounds[base + 3] = maxX;
+      bounds[base + 4] = maxY;
+      bounds[base + 5] = maxZ;
+
+      if (minX < unionMinX) unionMinX = minX;
+      if (minY < unionMinY) unionMinY = minY;
+      if (minZ < unionMinZ) unionMinZ = minZ;
+      if (maxX > unionMaxX) unionMaxX = maxX;
+      if (maxY > unionMaxY) unionMaxY = maxY;
+      if (maxZ > unionMaxZ) unionMaxZ = maxZ;
     }
+
+    union[0] = unionMinX;
+    union[1] = unionMinY;
+    union[2] = unionMinZ;
+    union[3] = unionMaxX;
+    union[4] = unionMaxY;
+    union[5] = unionMaxZ;
   }
 
   private findContainingTet(
     particle: Particle,
     tets: readonly VolumeConstraint[],
+    bounds: readonly number[],
   ): VolumeConstraint | null {
     const { x, y, z } = particle.predictedPosition;
 
@@ -1069,9 +1191,9 @@ export class PhysicsWorld {
       const base = i * 6;
 
       // The box test throws out almost every tetrahedron for a few comparisons.
-      if (x < this.tetBounds[base] || x > this.tetBounds[base + 3]) continue;
-      if (y < this.tetBounds[base + 1] || y > this.tetBounds[base + 4]) continue;
-      if (z < this.tetBounds[base + 2] || z > this.tetBounds[base + 5]) continue;
+      if (x < bounds[base] || x > bounds[base + 3]) continue;
+      if (y < bounds[base + 1] || y > bounds[base + 4]) continue;
+      if (z < bounds[base + 2] || z > bounds[base + 5]) continue;
 
       const tet = tets[i];
       if (tet.containsParticle(particle)) continue;

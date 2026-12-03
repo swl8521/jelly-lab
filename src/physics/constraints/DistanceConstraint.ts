@@ -1,5 +1,4 @@
 import { Particle } from "../Particle";
-import { Vector3 } from "../math/Vector3";
 import { XPBDConstraint } from "./XPBDConstraint";
 
 export class DistanceConstraint extends XPBDConstraint {
@@ -25,8 +24,6 @@ export class DistanceConstraint extends XPBDConstraint {
     this._restLength = value;
   }
 
-  private readonly direction = new Vector3();
-
   constructor(
     particleA: Particle,
     particleB: Particle,
@@ -42,10 +39,12 @@ export class DistanceConstraint extends XPBDConstraint {
     this.particleA = particleA;
     this.particleB = particleB;
 
-    this._restLength = this.direction
-      .copy(particleB.position)
-      .sub(particleA.position)
-      .length();
+    const deltaX = particleB.position.x - particleA.position.x;
+    const deltaY = particleB.position.y - particleA.position.y;
+    const deltaZ = particleB.position.z - particleA.position.z;
+    this._restLength = Math.sqrt(
+      deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ,
+    );
   }
 
   containsParticle(particle: Particle): boolean {
@@ -76,19 +75,26 @@ export class DistanceConstraint extends XPBDConstraint {
     const positionB =
       this.particleB.predictedPosition;
 
-    this.direction
-      .copy(positionB)
-      .sub(positionA);
+    // Scalar, not vector calls: the same arithmetic in the same order, but
+    // this runs 726 times a jelly in every solver iteration.
+    const deltaX = positionB.x - positionA.x;
+    const deltaY = positionB.y - positionA.y;
+    const deltaZ = positionB.z - positionA.z;
 
-    const distance = this.direction.length();
+    const distance = Math.sqrt(
+      deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ,
+    );
 
     if (distance < 1e-8) {
       return;
     }
 
-    const error = distance - this.restLength;
+    const error = distance - this._restLength;
 
-    this.direction.multiplyScalar(1 / distance);
+    const inverseDistance = 1 / distance;
+    const directionX = deltaX * inverseDistance;
+    const directionY = deltaY * inverseDistance;
+    const directionZ = deltaZ * inverseDistance;
 
     const deltaLambda = (-error - alpha * this.lambda) / (totalInverseMass + alpha);
     this.lambda += deltaLambda;
@@ -97,12 +103,13 @@ export class DistanceConstraint extends XPBDConstraint {
     const correctionA = correction * wA;
     const correctionB = correction * wB;
 
-    positionA.x += this.direction.x * correctionA;
-    positionA.y += this.direction.y * correctionA;
-    positionA.z += this.direction.z * correctionA;
+    positionA.x += directionX * correctionA;
+    positionA.y += directionY * correctionA;
+    positionA.z += directionZ * correctionA;
 
-    positionB.x -= this.direction.x * correctionB;
-    positionB.y -= this.direction.y * correctionB;
-    positionB.z -= this.direction.z * correctionB;
+    positionB.x -= directionX * correctionB;
+    positionB.y -= directionY * correctionB;
+    positionB.z -= directionZ * correctionB;
+
   }
 }
