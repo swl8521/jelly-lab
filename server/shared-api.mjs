@@ -8,6 +8,13 @@ const SOCKET_PATH = "/api/shared/socket";
 const MAX_CLIENTS = 32;
 /** A socket holding more than this is not sent another snapshot this tick. */
 const SOCKET_BACKLOG = 256 * 1024;
+/**
+ * One message in four carries the whole of what a client can see; the other
+ * three carry only what is near it. At 20 messages a second that is the far
+ * ring at 5Hz, which is also when a jelly that has gone away stops being
+ * drawn. A room with no far ring sends complete messages throughout.
+ */
+const FULL_EVERY = 4;
 /** A client that has been gone this long loses the jelly it was holding. */
 const ABANDON_MS = 120_000;
 /** A blocked socket may recover; disconnect only when it has not drained for this long. */
@@ -96,6 +103,7 @@ export function createSharedApi(world, options = {}) {
   const tokenBySocket = new Map();
   const lastSeen = new Map();
   let previous = performance.now();
+  let tick = 0;
 
   const timer = setInterval(() => {
     const now = performance.now();
@@ -116,7 +124,8 @@ export function createSharedApi(world, options = {}) {
     world.advance(Math.min((now - previous) / 1000, 0.1));
     previous = now;
 
-    const snapshots = world.snapshotsByCell(cellByClient.values());
+    const whole = tick++ % FULL_EVERY === 0;
+    const snapshots = world.snapshotsByCell(cellByClient.values(), !whole);
     // A cell is turned into a message once, and only into the forms somebody
     // in it is actually waiting for.
     const text = new Map();

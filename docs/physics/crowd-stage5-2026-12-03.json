@@ -1,0 +1,78 @@
+{
+  "timestamp": "2026-12-03T11:16:41.640Z",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "node": "v22.14.0",
+  "conditions": {
+    "counts": [
+      4,
+      8,
+      16,
+      20,
+      24,
+      28
+    ],
+    "steps": 300,
+    "warmup": 60,
+    "shown": 24,
+    "near": 8,
+    "physicsHz": 60,
+    "snapshotHz": 20,
+    "budgetMs": 16.667,
+    "layout": "한 셀 안에 맞닿게"
+  },
+  "results": {
+    "crowding": [
+      {
+        "count": 4,
+        "fitsInOneCell": true,
+        "meanMs": 1.5715,
+        "p95Ms": 2.589,
+        "withinBudget": true
+      },
+      {
+        "count": 8,
+        "fitsInOneCell": true,
+        "meanMs": 2.4787,
+        "p95Ms": 3.4118,
+        "withinBudget": true
+      },
+      {
+        "count": 16,
+        "fitsInOneCell": true,
+        "meanMs": 5.9862,
+        "p95Ms": 7.983,
+        "withinBudget": true
+      },
+      {
+        "count": 20,
+        "fitsInOneCell": true,
+        "meanMs": 7.0551,
+        "p95Ms": 8.6037,
+        "withinBudget": true
+      },
+      {
+        "count": 24,
+        "fitsInOneCell": true,
+        "meanMs": 10.5928,
+        "p95Ms": 13.9353,
+        "withinBudget": true
+      },
+      {
+        "count": 28,
+        "fitsInOneCell": true,
+        "meanMs": 12.1629,
+        "p95Ms": 17.8977,
+        "withinBudget": false
+      }
+    ],
+    "largestCrowdWithinBudget": 24,
+    "defaultCellCapacity": 8,
+    "traffic": {
+      "shown": 24,
+      "near": 8,
+      "everyMessageKiBPerSecond": 199.4,
+      "tieredKiBPerSecond": 101,
+      "saved": 0.493
+    }
+  }
+}

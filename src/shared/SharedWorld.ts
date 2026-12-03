@@ -1,6 +1,6 @@
 import { SimulationSession } from "../engine/SimulationSession";
 import {
-  DEMO_BODY_COLLISION_RADIUS, MAX_DEMO_JELLY_COUNT,
+  DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS, MAX_DEMO_JELLY_COUNT,
 } from "../physics/createDemoSimulation";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
@@ -54,6 +54,12 @@ export interface SharedSnapshot {
   halfExtent?: number;
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
+  /**
+   * This message holds only what is near: whatever it leaves out is still
+   * there, and the viewer keeps the last it was told. Absent on a complete
+   * message, which is also what a room with no far ring always sends.
+   */
+  near?: true;
 }
 
 /** Speed one keyboard push adds, and the most a jelly can be pushed to. */
@@ -129,6 +135,23 @@ export class SharedWorld {
     this.pieces.refill();
   }
 
+  /**
+   * Whether one more jelly in this cell would be one too many.
+   *
+   * The cap is per cell rather than per world: a wide world is cheap, and
+   * what costs is everybody standing in the same place.
+   */
+  private isCellFull(key: string): boolean {
+    let held = 0;
+
+    for (const body of this.session.simulation.bodies) {
+      const centre = centreOf(body.lattice.getParticles());
+      if (cellKeyOf(centre.x, centre.z) === key) held++;
+    }
+
+    return held >= this.bounds.cellCapacity;
+  }
+
   /** The number other clients see for this token, assigned on first sight. */
   ownerNumber(token: string): number {
     const existing = this.ownerNumbers.get(token);
@@ -153,6 +176,10 @@ export class SharedWorld {
   addJelly(token: string): string | null {
     if (this.countOwnedBy(token) >= JELLIES_PER_CLIENT) return null;
     if (this.jellyCount >= this.capacity) return null;
+    // Where the next one lands is where it would be crowding, so the cell is
+    // asked before the body exists rather than adding one and taking it back.
+    const landing = DEMO_JELLY_CENTERS[this.jellyCount];
+    if (landing && this.isCellFull(cellKeyOf(landing.x, landing.z))) return null;
     if (!this.session.addJelly()) return null;
 
     const added = this.session.simulation.bodies.at(-1);
@@ -421,7 +448,14 @@ export class SharedWorld {
       const childScale = scale*DIVISION_FACTOR;
       const radius = DEMO_BODY_COLLISION_RADIUS*childScale;
       const positions = planJellyDivision(parent, radius, this.bounds.halfExtent - 0.02);
-      if (!positions || !this.session.addJelly()) continue;
+      if (!positions) continue;
+      // Dividing is another jelly in this cell, and the cap is about what is
+      // in one place rather than how it got there.
+      // Where the child's middle lands, not its first particle: a corner of a
+      // jelly can sit in the next cell along from the jelly itself.
+      const landing = middleOf(positions[1]);
+      if (this.isCellFull(cellKeyOf(landing.x, landing.z))) continue;
+      if (!this.session.addJelly()) continue;
       const child = this.session.simulation.bodies.at(-1)!;
       const source = parent.lattice.getParticles().map(p => ({ velocity: p.velocity.clone(), inverseMass: p.inverseMass }));
       if (this.grabs.get(owner)?.bodyId === parent.bodyId) this.endGrab(owner);
@@ -475,14 +509,18 @@ export class SharedWorld {
    * sequence per cell would also make a client that walks into another cell
    * drop frames, since the viewer refuses a snapshot older than its latest.
    */
-  snapshotsByCell(cells: Iterable<string>): Map<string, SharedSnapshot> {
+  /**
+   * One payload per cell. `nearOnly` leaves out the far ring, which is sent
+   * in every fourth message instead of every one.
+   */
+  snapshotsByCell(cells: Iterable<string>, nearOnly = false): Map<string, SharedSnapshot> {
     const sequence = ++this.sequence;
     const bodies = this.bodySnapshots();
     const payloads = new Map<string, SharedSnapshot>();
 
     for (const key of new Set(cells)) {
       if (payloads.has(key)) continue;
-      payloads.set(key, this.compose(sequence, bodies, key));
+      payloads.set(key, this.compose(sequence, bodies, key, nearOnly));
     }
 
     return payloads;
@@ -523,10 +561,15 @@ export class SharedWorld {
     sequence: number,
     bodies: readonly { body: SharedBodySnapshot; x: number; z: number }[],
     key?: string,
+    nearOnly = false,
   ): SharedSnapshot {
     // No cell means the whole world, which is what a room small enough to
     // fit in one interest area sends anyway.
     const cell = key === undefined ? null : cellOf(key);
+    // A room whose near radius is its whole sight has no far ring, so there
+    // is nothing to leave out and every message it sends is complete.
+    const partial = nearOnly && this.bounds.nearRadius < this.bounds.interestRadius;
+    const radius = partial ? this.bounds.nearRadius : this.bounds.interestRadius;
 
     const snapshot: SharedSnapshot = {
       version: 4,
@@ -537,17 +580,19 @@ export class SharedWorld {
       stepMs: this.stepMs,
       bodies: cell === null
         ? bodies.map((entry) => entry.body)
-        : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, this.bounds.interestRadius))
+        : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, radius))
             .map((entry) => entry.body),
       pieces: (cell === null
         ? this.pieces.pieces
-        : this.pieces.pieces.filter((piece) => isWithinInterest(cell, piece.x, piece.z, this.bounds.interestRadius))
+        : this.pieces.pieces.filter((piece) => isWithinInterest(cell, piece.x, piece.z, radius))
       ).map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
       divisionAt: this.growth.limit,
       halfExtent: this.bounds.halfExtent,
     };
+
+    if (partial) snapshot.near = true;
 
     return snapshot;
   }
@@ -607,7 +652,8 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
  && (snapshot.divisionAt === undefined || (Number.isFinite(snapshot.divisionAt) && snapshot.divisionAt > 1))
 
  && (snapshot.you === undefined
- || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
+ || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0))
+ && (snapshot.near === undefined || snapshot.near === true);
 }
 
 function nearestParticle(
@@ -633,7 +679,7 @@ function nearestParticle(
 }
 
 /** The middle of a body, which is where it counts as being. */
-function centreOf(particles: readonly Particle[]): { x: number; z: number } {
+function centreOf(particles: readonly { position: Vector3 }[]): { x: number; z: number } {
   let x = 0;
   let z = 0;
 
@@ -643,4 +689,9 @@ function centreOf(particles: readonly Particle[]): { x: number; z: number } {
   }
 
   return { x: x / particles.length, z: z / particles.length };
+}
+
+/** The middle of a set of points, for a body that does not exist yet. */
+function middleOf(positions: readonly Vector3[]): { x: number; z: number } {
+  return centreOf(positions.map((position) => ({ position })));
 }

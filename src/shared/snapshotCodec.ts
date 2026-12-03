@@ -25,6 +25,8 @@ export const MAX_OFFSET = 32.767;
 const HAS_DIVISION = 1;
 const HAS_HALF_EXTENT = 2;
 const HAS_YOU = 4;
+/** This message holds only what is near; the rest is still there. */
+const IS_NEAR = 8;
 
 /** Keeps a body's quantised offsets inside int16 even if one flies off. */
 function clampOffset(value: number): number {
@@ -93,7 +95,8 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
   u8(
     (snapshot.divisionAt === undefined ? 0 : HAS_DIVISION)
  | (snapshot.halfExtent === undefined ? 0 : HAS_HALF_EXTENT)
- | (snapshot.you === undefined ? 0 : HAS_YOU),
+ | (snapshot.you === undefined ? 0 : HAS_YOU)
+ | (snapshot.near === undefined ? 0 : IS_NEAR),
   );
   u32(snapshot.epoch);
   u32(snapshot.sequence);
@@ -252,6 +255,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
     piecesToFull,
     scaleLimit,
   };
+  if ((flags & IS_NEAR) !== 0) snapshot.near = true;
   if (divisionAt !== undefined) snapshot.divisionAt = divisionAt;
   if (halfExtent !== undefined) snapshot.halfExtent = halfExtent;
   if (you !== undefined) snapshot.you = you;

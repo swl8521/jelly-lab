@@ -15,7 +15,8 @@ React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔
 스냅샷은 WebSocket으로 바이트로 받습니다. 소켓이 막힌 망에서는 이벤트 스트림으로 자동
 폴백하며, 그때만 연결 배지에 「텍스트 전송」이 붙습니다.
 전송량 측정은 `npm run transport:benchmark`, 관전자 없는 지역의 계산 비용 측정은
-`npm run cells:benchmark`입니다.
+`npm run cells:benchmark`, 한 곳에 몰렸을 때의 p95와 거리별 갱신 효과는
+`npm run crowd:benchmark`입니다.
 
 서버가 계산하는 젤리 하나를 두 브라우저에서 공유하는 최소 실험은 `/?shared=1`에서 엽니다.
 [공유 서버 실행·확인 방법](docs/SHARED_WORLD.md).

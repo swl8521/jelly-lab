@@ -1,5 +1,6 @@
 import { isSharedSnapshot, type SharedSnapshot } from "./SharedWorld";
 import { decodeSnapshot } from "./snapshotCodec";
+import { mergeSnapshot } from "./snapshotMerge";
 
 /**
  * How the viewer gets snapshots: a socket carrying bytes, or the event stream
@@ -112,6 +113,8 @@ export function connectShared(
   let deliveredHere = false;
   let lastMessage = now();
   let closed = false;
+  /** The last whole snapshot, which a near-only message is filled in from. */
+  let whole: SharedSnapshot | null = null;
 
   const status = (tone: ConnectionTone, text: string) => {
     handlers.onStatus({ tone, text, kind });
@@ -121,7 +124,10 @@ export function connectShared(
     lastMessage = now();
     deliveredHere = true;
     if (kind === "socket") socketProven = true;
-    handlers.onSnapshot(snapshot, kind);
+    // Above this, every snapshot is complete: that a far jelly was last
+    // mentioned three messages ago is the transport's business.
+    whole = mergeSnapshot(whole, snapshot);
+    handlers.onSnapshot(whole, kind);
     status("live", "연결됨");
   };
 
@@ -137,6 +143,8 @@ export function connectShared(
     drop();
     deliveredHere = false;
     lastMessage = now();
+    // A new connection is told the room again; nothing carries over.
+    whole = null;
 
     if (socketAllowed && openSocket) {
       kind = "socket";

@@ -29,6 +29,26 @@ export interface WorldBounds {
    * this project started with sends everything to everyone as it always did.
    */
   readonly interestRadius: number;
+  /**
+   * How far from a client the world is sent at the full rate.
+   *
+   * Between this and `interestRadius` a body is still sent, but only in every
+   * fourth message: a jelly at the edge of sight wobbling a fifth as often is
+   * not what anyone is looking at. The default equals `interestRadius`, so
+   * the room this project started with has no far ring at all and every
+   * message it sends is complete.
+   */
+  readonly nearRadius: number;
+  /**
+   * How many jellies one cell may hold.
+   *
+   * A world can be made as wide as you like, but what costs is how many
+   * bodies end up in the same place: everyone crowding one spot is the worst
+   * case for both the solver and the payload. This caps that spot rather than
+   * the world. The default equals the room's own cap, so the arena behaves as
+   * it always has.
+   */
+  readonly cellCapacity: number;
 }
 
 /** The arena this project started with, and still the default room. */
@@ -48,6 +68,8 @@ export interface WorldBoundsOptions {
   ceiling?: number;
   coordinateLimit?: number;
   interestRadius?: number;
+  nearRadius?: number;
+  cellCapacity?: number;
 }
 
 /**
@@ -56,6 +78,16 @@ export interface WorldBoundsOptions {
  * single interest area.
  */
 export const DEFAULT_INTEREST_RADIUS = 24;
+
+/**
+ * How many jellies one cell holds by default: the whole room's cap, so the
+ * single-cell arena is not made stricter than it was.
+ *
+ * Written out rather than read from `MAX_DEMO_JELLY_COUNT`, which lives in a
+ * module that reads this one - a cycle would leave it undefined here at load.
+ * worldBounds.test.ts keeps the two in step.
+ */
+export const DEFAULT_CELL_CAPACITY = 8;
 
 export function coordinateLimitFor(halfExtent: number): number {
   return Math.max(MIN_COORDINATE_LIMIT, halfExtent * 2);
@@ -90,12 +122,26 @@ export function createWorldBounds(
     throw new Error("Interest radius must be a finite positive number");
   }
 
+  const nearRadius = options.nearRadius ?? interestRadius;
+
+  if (!Number.isFinite(nearRadius) || nearRadius <= 0 || nearRadius > interestRadius) {
+    throw new Error("Near radius must be a finite positive number no larger than the interest radius");
+  }
+
+  const cellCapacity = options.cellCapacity ?? DEFAULT_CELL_CAPACITY;
+
+  if (!Number.isInteger(cellCapacity) || cellCapacity < 1) {
+    throw new Error("Cell capacity must be a whole number of at least one");
+  }
+
   return {
     halfExtent,
     walls: options.walls ?? true,
     ceiling,
     coordinateLimit,
     interestRadius,
+    nearRadius,
+    cellCapacity,
   };
 }
 

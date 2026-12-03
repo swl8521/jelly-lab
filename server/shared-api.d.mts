@@ -7,8 +7,11 @@ export function createSharedApi(
     snapshot(you?: number, cell?: string): unknown;
     /** Which interest cell a client is in, so it is sent the world near it. */
     cellKeyOf(token: string): string;
-    /** One payload per cell, shared by everyone standing in that cell. */
-    snapshotsByCell(cells: Iterable<string>): Map<string, unknown>;
+    /**
+     * One payload per cell, shared by everyone standing in that cell.
+     * `nearOnly` leaves out the far ring, which goes in every fourth message.
+     */
+    snapshotsByCell(cells: Iterable<string>, nearOnly?: boolean): Map<string, unknown>;
     /**
      * Where the watchers are, so the rest of the world can stop. Optional:
      * a room from before this does not stop, which is how it behaved.
