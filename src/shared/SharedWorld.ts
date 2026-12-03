@@ -3,6 +3,7 @@ import {
   DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT, MAX_DEMO_JELLY_COUNT,
 } from "../physics/createDemoSimulation";
 import { JellyGrowth } from "../physics/JellyGrowth";
+import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
 import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
@@ -17,7 +18,7 @@ export interface SharedBodySnapshot {
   positions: number[];
   /** Edge length relative to the size it was built at. */
   scale: number;
-  /** Morsels this jelly has eaten. */
+  /** Morsels eaten since creation or its latest division. */
   fed: number;
 }
 
@@ -35,6 +36,8 @@ export interface SharedSnapshot {
   piecesToFull: number;
   /** The widest a jelly in this room may get, along one edge. */
   scaleLimit: number;
+  /** Capability marker: absent on a running server from before automatic division. */
+  divisionAt?: number;
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
 }
@@ -43,7 +46,7 @@ export interface SharedSnapshot {
 const PUSH_SPEED = 0.45;
 const MAX_PUSH_SPEED = 4;
 
-/** Jellies a single client may hold. One keeps the room usable for everyone. */
+/** Manually added starter jellies per client. Automatic division may exceed this, within the room cap. */
 export const JELLIES_PER_CLIENT = 1;
 
 /**
@@ -54,7 +57,10 @@ export const JELLIES_PER_CLIENT = 1;
  * are what other clients see, so a token is never broadcast.
  */
 export class SharedWorld {
-  private readonly session = new SimulationSession();
+  private readonly session: SimulationSession;
+  private get capacity(): number {
+    return MAX_DEMO_JELLY_COUNT;
+  }
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<string, { bodyId: string; constraint: GrabConstraint }>();
   private readonly colorByBody = new Map<string, number>();
@@ -72,6 +78,7 @@ export class SharedWorld {
    * so two rooms only behave alike if they scatter them alike.
    */
   constructor(options: { random?: () => number } = {}) {
+    this.session = new SimulationSession();
     this.pieces = new JellyPieces({
       extent: DEMO_WALL_HALF_EXTENT - 2,
       random: options.random,
@@ -110,7 +117,7 @@ export class SharedWorld {
   /** Adds a jelly for this token. Null when the room or the client is full. */
   addJelly(token: string): string | null {
     if (this.countOwnedBy(token) >= JELLIES_PER_CLIENT) return null;
-    if (this.jellyCount >= MAX_DEMO_JELLY_COUNT) return null;
+    if (this.jellyCount >= this.capacity) return null;
     if (!this.session.addJelly()) return null;
 
     const added = this.session.simulation.bodies.at(-1);
@@ -131,19 +138,26 @@ export class SharedWorld {
 
     for (const [bodyId, owner] of [...this.ownerByBody]) {
       if (owner !== token) continue;
-
-      const index = this.session.simulation.bodies.findIndex(
-        (body) => body.bodyId === bodyId,
-      );
-      if (index === -1 || !this.session.removeJelly(index)) continue;
-
-      this.ownerByBody.delete(bodyId);
-      this.colorByBody.delete(bodyId);
-      this.growth.forget(bodyId);
-      removed++;
+      if (this.dropBody(bodyId)) removed++;
     }
 
     return removed;
+  }
+
+  /** Takes one jelly out of the room and forgets everything held about it. */
+  private dropBody(bodyId: string): boolean {
+    const index = this.session.simulation.bodies.findIndex(
+      (body) => body.bodyId === bodyId,
+    );
+    if (index === -1 || !this.session.removeJelly(index)) return false;
+
+    for (const [owner, grab] of this.grabs) {
+      if (grab.bodyId === bodyId) this.endGrab(owner);
+    }
+    this.ownerByBody.delete(bodyId);
+    this.colorByBody.delete(bodyId);
+    this.growth.forget(bodyId);
+    return true;
   }
 
   /**
@@ -157,8 +171,8 @@ export class SharedWorld {
   push(token: string, x: number, z: number): boolean {
     if (![x, z].every(Number.isFinite)) return false;
 
-    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
-    if (bodyId === undefined) return false;
+    const bodyIds = [...this.ownerByBody].filter(([, owner]) => owner === token).map(([id]) => id);
+    if (bodyIds.length === 0) return false;
 
     const length = Math.hypot(x, z);
     if (length === 0) return false;
@@ -168,19 +182,20 @@ export class SharedWorld {
     const dz = (z / length) * PUSH_SPEED;
     const world = this.session.simulation.world;
 
-    for (const particle of world.getBodyParticles(bodyId)) {
-      particle.velocity.x += dx;
-      particle.velocity.z += dz;
+    for (const bodyId of bodyIds) {
+      for (const particle of world.getBodyParticles(bodyId)) {
+        particle.velocity.x += dx;
+        particle.velocity.z += dz;
 
       // Held keys would otherwise pile up into a jelly nobody can catch.
-      const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
-      if (speed <= MAX_PUSH_SPEED) continue;
+        const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
+        if (speed <= MAX_PUSH_SPEED) continue;
 
-      particle.velocity.x *= MAX_PUSH_SPEED / speed;
-      particle.velocity.z *= MAX_PUSH_SPEED / speed;
+        particle.velocity.x *= MAX_PUSH_SPEED / speed;
+        particle.velocity.z *= MAX_PUSH_SPEED / speed;
+      }
+      world.wakeBody(bodyId);
     }
-
-    world.wakeBody(bodyId);
     return true;
   }
 
@@ -188,11 +203,11 @@ export class SharedWorld {
   setColor(token: string, color: number): boolean {
     if (!Number.isSafeInteger(color) || color < 0 || color > 0xffffff) return false;
 
-    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
-    if (bodyId === undefined) return false;
-
-    this.colorByBody.set(bodyId, color);
-    return true;
+    let painted = false;
+    for (const [id, owner] of this.ownerByBody) if (owner === token) {
+      this.colorByBody.set(id, color); painted = true;
+    }
+    return painted;
   }
 
   /**
@@ -206,7 +221,18 @@ export class SharedWorld {
   beginGrab(token: string, point: { x: number; y: number; z: number }): boolean {
     if (!isInsideRoom(point)) return false;
 
-    const bodyId = [...this.ownerByBody].find(([, owner]) => owner === token)?.[0];
+    // After division, choose the owned surface nearest the actual click rather than the first body.
+    let bodyId: string | undefined;
+    let closest = Infinity;
+    for (const [id, owner] of this.ownerByBody) if (owner === token) {
+      const candidate = nearestParticle(this.session.simulation.world.getBodyParticles(id), point);
+      if (!candidate) continue;
+      const distance = Math.hypot(candidate.position.x-point.x, candidate.position.y-point.y, candidate.position.z-point.z);
+      if (distance < closest) {
+        closest = distance;
+        bodyId = id;
+      }
+    }
     if (bodyId === undefined) return false;
 
     this.endGrab(token);
@@ -282,6 +308,42 @@ export class SharedWorld {
 
     for (const bodyId of fed) this.growth.addVolume(bodyId, this.pieces.volumeFraction);
     if (fed.length > 0) this.pieces.refill();
+    this.divideFullJellies();
+  }
+
+  /** Runs outside solver iteration; each completed 2x body becomes two equal-volume owned bodies. */
+  private divideFullJellies(): void {
+    for (const parent of [...this.session.simulation.bodies]) {
+      if (this.jellyCount >= this.capacity) break;
+      const scale = this.growth.scaleOf(parent.bodyId);
+      if (scale < this.growth.limit) continue;
+      const owner = this.ownerByBody.get(parent.bodyId);
+      if (!owner) continue;
+      const childScale = scale*DIVISION_FACTOR;
+      const radius = DEMO_BODY_COLLISION_RADIUS*childScale;
+      const positions = planJellyDivision(parent, radius, DEMO_WALL_HALF_EXTENT-0.02);
+      if (!positions || !this.session.addJelly()) continue;
+      const child = this.session.simulation.bodies.at(-1)!;
+      const source = parent.lattice.getParticles().map(p => ({ velocity: p.velocity.clone(), inverseMass: p.inverseMass }));
+      if (this.grabs.get(owner)?.bodyId === parent.bodyId) this.endGrab(owner);
+      this.growth.add(child.bodyId, child);
+      this.growth.rebase(parent.bodyId, childScale);
+      this.growth.rebase(child.bodyId, childScale);
+      [parent, child].forEach((body, side) => {
+        body.lattice.getParticles().forEach((p, i) => {
+          p.position.copy(positions[side][i]);
+          p.previousPosition.copy(p.position);
+          p.predictedPosition.copy(p.position);
+          p.velocity.copy(source[i].velocity);
+          p.inverseMass = source[i].inverseMass*2;
+        });
+        this.session.simulation.world.setBodyCollisionRadius(body.bodyId, radius);
+        this.session.simulation.world.wakeBody(body.bodyId);
+      });
+      this.ownerByBody.set(child.bodyId, owner);
+      const color = this.colorByBody.get(parent.bodyId);
+      if (color !== undefined) this.colorByBody.set(child.bodyId, color);
+    }
   }
 
   snapshot(you?: number): SharedSnapshot {
@@ -311,6 +373,7 @@ export class SharedWorld {
       pieces: this.pieces.pieces.map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
+      divisionAt: this.growth.limit,
     };
 
     if (you !== undefined) snapshot.you = you;
@@ -323,13 +386,13 @@ function isBody(value: unknown): value is SharedBodySnapshot {
   const body = value as SharedBodySnapshot;
 
   return typeof body.id === "string" && body.id.length > 0 && body.id.length < 64
-    && Number.isSafeInteger(body.owner) && body.owner >= 0
-    && (body.color === null
-      || (Number.isSafeInteger(body.color) && body.color >= 0 && body.color <= 0xffffff))
-    && Array.isArray(body.positions) && body.positions.length === 192
-    && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000)
-    && Number.isFinite(body.scale) && body.scale >= 1 && body.scale <= 16
-    && Number.isSafeInteger(body.fed) && body.fed >= 0;
+ && Number.isSafeInteger(body.owner) && body.owner >= 0
+ && (body.color === null
+ || (Number.isSafeInteger(body.color) && body.color >= 0 && body.color <= 0xffffff))
+ && Array.isArray(body.positions) && body.positions.length === 192
+ && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000)
+ && Number.isFinite(body.scale) && body.scale >= 1 && body.scale <= 16
+ && Number.isSafeInteger(body.fed) && body.fed >= 0;
 }
 
 function isPiece(value: unknown): value is JellyPiece {
@@ -337,7 +400,7 @@ function isPiece(value: unknown): value is JellyPiece {
   const piece = value as JellyPiece;
 
   return Number.isSafeInteger(piece.id) && piece.id > 0
-    && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
+ && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
 }
 
 export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
@@ -345,18 +408,20 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
   const snapshot = value as SharedSnapshot;
 
   return snapshot.version === 4
-    && [snapshot.epoch, snapshot.sequence, snapshot.step]
+ && [snapshot.epoch, snapshot.sequence, snapshot.step]
       .every((n) => Number.isSafeInteger(n) && n >= 0)
-    && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
-    && Array.isArray(snapshot.bodies)
-    && snapshot.bodies.length <= MAX_DEMO_JELLY_COUNT
-    && snapshot.bodies.every(isBody)
-    && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
-    && snapshot.pieces.every(isPiece)
-    && Number.isSafeInteger(snapshot.piecesToFull) && snapshot.piecesToFull > 0
-    && Number.isFinite(snapshot.scaleLimit) && snapshot.scaleLimit >= 1
-    && (snapshot.you === undefined
-      || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
+ && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
+ && Array.isArray(snapshot.bodies)
+ && snapshot.bodies.length <= MAX_DEMO_JELLY_COUNT
+ && snapshot.bodies.every(isBody)
+ && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
+ && snapshot.pieces.every(isPiece)
+ && Number.isSafeInteger(snapshot.piecesToFull) && snapshot.piecesToFull > 0
+ && Number.isFinite(snapshot.scaleLimit) && snapshot.scaleLimit >= 1
+ && (snapshot.divisionAt === undefined || (Number.isFinite(snapshot.divisionAt) && snapshot.divisionAt > 1))
+
+ && (snapshot.you === undefined
+ || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
 }
 
 /**
@@ -370,8 +435,8 @@ function isInsideRoom(point: { x: number; y: number; z: number }): boolean {
   const limit = DEMO_WALL_HALF_EXTENT;
 
   return [point.x, point.y, point.z].every(Number.isFinite)
-    && Math.abs(point.x) <= limit && Math.abs(point.z) <= limit
-    && point.y >= 0 && point.y <= limit;
+ && Math.abs(point.x) <= limit && Math.abs(point.z) <= limit
+ && point.y >= 0 && point.y <= limit;
 }
 
 function nearestParticle(

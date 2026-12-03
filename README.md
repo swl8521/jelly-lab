@@ -1,5 +1,9 @@
 # Jelly Lab
 
+공유방 젤리는 크기 2배에 도달하면 같은 소유자의 두 젤리로 분할됩니다.
+[동작과 확인 방법](docs/JELLY_DIVISION.md) · 로컬 구현, 사용자 확인 대기.
+젤리 개수별 서버 물리 부하는 `npm run load:benchmark`로 비교합니다. [측정 결과와 한계](docs/LOAD_CAPACITY.md).
+
 React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔버로 격자 입자의 거리와 체적을 계산하고,
 격자 바인딩으로 표면 메시를 변형합니다.
 

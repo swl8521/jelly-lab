@@ -187,6 +187,7 @@ export default function SharedViewer() {
   const connected = status.tone === "live";
   const mine = you !== null && snapshot?.bodies.some((body) => body.owner === you);
   const myBody = you === null ? undefined : snapshot?.bodies.find((body) => body.owner === you);
+  const myBodies = you === null ? [] : snapshot?.bodies.filter((body) => body.owner === you) ?? [];
   const myColor = you === null ? null : jellyAppearanceOf(you - 1);
 
   async function paint(color: number) {
@@ -238,7 +239,7 @@ export default function SharedViewer() {
           젤리 추가
         </button>
         <button type="button" onClick={() => changeJelly("DELETE")} disabled={!connected || !mine}>
-          젤리 빼기
+          {myBodies.length > 1 ? "내 젤리 모두 빼기" : "젤리 빼기"}
         </button>
       </div>
       {myColor && (

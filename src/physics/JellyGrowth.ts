@@ -53,6 +53,17 @@ export class JellyGrowth {
     this.growing.delete(bodyId);
   }
 
+  /** Rebase after a topology change. Caller moves particles to match the new rest size atomically. */
+  rebase(bodyId: string, scale: number): void {
+    if (!Number.isFinite(scale) || scale < 1 || scale > this.maxScale) throw new Error("Invalid rebased scale");
+    const state = this.growing.get(bodyId);
+    if (!state) throw new Error("Unknown growing body");
+    scaleRest(state.body, scale / state.applied);
+    state.applied = scale;
+    state.wanted = scale;
+    state.fed = 0;
+  }
+
   clear(): void {
     this.growing.clear();
   }
