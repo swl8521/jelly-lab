@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 const COOKIE = "jelly_client";
 /** A client that has been gone this long loses the jelly it was holding. */
 const ABANDON_MS = 120_000;
+/** A blocked socket may recover; disconnect only when it has not drained for this long. */
+const DRAIN_TIMEOUT_MS = 10_000;
 
 /** Reads a small JSON body. Anything larger than a point is refused. */
 async function readBody(request) {
@@ -58,6 +60,8 @@ function readToken(request) {
 export function createSharedApi(world, options = {}) {
   const adminToken = options.adminToken ?? process.env.JELLY_ADMIN_TOKEN ?? "";
   const clients = new Set();
+  /** When a client's socket first refused more data, so a stall can be told from a pause. */
+  const blockedSince = new Map();
   const lastSeen = new Map();
   let previous = performance.now();
 
@@ -69,10 +73,15 @@ export function createSharedApi(world, options = {}) {
     const message = `data: ${JSON.stringify(world.snapshot())}\n\n`;
 
     for (const client of clients) {
-      if (!client.write(message)) {
-        clients.delete(client);
-        client.destroy();
+      const blockedAt = blockedSince.get(client);
+      if (blockedAt !== undefined) {
+        // A false write means the current frame WAS accepted, but more should
+        // wait. Keeping no backlog is the point: once the socket drains, the
+        // next tick sends only the newest snapshot.
+        if (now - blockedAt > DRAIN_TIMEOUT_MS) client.destroy();
+        continue;
       }
+      send(client, message, now);
     }
 
     // Jellies whose owner has been away too long are released, or the room
@@ -89,6 +98,10 @@ export function createSharedApi(world, options = {}) {
   function sameOrigin(request, action) {
     return request.headers["x-jelly-action"] === action
       && request.headers["sec-fetch-site"] !== "cross-site";
+  }
+
+  function send(response, message, now = performance.now()) {
+    if (!response.write(message)) blockedSince.set(response, now);
   }
 
   function touch(token) {
@@ -124,12 +137,17 @@ export function createSharedApi(world, options = {}) {
 
         touch(token);
         response.writeHead(200, headers);
+        clients.add(response);
+        response.on("drain", () => blockedSince.delete(response));
+        response.on("close", () => {
+          clients.delete(response);
+          blockedSince.delete(response);
+        });
         // Only this client is told its own number.
-        response.write(
+        send(
+          response,
           `retry: 1000\ndata: ${JSON.stringify(world.snapshot(world.ownerNumber(token)))}\n\n`,
         );
-        clients.add(response);
-        response.on("close", () => clients.delete(response));
         return true;
       }
 
@@ -269,6 +287,7 @@ export function createSharedApi(world, options = {}) {
       clearInterval(timer);
       for (const client of clients) client.end();
       clients.clear();
+      blockedSince.clear();
       lastSeen.clear();
     },
   };
