@@ -15,6 +15,7 @@ import { readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
 import { DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
+import { DEFAULT_WORLD_HALF_EXTENT, MAX_WORLD_HALF_EXTENT } from "../physics/WorldBounds";
 import { TONE_MAPPING_EXPOSURE } from "../objects/colorPreview";
 import { ParticleVisualizer } from "../objects/ParticleVisualizer";
 import { SimulationSession } from "./SimulationSession";
@@ -75,6 +76,10 @@ export class SceneManager {
     this.attachPointer();
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
+    // A server from before the size was sent means the arena, which is what
+    // this starts as.
+    if (snapshot.halfExtent !== undefined) this.setWorldHalfExtent(snapshot.halfExtent);
+
     const world = `${snapshot.epoch}:${snapshot.bodies.map((body) => body.id).join(",")}`;
     if (world !== this.soundWorld) { this.resetSound(); this.soundWorld = world; }
     this.sharedBuffer?.push(snapshot, performance.now());
@@ -184,7 +189,21 @@ export class SceneManager {
    * a 45 degree lens needs about twice its half-width, so three times leaves
    * room to look at it from a corner as well.
    */
-  private readonly viewDistance = DEMO_WALL_HALF_EXTENT * 3;
+  /**
+   * How big the world being drawn is. The lab is always the arena; the shared
+   * room tells the viewer its own size, which is why this is not a constant.
+   */
+  private worldHalfExtent = DEFAULT_WORLD_HALF_EXTENT;
+  /** How far the camera may back away. */
+  private get viewDistance(): number {
+    return this.worldHalfExtent * 3;
+  }
+  /** Rebuilt when the world changes size. */
+  private ground: THREE.Mesh | null = null;
+  private walls: THREE.Mesh[] = [];
+  /** Shared by the four rim pieces, so resizing does not leave one behind. */
+  private wallMaterial: THREE.MeshStandardMaterial | null = null;
+  private sun: THREE.DirectionalLight | null = null;
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
@@ -223,7 +242,7 @@ export class SceneManager {
     // or a zoomed-out room fades into the background colour.
     this.scene.fog = new THREE.Fog(
       0xeef1f4,
-      DEMO_WALL_HALF_EXTENT * 1.7,
+      this.worldHalfExtent * 1.7,
       this.viewDistance * 2.5,
     );
 
@@ -317,7 +336,7 @@ export class SceneManager {
    */
   private clampView(): void {
     const target = this.controls.target;
-    const limit = DEMO_WALL_HALF_EXTENT;
+    const limit = this.worldHalfExtent;
 
     target.x = Math.min(limit, Math.max(-limit, target.x));
     target.z = Math.min(limit, Math.max(-limit, target.z));
@@ -944,15 +963,10 @@ export class SceneManager {
     // Shadow camera
     // Covers the whole arena: a box smaller than the floor leaves the jellies
     // near the rim with no shadow at all.
-    const shadowReach = DEMO_WALL_HALF_EXTENT + 2;
-    directionalLight.shadow.camera.left = -shadowReach;
-    directionalLight.shadow.camera.right = shadowReach;
-    directionalLight.shadow.camera.top = shadowReach;
-    directionalLight.shadow.camera.bottom = -shadowReach;
     directionalLight.shadow.camera.near = 0.5;
-    directionalLight.shadow.camera.far = DEMO_WALL_HALF_EXTENT * 3 + 10;
-
     directionalLight.shadow.normalBias = 0.02;
+    this.sun = directionalLight;
+    this.applyShadowReach();
 
     this.scene.add(directionalLight);
 
@@ -967,11 +981,17 @@ export class SceneManager {
    * a full-height box would sit between the camera and the jellies.
    */
   private setupWalls(): void {
-    const limit = DEMO_WALL_HALF_EXTENT;
+    for (const wall of this.walls) {
+      this.scene.remove(wall);
+      wall.geometry.dispose();
+    }
+    this.walls = [];
+
+    const limit = this.worldHalfExtent;
     const height = 1.2;
     const thickness = 0.12;
 
-    const material = new THREE.MeshStandardMaterial({
+    const material = this.wallMaterial ?? new THREE.MeshStandardMaterial({
       color: 0x8d9bb0,
       roughness: 0.85,
       metalness: 0,
@@ -979,6 +999,7 @@ export class SceneManager {
       opacity: 0.35,
       envMapIntensity: 0.2,
     });
+    this.wallMaterial = material;
 
     const sides: [number, number, number, number, number][] = [
       [limit * 2 + thickness * 2, height, thickness, 0, -limit],
@@ -994,14 +1015,21 @@ export class SceneManager {
       );
       wall.position.set(x, tall / 2, z);
       wall.receiveShadow = true;
+      this.walls.push(wall);
       this.scene.add(wall);
     }
   }
 
   private setupGround(): void {
     // Reaches past the rim, so a zoomed-out view does not end in empty space.
-    const side = DEMO_WALL_HALF_EXTENT * 2 + 6;
+    const side = this.worldHalfExtent * 2 + 6;
     const geometry = new THREE.PlaneGeometry(side, side);
+
+    if (this.ground) {
+      this.ground.geometry.dispose();
+      this.ground.geometry = geometry;
+      return;
+    }
 
     const material = new THREE.MeshStandardMaterial({
       color: 0x68788c,
@@ -1015,7 +1043,54 @@ export class SceneManager {
     ground.position.y = 0;
     ground.receiveShadow = true;
 
+    this.ground = ground;
     this.scene.add(ground);
+  }
+
+  private applyShadowReach(): void {
+    if (!this.sun) return;
+
+    // Covers the whole arena: a box smaller than the floor leaves the jellies
+    // near the rim with no shadow at all.
+    const reach = this.worldHalfExtent + 2;
+    const shadow = this.sun.shadow.camera;
+    shadow.left = -reach;
+    shadow.right = reach;
+    shadow.top = reach;
+    shadow.bottom = -reach;
+    shadow.far = this.worldHalfExtent * 3 + 10;
+    shadow.updateProjectionMatrix();
+  }
+
+  /**
+   * Draws the world the server is running rather than the one this build was
+   * compiled with. Everything that used to read the arena constant - fog, the
+   * ground, the rim, the shadow box and how far the camera may go - follows
+   * from here.
+   */
+  setWorldHalfExtent(value: number): void {
+    if (
+      !Number.isFinite(value) || value <= 0 || value > MAX_WORLD_HALF_EXTENT
+      || value === this.worldHalfExtent
+    ) {
+      return;
+    }
+
+    this.worldHalfExtent = value;
+
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = value * 1.7;
+      this.scene.fog.far = this.viewDistance * 2.5;
+    }
+
+    this.camera.far = Math.max(100, this.viewDistance * 3);
+    this.camera.updateProjectionMatrix();
+    this.controls.maxDistance = this.viewDistance;
+
+    this.setupGround();
+    this.setupWalls();
+    this.applyShadowReach();
+    this.clampView();
   }
 }
 

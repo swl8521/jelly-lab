@@ -1,10 +1,14 @@
 import { SimulationSession } from "../engine/SimulationSession";
 import {
-  DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT, MAX_DEMO_JELLY_COUNT,
+  DEMO_BODY_COLLISION_RADIUS, MAX_DEMO_JELLY_COUNT,
 } from "../physics/createDemoSimulation";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { DIVISION_FACTOR, planJellyDivision } from "../physics/JellyDivision";
 import { JellyPieces, type JellyPiece } from "../physics/JellyPieces";
+import {
+  DEFAULT_WORLD_BOUNDS, MAX_WORLD_HALF_EXTENT, coordinateLimitFor, isInsideWorld,
+  type WorldBounds,
+} from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { Vector3 } from "../physics/math/Vector3";
 import type { Particle } from "../physics/Particle";
@@ -38,6 +42,12 @@ export interface SharedSnapshot {
   scaleLimit: number;
   /** Capability marker: absent on a running server from before automatic division. */
   divisionAt?: number;
+  /**
+   * Half the width of the world, so the viewer draws the room the server is
+   * actually running. Capability marker: absent on a server from before the
+   * size became a variable, and the default arena is assumed then.
+   */
+  halfExtent?: number;
   /** Only in the first message to a client: which owner number it is. */
   you?: number;
 }
@@ -57,6 +67,8 @@ export const JELLIES_PER_CLIENT = 1;
  * are what other clients see, so a token is never broadcast.
  */
 export class SharedWorld {
+  /** How big this world is. Everything that used to read a constant asks it. */
+  readonly bounds: WorldBounds;
   private readonly session: SimulationSession;
   private get capacity(): number {
     return MAX_DEMO_JELLY_COUNT;
@@ -75,14 +87,21 @@ export class SharedWorld {
 
   /**
    * `random` is for tests: where the morsels land decides which jelly grows,
-   * so two rooms only behave alike if they scatter them alike.
+   * so two rooms only behave alike if they scatter them alike. `bounds` is
+   * how big the world is; it defaults to the arena the room has always had.
    */
-  constructor(options: { random?: () => number } = {}) {
+  constructor(options: { random?: () => number; bounds?: WorldBounds } = {}) {
+    this.bounds = options.bounds ?? DEFAULT_WORLD_BOUNDS;
     this.session = new SimulationSession();
     this.pieces = new JellyPieces({
-      extent: DEMO_WALL_HALF_EXTENT - 2,
+      // Morsels stay off the rim, where a jelly cannot reach past the wall.
+      extent: Math.max(1, this.bounds.halfExtent - 2),
       random: options.random,
     });
+
+    const world = this.session.simulation.world;
+    world.wallHalfExtent = this.bounds.halfExtent;
+    world.wallCollisionEnabled = this.bounds.walls;
 
     // The room is elastic jelly: they bump into each other and do not stick.
     // The factory leaves bonding on, and unlike the lab there is no material
@@ -219,7 +238,7 @@ export class SharedWorld {
    * gets held.
    */
   beginGrab(token: string, point: { x: number; y: number; z: number }): boolean {
-    if (!isInsideRoom(point)) return false;
+    if (!isInsideWorld(this.bounds, point)) return false;
 
     // After division, choose the owned surface nearest the actual click rather than the first body.
     let bodyId: string | undefined;
@@ -253,7 +272,7 @@ export class SharedWorld {
   }
 
   moveGrab(token: string, point: { x: number; y: number; z: number }): boolean {
-    if (!isInsideRoom(point)) return false;
+    if (!isInsideWorld(this.bounds, point)) return false;
 
     const grab = this.grabs.get(token);
     if (!grab) return false;
@@ -321,7 +340,7 @@ export class SharedWorld {
       if (!owner) continue;
       const childScale = scale*DIVISION_FACTOR;
       const radius = DEMO_BODY_COLLISION_RADIUS*childScale;
-      const positions = planJellyDivision(parent, radius, DEMO_WALL_HALF_EXTENT-0.02);
+      const positions = planJellyDivision(parent, radius, this.bounds.halfExtent - 0.02);
       if (!positions || !this.session.addJelly()) continue;
       const child = this.session.simulation.bodies.at(-1)!;
       const source = parent.lattice.getParticles().map(p => ({ velocity: p.velocity.clone(), inverseMass: p.inverseMass }));
@@ -374,6 +393,7 @@ export class SharedWorld {
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
       divisionAt: this.growth.limit,
+      halfExtent: this.bounds.halfExtent,
     };
 
     if (you !== undefined) snapshot.you = you;
@@ -381,7 +401,7 @@ export class SharedWorld {
   }
 }
 
-function isBody(value: unknown): value is SharedBodySnapshot {
+function isBody(value: unknown, limit: number): value is SharedBodySnapshot {
   if (!value || typeof value !== "object") return false;
   const body = value as SharedBodySnapshot;
 
@@ -390,22 +410,36 @@ function isBody(value: unknown): value is SharedBodySnapshot {
  && (body.color === null
  || (Number.isSafeInteger(body.color) && body.color >= 0 && body.color <= 0xffffff))
  && Array.isArray(body.positions) && body.positions.length === 192
- && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < 1000)
+ && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < limit)
  && Number.isFinite(body.scale) && body.scale >= 1 && body.scale <= 16
  && Number.isSafeInteger(body.fed) && body.fed >= 0;
 }
 
-function isPiece(value: unknown): value is JellyPiece {
+function isPiece(value: unknown, limit: number): value is JellyPiece {
   if (!value || typeof value !== "object") return false;
   const piece = value as JellyPiece;
 
   return Number.isSafeInteger(piece.id) && piece.id > 0
- && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < 1000);
+ && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < limit);
 }
 
 export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
   if (!value || typeof value !== "object") return false;
   const snapshot = value as SharedSnapshot;
+
+  // A server from before the size became a variable sends none, and it is the
+  // default arena. A size this build will not draw is refused here rather
+  // than reaching the renderer.
+  const halfExtent = snapshot.halfExtent ?? DEFAULT_WORLD_BOUNDS.halfExtent;
+  if (
+    !Number.isFinite(halfExtent) || halfExtent <= 0 || halfExtent > MAX_WORLD_HALF_EXTENT
+  ) {
+    return false;
+  }
+
+  // Coordinates are checked against the world they claim to be in, not a
+  // fixed number: a bigger room has bigger coordinates in it.
+  const limit = coordinateLimitFor(halfExtent);
 
   return snapshot.version === 4
  && [snapshot.epoch, snapshot.sequence, snapshot.step]
@@ -413,30 +447,15 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
  && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)
  && Array.isArray(snapshot.bodies)
  && snapshot.bodies.length <= MAX_DEMO_JELLY_COUNT
- && snapshot.bodies.every(isBody)
+ && snapshot.bodies.every((body) => isBody(body, limit))
  && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
- && snapshot.pieces.every(isPiece)
+ && snapshot.pieces.every((piece) => isPiece(piece, limit))
  && Number.isSafeInteger(snapshot.piecesToFull) && snapshot.piecesToFull > 0
  && Number.isFinite(snapshot.scaleLimit) && snapshot.scaleLimit >= 1
  && (snapshot.divisionAt === undefined || (Number.isFinite(snapshot.divisionAt) && snapshot.divisionAt > 1))
 
  && (snapshot.you === undefined
  || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0));
-}
-
-/**
- * Keeps a pull inside the arena.
- *
- * The point arrives from a browser, so it is not trusted: without this a
- * client could ask for a jelly to be dragged to infinity and take the room
- * down with it.
- */
-function isInsideRoom(point: { x: number; y: number; z: number }): boolean {
-  const limit = DEMO_WALL_HALF_EXTENT;
-
-  return [point.x, point.y, point.z].every(Number.isFinite)
- && Math.abs(point.x) <= limit && Math.abs(point.z) <= limit
- && point.y >= 0 && point.y <= limit;
 }
 
 function nearestParticle(

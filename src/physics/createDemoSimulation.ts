@@ -5,6 +5,7 @@ import { LatticeConstraintBuilder } from "./constraints/LatticeConstraintBuilder
 import { Vector3 } from "./math/Vector3";
 import { materialOf, type MaterialPreset, type MaterialSettings } from "./materialPresets";
 import type { BondSettings } from "./constraints/BondConstraint";
+import { DEFAULT_WORLD_HALF_EXTENT } from "./WorldBounds";
 
 export const DEMO_FLOOR_FRICTION = 0.45;
 export const DEMO_BODY_ID = "jelly";
@@ -16,8 +17,12 @@ export const DEMO_BODY_ID = "jelly";
  */
 export const DEMO_BODY_COLLISION_RADIUS = 0.1;
 
-/** Half the width of the walled arena, in jelly widths. */
-export const DEMO_WALL_HALF_EXTENT = 7;
+/**
+ * Half the width of the walled arena, in jelly widths. The lab is always this
+ * arena; the shared world takes its size from `WorldBounds` and only defaults
+ * to the same number.
+ */
+export const DEMO_WALL_HALF_EXTENT = DEFAULT_WORLD_HALF_EXTENT;
 
 /**
  * A fresh bond is this many times softer than the jelly's own structure.
