@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { normalizePath } from 'vite'
+import { defineConfig } from 'vitest/config'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { createSharedApi } from './server/shared-api.mjs'
@@ -8,6 +9,21 @@ import { createSharedApi } from './server/shared-api.mjs'
 export default defineConfig({
   plugins: [react(), {
     name: 'shared-jelly-api',
+    handleHotUpdate({ file, server }) {
+      const path = normalizePath(file);
+      const root = normalizePath(server.config.root);
+      const relative = path.startsWith(root + '/') ? path.slice(root.length + 1) : '';
+      if (!relative.includes('.test.') && (
+        relative.startsWith('src/shared/') || relative.startsWith('src/physics/')
+ || relative === 'src/engine/SimulationSession.ts' || relative === 'server/shared-api.mjs'
+      )) {
+        // SSR modules are cached, and the API closure retains its old world instance after HMR.
+        // A fresh server replaces both; browser-only HMR leaves the old physics running forever.
+        server.config.logger.info('공유 월드 서버 코드 변경: 개발 서버와 월드를 다시 시작합니다.');
+        void server.restart().catch (error => server.config.logger.error(String(error)));
+        return [];
+      }
+    },
     async configureServer(server) {
       const { SharedWorld } = await server.ssrLoadModule('/src/shared/SharedWorld.ts');
       const api = createSharedApi(new SharedWorld());
@@ -26,4 +42,13 @@ export default defineConfig({
       server.httpServer.once('close', () => api.close());
     },
   }],
+  test: {
+    // These tests are CPU bound, and several run a whole simulation or a real
+    // server. Run together they compete for cores, and a file that takes five
+    // seconds on its own has been seen taking thirty, failing on the default
+    // five-second limit while nothing was actually wrong. A generous ceiling
+    // still catches a test that hangs.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+  },
 })

@@ -1,0 +1,54 @@
+{
+  "timestamp": "2026-12-03T02:21:02.435Z",
+  "cpu": "AMD Ryzen 5 5600X 6-Core Processor             ",
+  "node": "v22.14.0",
+  "conditions": {
+    "counts": [
+      9,
+      10
+    ],
+    "steps": 180,
+    "warmup": 60,
+    "scale": 2,
+    "layout": "touching",
+    "sleeping": false,
+    "solverIterations": 5,
+    "physicsHz": 60,
+    "snapshotHz": 20
+  },
+  "results": [
+    {
+      "jellies": 9,
+      "particles": 576,
+      "arenaHalfExtent": 7,
+      "meanStepMs": 8.79,
+      "p95StepMs": 11.271,
+      "maxStepMs": 13.292,
+      "stepBudgetMs": 16.667,
+      "p95BudgetPercent": 67.6,
+      "snapshotBytes": 31223,
+      "encodeMs": 0.341,
+      "rawKiBpsPerClientAt20Hz": 609.8,
+      "finite": true,
+      "invertedTetrahedra": 0,
+      "averageRelativeVolumeError": 0.0010330972975831757
+    },
+    {
+      "jellies": 10,
+      "particles": 640,
+      "arenaHalfExtent": 7,
+      "meanStepMs": 11.437,
+      "p95StepMs": 14.056,
+      "maxStepMs": 17.259,
+      "stepBudgetMs": 16.667,
+      "p95BudgetPercent": 84.3,
+      "snapshotBytes": 34674,
+      "encodeMs": 0.307,
+      "rawKiBpsPerClientAt20Hz": 677.2,
+      "finite": true,
+      "invertedTetrahedra": 0,
+      "averageRelativeVolumeError": 0.0010332135894037047
+    }
+  ],
+  "stopReason": null
+}

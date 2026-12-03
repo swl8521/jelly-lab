@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { createServer } from "vite";
+import { resolve } from "node:path";
 
 it("serves the shared room directly from the dev server, without a backend proxy", async () => {
   const server = await createServer({ server: { port: 0, host: "127.0.0.1" } });
@@ -23,4 +24,33 @@ it("serves the shared room directly from the dev server, without a backend proxy
     controller.abort();
     await server.close();
   }
-}, 20000);
+}, 60000);
+
+it("replaces the cached world when shared physics code changes", async () => {
+  const server = await createServer({server: {port: 0, host: "127.0.0.1"}});
+  const controller = new AbortController();
+  const after = new AbortController();
+  try {
+    await server.listen();
+    const oldHttp = server.httpServer;
+    const base = `http://127.0.0.1:${oldHttp.address().port}`;
+    const response = await fetch(`${base}/api/shared/events`, {signal: controller.signal});
+    await response.body.getReader().read();
+    const cookie = response.headers.get("set-cookie").split(";")[0];
+    const added = await fetch(`${base}/api/shared/jelly`, {method: "POST", headers: {cookie, "x-jelly-action": "jelly"}});
+    expect(added.status).toBe(204);
+    // Simulate the file-watch event without modifying the repository or the user's running server.
+    server.watcher.emit("change", resolve("src/shared/SharedWorld.ts"));
+    await expect.poll(() => server.httpServer !== oldHttp && server.httpServer.listening, {timeout: 40000, interval: 50}).toBe(true);
+    const next = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const stream = await fetch(`${next}/api/shared/events`, {signal: after.signal});
+    const frame = new TextDecoder().decode((await stream.body.getReader().read()).value);
+    const snapshot = JSON.parse(frame.split("\n").find(line => line.startsWith("data: ")).slice(6));
+    expect(snapshot.divisionAt).toBe(2);
+    expect(snapshot.bodies).toHaveLength(0); // A fresh world, not the old instance retained by the API closure.
+  } finally {
+    controller.abort();
+    after.abort();
+    await server.close();
+  }
+}, 60000);
