@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { JellySound } from "./JellySound";
 
 interface Squelch {
+  filters: string[];
   cutoff: number[];
   gain: number[];
   played: { offset: number; duration: number }[];
@@ -15,6 +16,8 @@ function fakeAudio(state: AudioContextState = "running") {
   const counts = { created: 0, resumed: 0, closed: 0, buffers: 0 };
   const held = { state };
   let current: Squelch | null = null;
+  let clock=0;
+  const sources: { onended: (() => void) | null }[]=[];
 
   const param = (pick: () => number[]) => ({
     setValueAtTime: (value: number) => pick().push(value),
@@ -24,7 +27,7 @@ function fakeAudio(state: AudioContextState = "running") {
 
   const context = {
     get state() { return held.state; },
-    currentTime: 0,
+    get currentTime() { return clock; },
     sampleRate: 48000,
     destination: { name: "out" },
     resume: () => { held.state = "running"; counts.resumed++; return Promise.resolve(); },
@@ -35,29 +38,36 @@ function fakeAudio(state: AudioContextState = "running") {
       return { length, getChannelData: () => data };
     },
     createBufferSource: () => {
-      current = { cutoff: [], gain: [], played: [], stopped: [], type: "" };
+      current = { cutoff: [], gain: [], played: [], stopped: [], type: "", filters: [] };
       const squelch = current;
       squelches.push(squelch);
-      return {
+      const source = {
         buffer: null,
+        onended: null as (() => void) | null,
+        disconnect: () => {},
         connect: () => {},
         start: (_at: number, offset: number, duration: number) =>
           squelch.played.push({ offset, duration }),
         stop: (at: number) => squelch.stopped.push(at),
       };
+      sources.push(source);
+      return source;
     },
     createBiquadFilter: () => ({
-      set type(value: string) { if (current) current.type = value; },
+      set type(value: string) { if (current) { current.type = value; current.filters.push(value); } },
       Q: param(() => []),
       frequency: param(() => current?.cutoff ?? []),
       connect: () => {},
+      disconnect: () => {},
     }),
-    createGain: () => ({ gain: param(() => current?.gain ?? []), connect: () => {} }),
+    createGain: () => ({ gain: param(() => current?.gain ?? []), connect: () => {}, disconnect: () => {} }),
   };
 
   return {
     squelches, counts, held,
     last: () => squelches[squelches.length - 1],
+    advance: (seconds: number) => { clock+=seconds; },
+    finish: () => { for (const source of sources) source.onended?.(); },
     create: () => { counts.created++; return context as unknown as AudioContext; },
   };
 }
@@ -221,5 +231,55 @@ describe("the squelch of a wobbling jelly", () => {
     sound.dispose();
 
     expect(audio.counts.closed).toBe(1);
+  });
+});
+
+describe("pitched deformation notes",() => {
+  it("plays a rendered note with a longer body for compression",() => {
+    const audio=fakeAudio();
+    const sound=new JellySound({create:audio.create});
+    sound.texture("compressed",.7,1,0);
+    const compressed=audio.last();
+    sound.texture("stretched",.7,0,0);
+    const stretched=audio.last();
+    expect(compressed.filters).toEqual([]); // Pitch/filter envelopes are in the rendered PCM.
+    expect(compressed.played[0].duration).toBeGreaterThan(.14);
+    expect(compressed.played[0].duration).toBeGreaterThan(stretched.played[0].duration);
+  });
+  it("does not repeat for held motion, but rearms after rest and separates each body",() => {
+    const audio=fakeAudio();
+    const sound=new JellySound({create:audio.create});
+    sound.texture("a",.5,0,0);
+    sound.texture("a",.5,0,0);
+    sound.texture("b",.5,1,0);
+    expect(audio.squelches).toHaveLength(2);
+    audio.advance(.07);
+    sound.texture("a",.5,0,0);
+    expect(audio.squelches).toHaveLength(2);
+    sound.texture("a",0,0,0);
+    audio.advance(.1);
+    sound.texture("a",.5,0,0);
+    expect(audio.squelches).toHaveLength(3);
+  });
+  it("limits voices, releases them, and stops current textures when muted",() => {
+    const audio=fakeAudio();
+    const sound=new JellySound({create:audio.create});
+    for (let i = 0; i < 20; i++) sound.texture(String(i), 1, 1, 0);
+    expect(audio.squelches).toHaveLength(8);
+    audio.finish();
+    sound.texture("new",1,0,1);
+    expect(audio.squelches).toHaveLength(9);
+    sound.setEnabled(false);
+    expect(audio.last().stopped).toHaveLength(2);
+    sound.texture("quiet",1,0,0);
+    expect(audio.squelches).toHaveLength(9);
+  });
+  it("has no texture at rest or while audio is suspended",() => {
+    const audio=fakeAudio("suspended");
+    const sound=new JellySound({create:audio.create});
+    sound.texture("a",0,0,0);
+    expect(audio.counts.created).toBe(0);
+    sound.texture("a",.5,0,0);
+    expect(audio.squelches).toHaveLength(0);
   });
 });

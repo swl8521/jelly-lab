@@ -1,17 +1,9 @@
 /**
- * The wet squelch a jelly makes as it wobbles.
- *
- * Noise rather than a note. The sound this was matched against — a jelly
- * being squeezed, measured from a recording the user gave — is broadband
- * (spectral flatness 0.45 to 0.70, where a sine is near zero), bright
- * (energy centred between 3.8 and 8.9 kHz, with under a tenth of it below
- * 500 Hz) and very short (down 20 dB within 5 to 35 ms). A low sine, held
- * or plucked, cannot be any of those things: it comes out as a machine.
- *
- * So each swing of a wobble fires a short burst of noise through a
- * band-pass that sweeps downward, which is the squelch. Harder swings are
- * brighter and longer, and a jelly that has grown squelches lower.
+ * Short sine/triangle pitch-envelope notes with a small synthetic wet layer.
+ * Deformation onsets and reversals trigger notes; a held level never loops a note.
  */
+import { JellyNoteGate, renderJellyNote } from "./JellyNote";
+
 export interface JellySoundOptions {
   /** Injected in tests; the real one is the browser's. */
   create?: () => AudioContext;
@@ -24,6 +16,8 @@ const NOISE_SECONDS = 0.5;
 const LOUDEST = 0.3;
 
 export class JellySound {
+  private readonly voices = new Set<AudioBufferSourceNode>();
+  private readonly noteGate = new JellyNoteGate();
   private readonly create: () => AudioContext;
   private context: AudioContext | null = null;
   private noise: AudioBuffer | null = null;
@@ -39,6 +33,41 @@ export class JellySound {
 
   setEnabled(enabled: boolean): void {
     this.on = enabled;
+    if (!enabled) this.silence();
+  }
+
+  /** Kept as the scene-facing API; sound is now a short pitched note, not continuous noise. */
+  texture(id: string, strength: number, compression: number, release: number, scale = 1, bodies = 1): void {
+    if (!this.on || !Number.isFinite(strength)) return;
+    // Quiet input must re-arm the onset detector without opening an audio context.
+    if (strength < 0.035) { this.noteGate.feed(id, strength, compression, release,0); return; }
+    const context = this.open();
+    if (!context || context.state !== "running") return;
+    const now = context.currentTime;
+    if (this.voices.size >= 8 || !this.noteGate.feed(id, strength, compression, release, now)) return;
+    const amount = Math.min(1, strength);
+    const samples = renderJellyNote(context.sampleRate, {strength: amount, compression, release, scale});
+    const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+    buffer.getChannelData(0).set(samples);
+    const seconds = samples.length/context.sampleRate;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.14*Math.sqrt(amount)/Math.sqrt(Math.max(1, bodies)), now);
+    source.connect(gain); gain.connect(context.destination);
+    this.voices.add(source);
+    source.onended = () => {
+      this.voices.delete(source);
+      source.disconnect(); gain.disconnect();
+    };
+    source.start(now,0, seconds);
+    source.stop(now+seconds);
+  }
+
+  silence(): void {
+    for (const source of this.voices) { try { source.stop(); } catch { /* Already ended. */ } }
+    this.voices.clear();
+    this.noteGate.clear();
   }
 
   /**
@@ -51,7 +80,8 @@ export class JellySound {
   }
 
   /**
-   * Plays one swing. `strength` is how big it was, 0 to 1, and `scale` is
+   * Legacy short-burst API, retained for comparison tests; scene playback uses texture().
+   * `strength` is how big it was, 0 to 1, and `scale` is
    * the jelly's edge relative to its built size.
    */
   blub(strength: number, scale = 1): void {
@@ -96,6 +126,7 @@ export class JellySound {
   }
 
   dispose(): void {
+    this.silence();
     void this.context?.close();
     this.context = null;
     this.noise = null;
@@ -108,7 +139,14 @@ export class JellySound {
     const length = Math.floor(context.sampleRate * NOISE_SECONDS);
     const buffer = context.createBuffer(1, length, context.sampleRate);
     const samples = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) samples[i] = Math.random() * 2 - 1;
+    // Irregular amplitude and correlated noise add a soft, uneven body instead of a spray click.
+    let smooth = 0, envelope = 0.5;
+    for (let i = 0; i < length; i++) {
+      if (i % 600 === 0) envelope = 0.25+Math.random()*0.75;
+      const white = Math.random()*2-1;
+      smooth = 0.82*smooth+0.18*white;
+      samples[i] = (0.6*white+0.4*smooth)*envelope;
+    }
 
     this.noise = buffer;
     return buffer;

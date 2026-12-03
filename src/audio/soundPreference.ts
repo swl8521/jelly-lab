@@ -1,10 +1,8 @@
 const KEY = "jelly-lab.sound";
 
 /**
- * Whether the touch sound is wanted, remembered between visits.
- *
- * On by default: the sound only ever answers a touch, so it cannot surprise
- * anyone who has not reached for a jelly. Storage can throw in private
+ * Whether deformation sound is wanted, remembered between visits.
+ * On by default, audible only after the browser unlocks audio. Storage can throw in private
  * windows, which is a reason to shrug rather than to break the page.
  */
 export function readSoundPreference(storage?: Pick<Storage, "getItem">): boolean {

@@ -10,8 +10,7 @@ import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
 import { JellySound } from "../audio/JellySound";
-import { WobbleMeter } from "../audio/WobbleMeter";
-import { WobblePulse } from "../audio/WobblePulse";
+import { DeformationMeter } from "../audio/DeformationMeter";
 import { readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
@@ -27,23 +26,16 @@ import { LiveDiagnostics } from "../physics/diagnostics/LiveDiagnostics";
 import { RunSummaryAccumulator, type RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import { PointerInteraction, type ExternalDrag } from "../interaction/PointerInteraction";
 
-/**
- * Internal speed, in world units a second, that counts as a full wobble.
- *
- * Measured from a standard jelly dropped from its starting height: the
- * landing itself peaks near 2.5, the ringing that follows runs about 0.2,
- * and by three seconds it is under 0.001. The ringing is the part worth
- * hearing, so the scale is set around it and the landing simply tops out.
- */
-const WOBBLE_FULL = 0.5;
-
 export class SceneManager {
+  private soundWorld = "";
   private sharedBuffer: SnapshotBuffer | null = null;
   private sharedOwners = "";
   private sharedDrag: ExternalDrag | null = null;
   private sharedOwnerNumber = 0;
   private readonly sharedOwnerByBody = new Map<string, number>();
   enableSharedViewer(): void {
+    this.resetSound();
+    this.soundWorld = "";
     this.sharedBuffer = new SnapshotBuffer();
     this.physicsExcluded = true;
     // Reconnecting comes back through here, so a drag already set up must
@@ -83,6 +75,8 @@ export class SceneManager {
     this.attachPointer();
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
+    const world = `${snapshot.epoch}:${snapshot.bodies.map((body) => body.id).join(",")}`;
+    if (world !== this.soundWorld) { this.resetSound(); this.soundWorld = world; }
     this.sharedBuffer?.push(snapshot, performance.now());
     // Morsels sit still until they are eaten, so they need no interpolation.
     this.pieceVisualizer.update(snapshot.pieces);
@@ -182,10 +176,15 @@ export class SceneManager {
   /** The lab grows its own jellies; the room is grown on the server. */
   private readonly growth = new JellyGrowth();
   private readonly sound = new JellySound();
-  private readonly wobble = new WobbleMeter();
-  private readonly swings = new WobblePulse();
+  private readonly deformation = new DeformationMeter();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
+  /**
+   * The furthest the camera may be zoomed out. Fitting the whole arena across
+   * a 45 degree lens needs about twice its half-width, so three times leaves
+   * room to look at it from a corner as well.
+   */
+  private readonly viewDistance = DEMO_WALL_HALF_EXTENT * 3;
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
@@ -320,6 +319,7 @@ export class SceneManager {
   }
 
   private readonly onVisibilityChange = (): void => {
+    this.resetSound();
     this.session.setSuspended(document.hidden);
     this.previousTime = null;
     this.pointerInteraction.setEnabled(this.pointerAllowed);
@@ -485,6 +485,7 @@ export class SceneManager {
     if (!this.session.removeJelly(index)) return false;
 
     this.growth.forget(removedId);
+    this.deformation.forget(removedId);
 
     this.colorField.forget(particles);
     this.jellies.splice(index, 1).forEach((jelly) => jelly.dispose());
@@ -509,6 +510,7 @@ export class SceneManager {
   }
 
   setPaused(paused: boolean): void {
+    this.resetSound();
     this.frameProfile.reset();
     this.session.setPaused(paused);
     this.previousTime = null;
@@ -606,6 +608,7 @@ export class SceneManager {
 
   /** Turns the touch sound on or off. */
   setSoundEnabled(enabled: boolean): void {
+    this.resetSound();
     this.sound.setEnabled(enabled);
   }
 
@@ -625,30 +628,26 @@ export class SceneManager {
       : this.growth.scaleOf(bodyId);
   }
 
-  /**
-   * Sounds each swing of the hardest wobble on screen.
-   *
-   * The jelly moving most speaks for all of them: one blub per jelly per
-   * swing would pile into a rattle, and most of the time they move
-   * together anyway.
-   */
+  private resetSound(): void {
+    this.deformation.clear();
+    this.sound.silence();
+  }
+
+  /** Local strain drives each body's onset/reversal notes, independently of rigid motion. */
   private listenToJellies(deltaTime: number): void {
-    let loudest = 0;
-    let scale = 1;
-
-    for (const body of this.bodies) {
-      const level = this.wobble.sample(
-        body.bodyId, body.lattice.getParticles(), deltaTime,
-      ) / WOBBLE_FULL;
-
-      if (level > loudest) {
-        loudest = level;
-        scale = this.scaleOfBody(body.bodyId);
-      }
+    if (!this.sound.enabled || (!this.sharedBuffer && (this.session.paused || this.physicsExcluded))) {
+      this.resetSound(); return;
     }
-
-    const swing = this.swings.feed(loudest, deltaTime);
-    if (swing > 0) this.sound.blub(swing, scale);
+    const measured = [];
+    for (const body of this.bodies) {
+      const scale = this.scaleOfBody(body.bodyId);
+      const shape = this.deformation.sample(body.bodyId, body.lattice.getParticles(), deltaTime, scale);
+      measured.push({ id: body.bodyId, scale, shape });
+    }
+    const active = measured.filter(({shape}) => shape.rate>0.025).length;
+    for (const { id, scale, shape } of measured) {
+      this.sound.texture(id, shape.rate/0.8, shape.rate>0 ? shape.compression/shape.rate : 0, shape.rate>0 ? shape.release/shape.rate : 0, scale, active);
+    }
   }
 
   private rebuild(change: () => void): void {
@@ -670,6 +669,7 @@ export class SceneManager {
   }
 
   private resetRecording(): void {
+    this.resetSound();
     this.frameProfile.reset();
     this.previousTime = null;
     this.fixedTimestep.reset();
