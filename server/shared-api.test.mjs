@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { createSharedApi } from "./shared-api.mjs";
 import { SharedWorld } from "../src/shared/SharedWorld";
 import { createWorldBounds } from "../src/physics/WorldBounds";
+import { cellKeyOf } from "../src/shared/aoi";
 
 let server;
 let api;
@@ -369,13 +370,27 @@ it("closes the door entirely when no operator token is configured", async () => 
   expect(response.status).toBe(403);
 });
 
+/**
+ * A world where the second client to arrive stands far away from the jellies.
+ *
+ * Both jellies are placed near the middle, within a jelly width of each other,
+ * so where the clients stand is what decides here rather than the spawn - which
+ * part of the world each client is sent is the point. Whether a given distance
+ * is near enough is measured in src/shared/interestArea.test.ts instead.
+ */
+class RoomWithSomebodyFarAway extends SharedWorld {
+  #arrivals = new Map();
+
+  cellKeyOf(token) {
+    if (!this.#arrivals.has(token)) this.#arrivals.set(token, this.#arrivals.size);
+    return this.#arrivals.get(token) === 0 ? super.cellKeyOf(token) : cellKeyOf(300, 0);
+  }
+}
+
 it("sends each client the part of the world it is standing in", async () => {
-  // A wide world with a short sight, so two clients a couple of jelly widths
-  // apart are already out of each other's area. The default room is one area
-  // from corner to corner on purpose and would show nothing here.
   const base = await start(
     undefined,
-    new SharedWorld({ bounds: createWorldBounds(400, { interestRadius: 1 }) }),
+    new RoomWithSomebodyFarAway({ bounds: createWorldBounds(400, { interestRadius: 1 }) }),
   );
 
   const first = await fetch(`${base}/api/shared/events`);
@@ -394,14 +409,14 @@ it("sends each client the part of the world it is standing in", async () => {
     });
   }
 
-  // Each client is sent its own jelly; the one two cells over is left out.
-  const mine = await readSnapshot(firstReader, (s) => s.bodies.length > 0);
-  const theirs = await readSnapshot(secondReader, (s) => s.bodies.length > 0);
+  // The client standing among them is sent both jellies; the one far away is
+  // sent none of them, out of the same room on the same tick.
+  const mine = await readSnapshot(firstReader, (s) => s.bodies.length === 2);
+  const theirs = await readSnapshot(secondReader, (s) => s.sequence >= mine.sequence);
 
-  expect(theirs.bodies).toHaveLength(1);
-  expect(theirs.bodies[0].owner).toBe(2);
-  expect(mine.bodies.some((body) => body.owner === 1)).toBe(true);
-  expect(theirs.bodies.some((body) => body.owner === 1)).toBe(false);
+  expect(mine.bodies.map((body) => body.owner).sort()).toEqual([1, 2]);
+  expect(theirs.bodies).toHaveLength(0);
+  expect(theirs.pieces).toHaveLength(0);
 
   await firstReader.cancel();
   await secondReader.cancel();
