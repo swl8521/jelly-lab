@@ -11,6 +11,7 @@ import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
 import { JellySound } from "../audio/JellySound";
 import { WobbleMeter } from "../audio/WobbleMeter";
+import { WobblePulse } from "../audio/WobblePulse";
 import { readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
@@ -182,6 +183,7 @@ export class SceneManager {
   private readonly growth = new JellyGrowth();
   private readonly sound = new JellySound();
   private readonly wobble = new WobbleMeter();
+  private readonly swings = new WobblePulse();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
   private readonly pieces = new JellyPieces({ extent: DEMO_WALL_HALF_EXTENT - 2 });
@@ -624,10 +626,11 @@ export class SceneManager {
   }
 
   /**
-   * Gives the sound the hardest wobble on screen.
+   * Sounds each swing of the hardest wobble on screen.
    *
-   * The loudest jelly speaks for all of them: a note each would be a chord
-   * that says nothing more, and most of the time they move together anyway.
+   * The jelly moving most speaks for all of them: one blub per jelly per
+   * swing would pile into a rattle, and most of the time they move
+   * together anyway.
    */
   private listenToJellies(deltaTime: number): void {
     let loudest = 0;
@@ -644,7 +647,8 @@ export class SceneManager {
       }
     }
 
-    this.sound.setWobble(loudest, scale);
+    const swing = this.swings.feed(loudest, deltaTime);
+    if (swing > 0) this.sound.blub(swing, scale);
   }
 
   private rebuild(change: () => void): void {

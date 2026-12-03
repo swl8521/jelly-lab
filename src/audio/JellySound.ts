@@ -1,37 +1,27 @@
 /**
- * The voice of a wobbling jelly.
+ * The blub a jelly makes as it wobbles.
  *
- * Not a sound effect fired when something is clicked: one note that is
- * always there and whose loudness and pitch follow how hard the jellies are
- * shaking, so what is heard is the movement itself. A jelly at rest is
- * silent because a jelly at rest has no wobble, not because nothing
- * triggered a sample.
+ * One short sound per swing of the wobble, not a note held while something
+ * moves: a tone that stays on reads as a machine however its loudness is
+ * steered, and a jelly is all transients. The pitch slides down through
+ * each blub, which is what makes it sound soft rather than struck.
  *
- * Synthesised rather than played from a file. A note that has to follow a
- * number every frame cannot be a recording, and nothing here is a sound
- * anyone would want to download.
+ * Synthesised rather than played from a file. It is a few nodes, and a file
+ * would be a download and a licence for something nobody would hum.
  */
 export interface JellySoundOptions {
   /** Injected in tests; the real one is the browser's. */
   create?: () => AudioContext;
 }
 
-/** Pitch of a jelly at its built size, in hertz. Bigger ones answer lower. */
-const BASE_FREQUENCY = 150;
-/** How far the pitch rises at a full wobble. */
-const PITCH_RANGE = 0.35;
-const LOUDEST = 0.2;
-/** Seconds the loudness takes to follow a change: a jelly has some give. */
-const SMOOTHING = 0.05;
+/** Pitch of a swing in a jelly at its built size. Bigger ones answer lower. */
+const BASE_FREQUENCY = 230;
+const SECONDS = 0.19;
+const LOUDEST = 0.22;
 
 export class JellySound {
   private readonly create: () => AudioContext;
   private context: AudioContext | null = null;
-  private voice: {
-    oscillator: OscillatorNode;
-    filter: BiquadFilterNode;
-    gain: GainNode;
-  } | null = null;
   private on = true;
 
   constructor(options: JellySoundOptions = {}) {
@@ -44,7 +34,6 @@ export class JellySound {
 
   setEnabled(enabled: boolean): void {
     this.on = enabled;
-    if (!enabled) this.silence();
   }
 
   /**
@@ -57,67 +46,50 @@ export class JellySound {
   }
 
   /**
-   * Follows the wobble. `level` is 0 for a still jelly and 1 for one shaking
-   * as hard as is worth hearing; `scale` is its edge relative to its built
-   * size, so a jelly that has grown answers lower.
+   * Plays one swing. `strength` is how big it was, 0 to 1, and `scale` is
+   * the jelly's edge relative to its built size.
    */
-  setWobble(level: number, scale = 1): void {
+  blub(strength: number, scale = 1): void {
     if (!this.on) return;
-
-    const strength = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
-    // Nothing to say yet, and no reason to open an audio context for
-    // silence: a page that never moves never asks the browser for one.
-    if (!this.voice && strength <= 0) return;
+    if (!Number.isFinite(strength) || strength <= 0) return;
 
     const context = this.open();
     if (!context || context.state !== "running") return;
 
     const size = Number.isFinite(scale) && scale > 0 ? scale : 1;
-    const voice = this.voice ?? this.start(context);
-    const now = context.currentTime;
+    const loudness = Math.min(1, strength);
+    const start = context.currentTime;
+    // A harder swing rings higher as well as louder, the way a jelly
+    // slapped rather than nudged does.
+    const top = (BASE_FREQUENCY / size) * (0.85 + 0.4 * loudness);
 
-    // Pitch rides the wobble as well as loudness: a jelly that is really
-    // shaking rings higher, which is what makes it read as springy rather
-    // than as a volume knob being turned.
-    const frequency = (BASE_FREQUENCY / size) * (1 + PITCH_RANGE * strength);
-    voice.oscillator.frequency.setTargetAtTime(frequency, now, SMOOTHING);
-    voice.filter.frequency.setTargetAtTime(300 + 2200 * strength, now, SMOOTHING);
-    // A little steeper than linear, so the last of a jelly settling fades
-    // out rather than leaving a hum under the page.
-    voice.gain.gain.setTargetAtTime(LOUDEST * strength ** 1.2, now, SMOOTHING);
-  }
-
-  dispose(): void {
-    this.voice?.oscillator.stop();
-    this.voice = null;
-    void this.context?.close();
-    this.context = null;
-  }
-
-  private silence(): void {
-    if (!this.voice || !this.context) return;
-    this.voice.gain.gain.setTargetAtTime(0, this.context.currentTime, SMOOTHING);
-  }
-
-  private start(context: AudioContext) {
     const oscillator = context.createOscillator();
-    oscillator.type = "triangle";
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(top, start);
+    // The slide down is the whole character: without it this is a beep.
+    oscillator.frequency.exponentialRampToValueAtTime(top * 0.5, start + SECONDS);
 
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
+    filter.frequency.setValueAtTime(top * 3.5, start);
 
     const gain = context.createGain();
-    gain.gain.setValueAtTime(0, context.currentTime);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(LOUDEST * loudness, start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + SECONDS);
 
     oscillator.connect(filter);
     filter.connect(gain);
     gain.connect(context.destination);
-    // One note for the whole page, started once and left running. Its gain
-    // is the silence; stopping and starting would click.
-    oscillator.start();
 
-    this.voice = { oscillator, filter, gain };
-    return this.voice;
+    oscillator.start(start);
+    // Stopping is what frees the nodes; without it they pile up per swing.
+    oscillator.stop(start + SECONDS);
+  }
+
+  dispose(): void {
+    void this.context?.close();
+    this.context = null;
   }
 
   private open(): AudioContext | null {
