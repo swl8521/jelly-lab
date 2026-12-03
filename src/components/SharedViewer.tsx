@@ -125,6 +125,51 @@ function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onC
 }
 
 /**
+ * Buttons that move the jelly: four ways along the floor, and a jump.
+ *
+ * A finger has no arrow keys. Dragging the jelly works, but dragging is a
+ * hand on the body rather than steering - it is hard to aim and it fights
+ * the camera - so a touch screen needs the same four directions a keyboard
+ * has. Held down rather than tapped: the steering loop sends a shove every
+ * fiftieth of a second while a direction is down, exactly as for a key.
+ */
+function MovePad({ onPress, onRelease, onJump }: {
+  onPress: (code: string) => void;
+  onRelease: (code: string) => void;
+  onJump: () => void;
+}) {
+  /** A button that counts as held for as long as a finger is on it. */
+  const held = (code: string, label: string, mark: string, where: string) => (
+    <button
+      type="button"
+      className={`move-${where}`}
+      aria-label={label}
+      // Capture, so a finger that slides off the button still lets go of it
+      // when it lifts: otherwise the jelly keeps being shoved.
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onPress(code);
+      }}
+      onPointerUp={() => onRelease(code)}
+      onPointerCancel={() => onRelease(code)}
+      onLostPointerCapture={() => onRelease(code)}
+    >
+      {mark}
+    </button>
+  );
+
+  return <div className="move-pad" role="group" aria-label="젤리 조작">
+    {held("PadUp", "앞으로", "↑", "up")}
+    {held("PadLeft", "왼쪽으로", "←", "left")}
+    <button type="button" className="move-jump" aria-label="점프" onClick={onJump}>
+      점프
+    </button>
+    {held("PadRight", "오른쪽으로", "→", "right")}
+    {held("PadDown", "뒤로", "↓", "down")}
+  </div>;
+}
+
+/**
  * Buttons that move the camera: turn, zoom, slide, and back to my jelly.
  *
  * A mouse has a wheel, a middle button and a modifier key. A finger has
@@ -207,6 +252,14 @@ export default function SharedViewer() {
    */
   const [visited, setVisited] = useState<{ code: string; at: number }[]>([]);
   const [visitedTotal, setVisitedTotal] = useState(0);
+  /**
+   * Which directions are being held, by keys or by the buttons on screen.
+   *
+   * A ref shared by both: the loop that sends shoves is set up once and the
+   * buttons are not part of it, and the jelly must not care which of them a
+   * direction came from.
+   */
+  const steering = useRef<Set<string>>(new Set());
   /** Which page of it is on screen, counted from zero. */
   const [visitedPage, setVisitedPage] = useState(0);
   /**
@@ -261,12 +314,12 @@ export default function SharedViewer() {
 
     // Arrow keys and WASD shove the jelly along the floor, away from the
     // viewer rather than along a fixed axis.
-    const held = new Set<string>();
+    const held = steering.current;
     const axes: Record<string, [number, number]> = {
-      ArrowUp: [0, 1], KeyW: [0, 1],
-      ArrowDown: [0, -1], KeyS: [0, -1],
-      ArrowLeft: [-1, 0], KeyA: [-1, 0],
-      ArrowRight: [1, 0], KeyD: [1, 0],
+      ArrowUp: [0, 1], KeyW: [0, 1], PadUp: [0, 1],
+      ArrowDown: [0, -1], KeyS: [0, -1], PadDown: [0, -1],
+      ArrowLeft: [-1, 0], KeyA: [-1, 0], PadLeft: [-1, 0],
+      ArrowRight: [1, 0], KeyD: [1, 0], PadRight: [1, 0],
     };
 
     /**
@@ -283,11 +336,7 @@ export default function SharedViewer() {
       if (event.code === "Space") {
         event.preventDefault();
         if (event.repeat) return;
-        acted.current = Date.now();
-        void fetch("/api/shared/jump", {
-          method: "POST",
-          headers: { "x-jelly-action": "jump" },
-        }).catch(() => {});
+        jumpNow();
         return;
       }
 
@@ -302,7 +351,7 @@ export default function SharedViewer() {
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
 
-    const steering = window.setInterval(() => {
+    const shoving = window.setInterval(() => {
       if (held.size === 0) return;
 
       let sideways = 0;
@@ -451,7 +500,10 @@ export default function SharedViewer() {
       clearInterval(idling);
       clearInterval(purse);
       clearInterval(looking);
-      clearInterval(steering);
+      clearInterval(shoving);
+      // Nothing is held once the page is gone. `held` is this ref's set,
+      // taken when the effect ran, which is the one the loop was steering.
+      held.clear();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -507,6 +559,20 @@ export default function SharedViewer() {
       });
       if (!response.ok) setError(`색을 바꾸려면 ${COLOR_PRICE}코인이 필요해요.`);
     } catch { setError("서버에 연결할 수 없습니다."); }
+  }
+
+  /**
+   * Jumps the jelly this client is moving.
+   *
+   * One request per press: the room refuses a jelly that is already in the
+   * air, so holding it down would be asking to be told no every frame.
+   */
+  function jumpNow() {
+    acted.current = Date.now();
+    void fetch("/api/shared/jump", {
+      method: "POST",
+      headers: { "x-jelly-action": "jump" },
+    }).catch(() => {});
   }
 
   /** Takes this client's jelly to a room it has been in, for coins. */
@@ -648,7 +714,7 @@ export default function SharedViewer() {
       </p>
       <p className="lab-help">
         화면 : 끌어서 돌리기, 휠로 확대·축소, Ctrl+끌기로 옮기기.
-        터치 화면에서는 오른쪽 버튼으로 돌리고 옮기고 확대합니다.
+        터치 화면에서는 왼쪽 버튼으로 젤리를 움직이고, 오른쪽 버튼으로 화면을 돌리고 옮기고 확대합니다.
       </p>
       {myBodies.length > 1 && (
         <p className="lab-help">
@@ -690,6 +756,11 @@ export default function SharedViewer() {
         onClose={() => setVisitedOpen(false)}
       />
     )}
+    <MovePad
+      onPress={(code) => steering.current.add(code)}
+      onRelease={(code) => steering.current.delete(code)}
+      onJump={jumpNow}
+    />
     <CameraPad
       onTurn={(radians) => scene.current?.turnBy(radians)}
       onZoom={(factor) => scene.current?.zoomBy(factor)}

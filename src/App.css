@@ -479,6 +479,52 @@
   box-shadow: 0 0 0 3px rgba(196, 84, 79, 0.22);
 }
 
+/* Buttons for steering the jelly, for a screen with no arrow keys. Mirror
+   of the camera pad: the jelly on the left, the view on the right. */
+.move-pad {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: 6px;
+  z-index: 2;
+}
+
+.move-up { grid-area: 1 / 2; }
+.move-left { grid-area: 2 / 1; }
+.move-jump { grid-area: 2 / 2; }
+.move-right { grid-area: 2 / 3; }
+.move-down { grid-area: 3 / 2; }
+
+.move-pad button,
+.camera-pad button {
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow: 0 6px 18px rgba(61, 38, 49, 0.1);
+  color: #5c5159;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  /* A tap is a tap: no double-tap zoom, no text selection on a long press,
+     and a held direction must not scroll the page. */
+  touch-action: none;
+  user-select: none;
+}
+
+.move-jump { font-size: 12px; }
+
+.move-pad button:active,
+.camera-pad button:active { background: #fbf2f6; }
+
+@media (hover: hover) and (pointer: fine) {
+  .move-pad { display: none; }
+}
+
 /* Buttons for looking around, for a screen with no wheel and no modifier
    key. Only where there is no hover, which is what a touch screen is. */
 .camera-pad {
@@ -498,20 +544,4 @@
   .camera-pad { display: none; }
 }
 
-.camera-pad button {
-  height: 38px;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 6px 18px rgba(61, 38, 49, 0.1);
-  color: #5c5159;
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  /* A tap is a tap: no double-tap zoom, no text selection on a long press. */
-  touch-action: manipulation;
-  user-select: none;
-}
-
-.camera-pad button:active { background: #fbf2f6; }
+.camera-pad button { height: 38px; }
