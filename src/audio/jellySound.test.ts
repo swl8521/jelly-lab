@@ -1,84 +1,113 @@
 import { describe, expect, it } from "vitest";
 import { JellySound } from "./JellySound";
 
-interface Blub {
-  type: string;
-  frequency: number[];
+interface Squelch {
   cutoff: number[];
   gain: number[];
+  played: { offset: number; duration: number }[];
   stopped: number[];
+  type: string;
 }
 
-/** Enough of an audio context to see what each blub asks for. */
+/** Enough of an audio context to see what each squelch asks for. */
 function fakeAudio(state: AudioContextState = "running") {
-  const blubs: Blub[] = [];
-  const counts = { created: 0, resumed: 0, closed: 0 };
+  const squelches: Squelch[] = [];
+  const counts = { created: 0, resumed: 0, closed: 0, buffers: 0 };
   const held = { state };
-  let current: Blub | null = null;
+  let current: Squelch | null = null;
 
   const param = (pick: () => number[]) => ({
     setValueAtTime: (value: number) => pick().push(value),
+    linearRampToValueAtTime: (value: number) => pick().push(value),
     exponentialRampToValueAtTime: (value: number) => pick().push(value),
   });
 
   const context = {
     get state() { return held.state; },
     currentTime: 0,
+    sampleRate: 48000,
     destination: { name: "out" },
     resume: () => { held.state = "running"; counts.resumed++; return Promise.resolve(); },
     close: () => { counts.closed++; return Promise.resolve(); },
-    createOscillator: () => {
-      current = { type: "", frequency: [], cutoff: [], gain: [], stopped: [] };
-      const blub = current;
-      blubs.push(blub);
+    createBuffer: (_channels: number, length: number) => {
+      counts.buffers++;
+      const data = new Float32Array(length);
+      return { length, getChannelData: () => data };
+    },
+    createBufferSource: () => {
+      current = { cutoff: [], gain: [], played: [], stopped: [], type: "" };
+      const squelch = current;
+      squelches.push(squelch);
       return {
-        set type(value: string) { blub.type = value; },
-        frequency: param(() => blub.frequency),
+        buffer: null,
         connect: () => {},
-        start: () => {},
-        stop: (at: number) => blub.stopped.push(at),
+        start: (_at: number, offset: number, duration: number) =>
+          squelch.played.push({ offset, duration }),
+        stop: (at: number) => squelch.stopped.push(at),
       };
     },
     createBiquadFilter: () => ({
-      type: "", frequency: param(() => current?.cutoff ?? []), connect: () => {},
+      set type(value: string) { if (current) current.type = value; },
+      Q: param(() => []),
+      frequency: param(() => current?.cutoff ?? []),
+      connect: () => {},
     }),
     createGain: () => ({ gain: param(() => current?.gain ?? []), connect: () => {} }),
   };
 
   return {
-    blubs, counts, held,
-    last: () => blubs[blubs.length - 1],
+    squelches, counts, held,
+    last: () => squelches[squelches.length - 1],
     create: () => { counts.created++; return context as unknown as AudioContext; },
   };
 }
 
-describe("the blub of a wobbling jelly", () => {
-  it("makes one sound per swing, each ending on its own", () => {
-    const audio = fakeAudio();
-    const sound = new JellySound({ create: audio.create });
-
-    sound.blub(0.5);
-    sound.blub(0.3);
-
-    expect(audio.blubs).toHaveLength(2);
-    // One context for the page, not one per sound.
-    expect(audio.counts.created).toBe(1);
-    // Without stopping, the nodes pile up one per swing.
-    expect(audio.last().stopped).toHaveLength(1);
-  });
-
-  it("slides the pitch down rather than holding a tone", () => {
+describe("the squelch of a wobbling jelly", () => {
+  it("is noise through a band-pass rather than a note", () => {
     const audio = fakeAudio();
     const sound = new JellySound({ create: audio.create });
 
     sound.blub(0.6);
 
-    const [from, to] = audio.last().frequency;
-    expect(audio.last().type).toBe("sine");
+    // The sound it was matched against is broadband; a tone cannot be.
+    expect(audio.last().type).toBe("bandpass");
+    expect(audio.last().played).toHaveLength(1);
+  });
+
+  it("fills one buffer of noise and reads from it after", () => {
+    const audio = fakeAudio();
+    const sound = new JellySound({ create: audio.create });
+
+    sound.blub(0.5);
+    sound.blub(0.5);
+
+    expect(audio.counts.buffers).toBe(1);
+    expect(audio.squelches).toHaveLength(2);
+    // Each one ends by itself, or the nodes pile up per swing.
+    expect(audio.last().stopped).toHaveLength(1);
+  });
+
+  it("takes a different slice of the noise each time", () => {
+    const audio = fakeAudio();
+    const sound = new JellySound({ create: audio.create });
+
+    for (let i = 0; i < 8; i++) sound.blub(0.5);
+
+    const offsets = new Set(audio.squelches.map((one) => one.played[0].offset));
+    expect(offsets.size).toBeGreaterThan(1);
+  });
+
+  it("sweeps downward, which is what makes it wet", () => {
+    const audio = fakeAudio();
+    const sound = new JellySound({ create: audio.create });
+
+    sound.blub(0.6);
+
+    const [from, to] = audio.last().cutoff;
     expect(to).toBeLessThan(from);
   });
 
-  it("rings louder and higher for a harder swing", () => {
+  it("is brighter, louder and longer for a harder swing", () => {
     const audio = fakeAudio();
     const sound = new JellySound({ create: audio.create });
 
@@ -87,19 +116,30 @@ describe("the blub of a wobbling jelly", () => {
     sound.blub(1);
     const hard = audio.last();
 
+    expect(hard.cutoff[0]).toBeGreaterThan(soft.cutoff[0]);
     expect(Math.max(...hard.gain)).toBeGreaterThan(Math.max(...soft.gain));
-    expect(hard.frequency[0]).toBeGreaterThan(soft.frequency[0]);
+    expect(hard.played[0].duration).toBeGreaterThan(soft.played[0].duration);
   });
 
-  it("answers lower for a jelly that has grown", () => {
+  it("keeps every squelch short", () => {
+    const audio = fakeAudio();
+    const sound = new JellySound({ create: audio.create });
+
+    sound.blub(1);
+
+    // The recording it matches is down 20 dB within 35 ms.
+    expect(audio.last().played[0].duration).toBeLessThan(0.1);
+  });
+
+  it("squelches lower for a jelly that has grown", () => {
     const audio = fakeAudio();
     const sound = new JellySound({ create: audio.create });
 
     sound.blub(0.5, 1);
-    const small = audio.last().frequency[0];
+    const small = audio.last().cutoff[0];
     sound.blub(0.5, 2);
 
-    expect(audio.last().frequency[0]).toBeCloseTo(small / 2, 9);
+    expect(audio.last().cutoff[0]).toBeCloseTo(small / 2, 9);
   });
 
   it("says nothing for a swing of nothing", () => {
@@ -129,10 +169,10 @@ describe("the blub of a wobbling jelly", () => {
     const sound = new JellySound({ create: audio.create });
 
     sound.blub(0.5, 1);
-    const normal = audio.last().frequency[0];
+    const normal = audio.last().cutoff[0];
     sound.blub(0.5, 0);
 
-    expect(audio.last().frequency[0]).toBe(normal);
+    expect(audio.last().cutoff[0]).toBe(normal);
   });
 
   it("stays quiet while it is turned off", () => {
@@ -143,12 +183,12 @@ describe("the blub of a wobbling jelly", () => {
     sound.blub(0.8);
 
     expect(sound.enabled).toBe(false);
-    expect(audio.blubs).toHaveLength(0);
+    expect(audio.squelches).toHaveLength(0);
 
     sound.setEnabled(true);
     sound.blub(0.8);
 
-    expect(audio.blubs).toHaveLength(1);
+    expect(audio.squelches).toHaveLength(1);
   });
 
   it("says nothing until the page has been touched", () => {
@@ -157,13 +197,13 @@ describe("the blub of a wobbling jelly", () => {
 
     sound.blub(0.8);
 
-    expect(audio.blubs).toHaveLength(0);
+    expect(audio.squelches).toHaveLength(0);
 
     sound.unlock();
     sound.blub(0.8);
 
     expect(audio.counts.resumed).toBe(1);
-    expect(audio.blubs).toHaveLength(1);
+    expect(audio.squelches).toHaveLength(1);
   });
 
   it("stays quiet instead of throwing when audio is refused", () => {
