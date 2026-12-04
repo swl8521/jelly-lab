@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { basisAt, globeShell, groundPatch, SHELL_SINK } from "./MoonGlobe";
+import {
+  basisAt, drapedOnGlobe, globeShell, groundPatch, SHELL_SINK,
+} from "./MoonGlobe";
+import { NAME_SIZE } from "./floorNames";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { HEIGHT_LIFT, type HeightGrid } from "../world/moonHeight";
 import { METRES_PER_UNIT, MOON_EAST, MOON_NORTH } from "../world/moon";
@@ -221,6 +224,88 @@ describe("the whole ball, coarsely", () => {
       }
 
       expect(facesOut(shell, triangle), `triangle ${triangle}`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("a name draped over the round ground", () => {
+  /** Ground that climbs eastward, so a name has a hillside to cross. */
+  const hillside = (x: number, _y: number, z: number) =>
+    MOON_SPHERE_RADIUS + Math.atan2(x, z) * 4;
+
+  it("holds every part of the name the same height over the ground beneath it", () => {
+    // What draping is for. Laid on at one height the letters are buried in
+    // the high side of a slope and hang over the low side.
+    const clearance = 0.125;
+    const draped = drapedOnGlobe(towards(0, 20), 12, NAME_SIZE, clearance, hillside);
+
+    for (let at = 0; at < draped.positions.length; at += 3) {
+      const x = draped.positions[at];
+      const y = draped.positions[at + 1];
+      const z = draped.positions[at + 2];
+      const length = Math.hypot(x, y, z);
+      const ground = hillside(x / length, y / length, z / length);
+
+      expect(length - ground).toBeCloseTo(clearance, 3);
+    }
+  });
+
+  it("is laid on a smooth ball where the ground is not known yet", () => {
+    const draped = drapedOnGlobe(towards(-30, 140), 6, NAME_SIZE, 0.125);
+
+    for (let at = 0; at < draped.positions.length; at += 3) {
+      expect(Math.hypot(
+        draped.positions[at], draped.positions[at + 1], draped.positions[at + 2],
+      )).toBeCloseTo(MOON_SPHERE_RADIUS + 0.125, 3);
+    }
+  });
+
+  it("reads north up, as the map does", () => {
+    const draped = drapedOnGlobe(towards(0, 0), 4, NAME_SIZE, 0.1);
+
+    // The first row of corners is the top of the picture, and it is the
+    // northern edge of the name.
+    const northOf = (row: number) => {
+      const at = row * draped.columns * 3;
+      return draped.positions[at + 1];
+    };
+
+    expect(northOf(0)).toBeGreaterThan(northOf(draped.rows - 1));
+    expect(draped.uvs[1]).toBeCloseTo(1, 9);
+    expect(draped.uvs[(draped.rows - 1) * draped.columns * 2 + 1]).toBeCloseTo(0, 9);
+  });
+
+  it("runs west to east across the picture", () => {
+    const draped = drapedOnGlobe(towards(0, 0), 8, NAME_SIZE, 0.1);
+    const middle = Math.floor(draped.rows / 2) * draped.columns;
+    const xOf = (column: number) => draped.positions[(middle + column) * 3];
+
+    // East is +x at longitude zero, and u runs 0 to 1 the same way.
+    expect(xOf(draped.columns - 1)).toBeGreaterThan(xOf(0));
+    expect(draped.uvs[middle * 2]).toBeCloseTo(0, 9);
+    expect(draped.uvs[(middle + draped.columns - 1) * 2]).toBeCloseTo(1, 9);
+  });
+
+  it("is cut as finely as the ground, so it cannot chord through a crater rim", () => {
+    const draped = drapedOnGlobe(towards(0, 0), 5, NAME_SIZE, 0.1);
+
+    expect(draped.columns).toBe(Math.ceil(5 / 0.25) + 1);
+    expect(draped.indices.length).toBe((draped.columns - 1) * (draped.rows - 1) * 6);
+  });
+
+  it("faces away from the centre, so a name is not printed face down", () => {
+    const draped = drapedOnGlobe(towards(42, -117), 6, NAME_SIZE, 0.1, hillside);
+
+    for (let triangle = 0; triangle < draped.indices.length / 3; triangle++) {
+      expect(facesOut(draped, triangle), `triangle ${triangle}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("works at a pole, where there is no east to lay it along", () => {
+    const draped = drapedOnGlobe(towards(90, 0), 6, NAME_SIZE, 0.1, hillside);
+
+    for (let at = 0; at < draped.positions.length; at++) {
+      expect(Number.isFinite(draped.positions[at])).toBe(true);
     }
   });
 });

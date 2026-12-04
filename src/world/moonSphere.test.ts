@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   MAP_LONGITUDE, MOON_EAST, MOON_NORTH, MOON_SPHERE_RADIUS, RADIUS,
-  METRES_PER_UNIT, eastWest, latLonOf, northSouth, placeOf, towards,
+  METRES_PER_UNIT, MOON_PLACES, degreesOf, eastWest, latLonOf, northSouth,
+  placeOf, towards,
 } from "./moon";
 import {
   HEIGHT_LIFT, type HeightGrid, heightAt, radiusAt, roundGroundFrom,
@@ -214,5 +215,50 @@ describe("writing a place the way a map writes it", () => {
   it("takes however many digits it is asked for", () => {
     expect(eastWest(45.6789, 0)).toBe("46°E");
     expect(northSouth(-1.23456, 4)).toBe("1.2346°S");
+  });
+});
+
+describe("going back from the flat map to the ball", () => {
+  it("undoes placeOf", () => {
+    // The gazetteer holds floor coordinates, so putting a named crater on the
+    // ball means reading its latitude and longitude back out of them.
+    for (const [lat, lon] of [
+      [0, 0], [37, 127], [-62, -14], [90, 0], [-90, 180], [12.5, -179.9],
+    ]) {
+      const at = placeOf(lat, lon);
+      const back = degreesOf(at.x, at.z);
+
+      expect(back.lat, `${lat},${lon}`).toBeCloseTo(lat, 9);
+      expect(back.lon, `${lat},${lon}`).toBeCloseTo(lon, 9);
+    }
+  });
+
+  it("reaches the edges of the flat map at the edges of the ball", () => {
+    expect(degreesOf(MOON_EAST, 0).lon).toBeCloseTo(180, 6);
+    expect(degreesOf(0, -MOON_NORTH).lat).toBeCloseTo(90, 6);
+    expect(degreesOf(0, MOON_NORTH).lat).toBeCloseTo(-90, 6);
+  });
+
+  it("agrees with the direction the ball uses, for a real crater", () => {
+    const copernicus = MOON_PLACES.find((one) => one.name === "Copernicus");
+
+    expect(copernicus).toBeDefined();
+    if (!copernicus) return;
+
+    const degrees = degreesOf(copernicus.x, copernicus.z);
+    const direction = towards(degrees.lat, degrees.lon);
+
+    // Copernicus is at about 10 degrees north, 20 west: on the near side, so
+    // the direction still points mostly at the Earth, which is +z.
+    expect(degrees.lat).toBeGreaterThan(5);
+    expect(degrees.lat).toBeLessThan(15);
+    expect(degrees.lon).toBeLessThan(0);
+    expect(direction.z).toBeGreaterThan(0.9);
+
+    // And it reads back as the same place.
+    const back = latLonOf(direction.x, direction.y, direction.z);
+
+    expect(back.lat).toBeCloseTo(degrees.lat, 9);
+    expect(back.lon).toBeCloseTo(degrees.lon, 9);
   });
 });

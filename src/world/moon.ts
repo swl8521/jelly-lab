@@ -91,6 +91,18 @@ export function placeOf(lat: number, lon: number): { x: number; z: number } {
 }
 
 /**
+ * Which latitude and longitude a point on the flat floor is, in degrees.
+ *
+ * The inverse of `placeOf`. The gazetteer is held as floor coordinates, so
+ * this is how a place that was cut out of the flat map is put on the ball.
+ */
+export function degreesOf(x: number, z: number): { lat: number; lon: number } {
+  const perDegree = (KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
+
+  return { lat: -z / perDegree, lon: x / perDegree };
+}
+
+/**
  * How far the floor reaches from the origin, in units.
  *
  * Two numbers, not one: east and west go twice as far as north and south,

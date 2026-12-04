@@ -2,6 +2,10 @@ import {
   albedoAt, HEIGHT_LIFT, type HeightGrid, type Heights, radiusAt,
 } from "../world/moonHeight";
 import { METRES_PER_UNIT, MOON_SPHERE_RADIUS, towards } from "../world/moon";
+import * as THREE from "three";
+import {
+  type FloorLabel, NAME_SIZE, nameTexture,
+} from "./floorNames";
 
 /**
  * The Moon drawn as the ball it is.
@@ -207,4 +211,118 @@ export function globeShell(
   }
 
   return { positions, colours, indices: knit(columns, rows), columns, rows };
+}
+
+/**
+ * A name laid over the round ground, cut up and draped over what is under it.
+ *
+ * The flat floor's `drapedOver` cuts a name into a lattice and lifts each
+ * part to the ground beneath that part, because a name is up to twenty units
+ * long and the ground under it is a hillside; laid on at one height the
+ * letters get buried in the high side. The same is needed here, with "up"
+ * read as "out from the centre": the lattice is laid out on the plane that
+ * touches the ball under the name and each corner is pushed out to the ground
+ * it is over, plus the clearance.
+ *
+ * Pure, so a test can check the shape without a drawing surface to put a
+ * picture on.
+ */
+export interface DrapedName {
+  readonly positions: Float32Array;
+  readonly uvs: Float32Array;
+  readonly indices: Uint32Array;
+  readonly columns: number;
+  readonly rows: number;
+}
+
+/** How finely a name is cut up, in units. As finely as the ground itself. */
+export const DRAPE_STEP = 0.25;
+
+export function drapedOnGlobe(
+  centre: Vector,
+  width: number,
+  depth: number,
+  clearance: number,
+  radius?: (x: number, y: number, z: number) => number,
+): DrapedName {
+  const { up, east, north } = basisAt(centre.x, centre.y, centre.z);
+  const columns = Math.max(2, Math.ceil(width / DRAPE_STEP) + 1);
+  const rows = Math.max(2, Math.ceil(depth / DRAPE_STEP) + 1);
+  const alongEast = width / (columns - 1);
+  const alongNorth = depth / (rows - 1);
+
+  const positions = new Float32Array(columns * rows * 3);
+  const uvs = new Float32Array(columns * rows * 2);
+
+  for (let row = 0, at3 = 0, at2 = 0; row < rows; row++) {
+    // North first, going south as the row grows, as the ground's rows do.
+    const b = depth / 2 - row * alongNorth;
+
+    for (let column = 0; column < columns; column++, at3 += 3, at2 += 2) {
+      const a = -width / 2 + column * alongEast;
+      const out = unit(
+        up.x * MOON_SPHERE_RADIUS + east.x * a + north.x * b,
+        up.y * MOON_SPHERE_RADIUS + east.y * a + north.y * b,
+        up.z * MOON_SPHERE_RADIUS + east.z * a + north.z * b,
+      );
+      const ground = radius?.(out.x, out.y, out.z) ?? MOON_SPHERE_RADIUS;
+      const at = (Number.isFinite(ground) ? ground : MOON_SPHERE_RADIUS) + clearance;
+
+      positions[at3] = out.x * at;
+      positions[at3 + 1] = out.y * at;
+      positions[at3 + 2] = out.z * at;
+      uvs[at2] = column / (columns - 1);
+      // The picture's own up is north, so the name reads the way the map does.
+      uvs[at2 + 1] = 1 - row / (rows - 1);
+    }
+  }
+
+  return { positions, uvs, indices: knit(columns, rows), columns, rows };
+}
+
+/**
+ * The name as something to draw, or null where there is nothing to draw on.
+ *
+ * `radius` is how far the ground is out along a direction. Without it the ball
+ * is smooth and the name is laid on a sphere of one radius.
+ */
+export function globeLabel(
+  name: string,
+  centre: Vector,
+  clearance: number,
+  sharpness: number,
+  colour: string,
+  radius?: (x: number, y: number, z: number) => number,
+): FloorLabel | null {
+  const texture = nameTexture(name, sharpness, colour);
+  if (!texture) return null;
+
+  const shape = texture.image as { width: number; height: number };
+  const draped = drapedOnGlobe(
+    centre,
+    (NAME_SIZE * shape.width) / shape.height,
+    NAME_SIZE,
+    clearance,
+    radius,
+  );
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(new THREE.BufferAttribute(draped.indices, 1));
+  geometry.setAttribute("position", new THREE.BufferAttribute(draped.positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(draped.uvs, 2));
+  geometry.computeBoundingSphere();
+
+  const label: FloorLabel = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    // The picture's colours are already multiplied by their alpha: see
+    // `nameTexture`, or the fringe comes back.
+    premultipliedAlpha: true,
+  }));
+
+  // Drawn after the ground it sits on, so the two do not fight over a
+  // hundredth of a unit.
+  label.renderOrder = 2;
+
+  return label;
 }

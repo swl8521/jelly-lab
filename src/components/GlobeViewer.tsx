@@ -7,9 +7,13 @@ import { addJellyBody } from "../physics/createDemoSimulation";
 import { materialOf } from "../physics/materialPresets";
 import { Vector3 } from "../physics/math/Vector3";
 import { Jelly } from "../objects/Jelly";
-import { basisAt, globeShell, groundPatch } from "../objects/MoonGlobe";
+import { basisAt, globeLabel, globeShell, groundPatch } from "../objects/MoonGlobe";
+import { namesThatFit } from "../objects/MoonMap";
+import { type FloorLabel, disposeLabel } from "../objects/floorNames";
+import { boxAround } from "../world/mapClip";
 import {
-  MAP_CREDIT, MOON_SPHERE_RADIUS, eastWest, latLonOf, northSouth, towards,
+  MAP_CREDIT, MOON_SPHERE_RADIUS, degreesOf, eastWest, latLonOf, namesIn,
+  northSouth, placeOf, towards,
 } from "../world/moon";
 import { type Heights, loadHeights, radiusAt } from "../world/moonHeight";
 
@@ -34,6 +38,11 @@ const PATCH_STEP = 0.25;
 const PATCH_SLACK = 4;
 /** How many steps of longitude the coarse ball is drawn with. */
 const SHELL_SEGMENTS = 192;
+/** How far over the ground a name floats, in units. */
+const NAME_CLEARANCE = 0.125;
+const NAME_COLOUR = "#1a1d22";
+/** How many texture samples a name lying flat is given. */
+const NAME_SHARPNESS = 4;
 
 /** How hard a key press pushes, per second. */
 const PUSH = 7;
@@ -143,8 +152,54 @@ export default function GlobeViewer() {
       shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, heights));
     };
 
+    // --- names on the ground
+    const names = new THREE.Group();
+    world.add(names);
+    const drawn = new Map<string, FloorLabel>();
+
+    const rebuildNames = (at: { x: number; y: number; z: number }) => {
+      const place = latLonOf(at.x, at.y, at.z);
+      // The gazetteer is held as flat floor coordinates, so the names near a
+      // point are still found on the flat map and then put back on the ball.
+      // `namesThatFit` measures in units too, and a unit of ground is a unit
+      // of ground whichever shape the world is.
+      const wanted = namesThatFit(namesIn(boxAround(placeOf(place.lat, place.lon))));
+      const keep = new Set(wanted.map((one) => one.name));
+
+      for (const [name, label] of drawn) {
+        if (keep.has(name)) continue;
+        names.remove(label);
+        disposeLabel(label);
+        drawn.delete(name);
+      }
+
+      for (const one of wanted) {
+        if (drawn.has(one.name)) continue;
+
+        const degrees = degreesOf(one.x, one.z);
+        const direction = towards(degrees.lat, degrees.lon);
+        const label = globeLabel(
+          one.name, direction, NAME_CLEARANCE, NAME_SHARPNESS, NAME_COLOUR,
+          heights ? (x, y, z) => radiusAt(heights!, x, y, z) : undefined,
+        );
+        if (!label) continue;
+
+        names.add(label);
+        drawn.set(one.name, label);
+      }
+    };
+
+    const clearNames = () => {
+      for (const [, label] of drawn) {
+        names.remove(label);
+        disposeLabel(label);
+      }
+      drawn.clear();
+    };
+
     rebuildShell();
     rebuildGround(start);
+    rebuildNames(start);
 
     void loadHeights().then((loaded) => {
       if (!loaded) return;
@@ -154,7 +209,13 @@ export default function GlobeViewer() {
         radiusAt: (x, y, z) => radiusAt(loaded, x, y, z),
       };
       rebuildShell();
-      if (drawnAt) rebuildGround(drawnAt);
+      if (drawnAt) {
+        rebuildGround(drawnAt);
+        // The names were printed on a smooth ball, so they go and come back
+        // on the ground they belong to.
+        clearNames();
+        rebuildNames(drawnAt);
+      }
     });
 
     // --- keys
@@ -248,7 +309,11 @@ export default function GlobeViewer() {
           )),
         ) * MOON_SPHERE_RADIUS;
 
-        if (apart > PATCH_SLACK) rebuildGround(middle.clone().normalize());
+        if (apart > PATCH_SLACK) {
+          const to = middle.clone().normalize();
+          rebuildGround(to);
+          rebuildNames(to);
+        }
       }
 
       // Over the shoulder: up is out from the centre, so the horizon stays
@@ -293,6 +358,7 @@ export default function GlobeViewer() {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("resize", resize);
+      clearNames();
       jelly.dispose();
       ground.geometry.dispose();
       ground.material.dispose();
