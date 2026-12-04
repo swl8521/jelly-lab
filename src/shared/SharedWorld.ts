@@ -13,10 +13,8 @@ import {
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { holdBinding } from "./grabHold";
 import { Vector3 } from "../physics/math/Vector3";
-import {
-  AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell, isWithinInterest,
-  type AoiCell,
-} from "./aoi";
+import { AOI_CELL_SIZE, cellKeyOf, cellOf } from "./aoi";
+import { flatPartition, isWithinRoom, type Place, type RoomPartition } from "./partition";
 import type { Particle } from "../physics/Particle";
 import { MORSEL_TIERS, Rooms } from "./Rooms";
 import { PIANO_KEYS } from "./piano";
@@ -134,6 +132,16 @@ const STANDING_HEIGHT = 0.35;
 export const IDLE_MS = 5 * 60 * 1000;
 
 const SPAWN_SPACING = 1.2;
+
+/**
+ * The middle of the world, as a place to ask the partition about.
+ *
+ * The plane's middle is its origin. A ball has no middle of its surface, and
+ * what its partition answers for this point is its own business - which is
+ * the reason the origin is asked about through the partition rather than
+ * written as `0:0` wherever the middle is meant.
+ */
+const MIDDLE: Place = { x: 0, y: 0, z: 0 };
 
 /**
  * How far apart the room would rather place them.
@@ -322,6 +330,14 @@ export class SharedWorld {
   private readonly now: () => number;
   /** How high the ground is, or null where the floor is flat. */
   private readonly ground: ((x: number, z: number) => number) | null;
+  /**
+   * How this world is cut into rooms.
+   *
+   * One for the life of the world. Room codes, the visited list and the
+   * morsel stock are all held by key, so swapping the partition under a
+   * running world would hand a room somebody else's contents.
+   */
+  private readonly partition: RoomPartition;
   private readonly growth = new JellyGrowth();
   private readonly pieces: JellyPieces;
   private readonly ownerNumbers = new Map<string, number>();
@@ -355,9 +371,15 @@ export class SharedWorld {
      * working room. See `src/world/moonHeight.ts`.
      */
     ground?: (x: number, z: number) => number;
+    /**
+     * How the world is cut into rooms. The plane by default, which is what
+     * the shared room has always been. See `src/shared/partition.ts`.
+     */
+    partition?: RoomPartition;
   } = {}) {
     this.bounds = options.bounds ?? DEFAULT_SHARED_ROOM_BOUNDS;
     this.ground = options.ground ?? null;
+    this.partition = options.partition ?? flatPartition();
     this.session = new SimulationSession();
     // Morsels stay off the rim, where a jelly cannot reach past the wall.
     const reach = Math.max(1, this.bounds.halfExtent - 2);
@@ -408,8 +430,8 @@ export class SharedWorld {
    */
   private pickSpawn(view?: { x: number; z: number }): Vector3 | null {
     const edge = Math.max(1, this.bounds.halfExtent - 1);
-    const here = view ?? { x: 0, z: 0 };
-    const atTheMiddle = cellKeyOf(here.x, here.z) === cellKeyOf(0, 0);
+    const here = view ?? MIDDLE;
+    const atTheMiddle = this.partition.keyOf(here) === this.partition.keyOf(MIDDLE);
 
     // The arena's eight, at the distance the arena itself puts them: anything
     // wider here would move the first jellies a room ever holds. They are
@@ -456,7 +478,7 @@ export class SharedWorld {
   ): Vector3 | null {
     for (const candidate of candidates) {
       if (Math.abs(candidate.x) > edge || Math.abs(candidate.z) > edge) continue;
-      if (this.isCellFull(cellKeyOf(candidate.x, candidate.z))) continue;
+      if (this.isCellFull(this.partition.keyOf(candidate))) continue;
       if (this.isTaken(candidate, spacing)) continue;
       return candidate;
     }
@@ -511,7 +533,7 @@ export class SharedWorld {
 
     for (const body of this.session.simulation.bodies) {
       const centre = centreOf(body.lattice.getParticles());
-      if (cellKeyOf(centre.x, centre.z) === key) held++;
+      if (this.partition.keyOf(centre) === key) held++;
     }
 
     return held >= this.bounds.cellCapacity;
@@ -1016,13 +1038,12 @@ export class SharedWorld {
       || told.some((key, i) => key !== this.watchedCells?.[i]);
 
     this.watchedCells = told;
-    const watching = told.map((key) => cellOf(key));
     if (moved) this.restock();
 
     for (const body of this.session.simulation.bodies) {
       const centre = centreOf(body.lattice.getParticles());
-      const seen = watching.some(
-        (cell) => isWithinInterest(cell, centre.x, centre.z, this.bounds.bodyRadius),
+      const seen = told.some(
+        (key) => isWithinRoom(this.partition, key, centre, this.bounds.bodyRadius),
       );
 
       if (seen) world.thawBody(body.bodyId);
@@ -1055,7 +1076,7 @@ export class SharedWorld {
     const regions = new Map<string, MorselRegion>();
 
     for (const watched of this.watchedCells) {
-      for (const key of cellsWithinInterest(watched, this.bounds.interestRadius)) {
+      for (const key of this.partition.within(watched, this.bounds.interestRadius)) {
         if (regions.has(key)) continue;
 
         // Looking into a part of the world nobody has been to makes the room
@@ -1094,7 +1115,7 @@ export class SharedWorld {
     if (this.watchedCells === null) return held;
 
     for (const watched of this.watchedCells) {
-      for (const key of cellsWithinInterest(watched, this.bounds.interestRadius)) {
+      for (const key of this.partition.within(watched, this.bounds.interestRadius)) {
         held.set(key, this.pieces.heldIn(key));
       }
     }
@@ -1211,7 +1232,7 @@ export class SharedWorld {
     }
 
     this.viewByClient.set(token, { x: point.x, z: point.z });
-    this.remember(token, cellKeyOf(point.x, point.z));
+    this.remember(token, this.partition.keyOf(point));
     return true;
   }
 
@@ -1327,7 +1348,7 @@ export class SharedWorld {
    */
   cellKeyOf(token: string): string {
     const view = this.viewByClient.get(token);
-    if (view) return cellKeyOf(view.x, view.z);
+    if (view) return this.partition.keyOf(view);
 
     return this.cellOfJellies(token);
   }
@@ -1335,6 +1356,7 @@ export class SharedWorld {
   /** The middle of a client's own jellies, rounded to a cell. */
   private cellOfJellies(token: string): string {
     let x = 0;
+    let y = 0;
     let z = 0;
     let bodies = 0;
 
@@ -1343,11 +1365,14 @@ export class SharedWorld {
 
       const centre = centreOf(body.lattice.getParticles());
       x += centre.x;
+      y += centre.y;
       z += centre.z;
       bodies++;
     }
 
-    return bodies === 0 ? cellKeyOf(0, 0) : cellKeyOf(x / bodies, z / bodies);
+    if (bodies === 0) return this.partition.keyOf(MIDDLE);
+
+    return this.partition.keyOf({ x: x / bodies, y: y / bodies, z: z / bodies });
   }
 
   /**
@@ -1383,7 +1408,7 @@ export class SharedWorld {
   }
 
   /** Every body in the room, with where it is, so a cell can pick from them. */
-  private bodySnapshots(): { body: SharedBodySnapshot; x: number; z: number }[] {
+  private bodySnapshots(): { body: SharedBodySnapshot; x: number; y: number; z: number }[] {
     return this.session.simulation.bodies.map((body) => {
       const owner = this.ownerByBody.get(body.bodyId);
       const particles = body.lattice.getParticles();
@@ -1391,6 +1416,7 @@ export class SharedWorld {
 
       return {
         x: centre.x,
+        y: centre.y,
         z: centre.z,
         body: {
           id: body.bodyId,
@@ -1409,13 +1435,13 @@ export class SharedWorld {
 
   private compose(
     sequence: number,
-    bodies: readonly { body: SharedBodySnapshot; x: number; z: number }[],
+    bodies: readonly { body: SharedBodySnapshot; x: number; y: number; z: number }[],
     key?: string,
     nearOnly = false,
   ): SharedSnapshot {
     // No cell means the whole world, which is what a room small enough to
     // fit in one interest area sends anyway.
-    const cell = key === undefined ? null : cellOf(key);
+    const room = key ?? null;
     // A room whose near radius is its whole sight has no far ring, so there
     // is nothing to leave out and every message it sends is complete.
     const partial = nearOnly && this.bounds.nearRadius < this.bounds.interestRadius;
@@ -1432,14 +1458,17 @@ export class SharedWorld {
       simulationTime: this.step / 60,
       stepMs: this.stepMs,
       bodies: nearestFirst(
-        cell === null
+        room === null
           ? bodies
-          : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, bodyReach)),
-        cell,
+          : bodies.filter((entry) => isWithinRoom(this.partition, room, entry, bodyReach)),
+        this.partition,
+        room,
       ).slice(0, MAX_VISIBLE_BODIES).map((entry) => entry.body),
-      pieces: (cell === null
+      pieces: (room === null
         ? this.pieces.pieces
-        : this.pieces.pieces.filter((piece) => isWithinInterest(cell, piece.x, piece.z, radius))
+        : this.pieces.pieces.filter(
+          (piece) => isWithinRoom(this.partition, room, piece, radius),
+        )
       ).map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
@@ -1550,16 +1579,24 @@ function nearestParticle(
 }
 
 /** The middle of a body, which is where it counts as being. */
-function centreOf(particles: readonly { position: Vector3 }[]): { x: number; z: number } {
+function centreOf(
+  particles: readonly { position: Vector3 }[],
+): { x: number; y: number; z: number } {
   let x = 0;
+  let y = 0;
   let z = 0;
 
   for (const particle of particles) {
     x += particle.position.x;
+    y += particle.position.y;
     z += particle.position.z;
   }
 
-  return { x: x / particles.length, z: z / particles.length };
+  // Height is carried as well as the two flat coordinates. The plane has no
+  // use for it - which room a jelly is in does not depend on how high it is -
+  // but on a ball the direction from the centre is the only thing that says
+  // where on the surface it stands, and that needs all three.
+  return { x: x / particles.length, y: y / particles.length, z: z / particles.length };
 }
 
 /**
@@ -1570,13 +1607,14 @@ function centreOf(particles: readonly { position: Vector3 }[]): { x: number; z: 
  * nothing is being left out, so the room keeps sending them in the order it
  * holds them.
  */
-function nearestFirst<T extends { x: number; z: number }>(
+function nearestFirst<T extends Place>(
   entries: readonly T[],
-  cell: AoiCell | null,
+  partition: RoomPartition,
+  key: string | null,
 ): readonly T[] {
-  if (cell === null || entries.length <= MAX_VISIBLE_BODIES) return entries;
+  if (key === null || entries.length <= MAX_VISIBLE_BODIES) return entries;
 
   return [...entries].sort(
-    (a, b) => distanceToCell(cell, a.x, a.z) - distanceToCell(cell, b.x, b.z),
+    (a, b) => partition.distanceTo(key, a) - partition.distanceTo(key, b),
   );
 }
