@@ -5,7 +5,6 @@ import { SnapshotBuffer } from "../shared/SnapshotBuffer";
 import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { pannedTarget, turnedPlace, zoomedDistance } from "./cameraMoves";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
@@ -223,6 +222,8 @@ export class SceneManager {
    * which is worth drawing.
    */
   private roomWalls: RoomWalls | null = null;
+  /** Whether the camera is held on this client's own jelly. */
+  private viewLocked = false;
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
   private readonly pickPointer = new THREE.Vector2();
@@ -764,6 +765,10 @@ export class SceneManager {
       }
 
       this.listenToJellies(deltaTime);
+      // Every frame, not every quarter second: "in the middle of the screen"
+      // is a thing you see, and a jelly that catches up four times a second
+      // reads as a stutter rather than as a camera.
+      this.keepOwnJellyCentred();
       this.clampView();
       this.controls.update();
       // Walking into the next room is what moves the walls; standing in one
@@ -961,46 +966,56 @@ export class SceneManager {
   }
 
   /**
-   * Moves the camera closer to or further from what it watches.
+   * Keeps the camera on this client's own jelly, if it was asked to.
    *
-   * For a screen with no wheel and no modifier key: everything a drag does
-   * on a desktop has to be a button somewhere on a phone.
+   * The view is then a camera in the ordinary sense: the jelly is in the
+   * middle of the screen and the world moves past it. Turning and zooming
+   * are still the player's, because neither moves what is watched.
    */
-  zoomBy(factor: number): void {
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    const distance = offset.length();
-    if (distance < 1e-6) return;
+  private keepOwnJellyCentred(): void {
+    if (!this.viewLocked) return;
 
-    const wanted = zoomedDistance(distance, factor, {
-      least: this.controls.minDistance,
-      most: this.controls.maxDistance,
-    });
+    const own = this.getOwnCentre();
+    if (!own) return;
+    if (Math.hypot(own.x - this.controls.target.x, own.z - this.controls.target.z) < 1e-4) return;
 
-    this.camera.position.copy(this.controls.target)
-      .add(offset.multiplyScalar(wanted / distance));
-    this.controls.update();
+    this.moveViewTo(own);
   }
 
-  /** Turns the camera around what it watches, keeping its height. */
-  turnBy(radians: number): void {
-    const place = turnedPlace(
-      { x: this.camera.position.x, z: this.camera.position.z },
-      { x: this.controls.target.x, z: this.controls.target.z },
-      radians,
-    );
+  /**
+   * Locks the view onto this client's own jelly, and hands the mouse the
+   * controls that go with it.
+   *
+   * A locked camera cannot be panned - the next frame would undo it - so
+   * panning goes, and the right button turns as well as the left so that
+   * turning is a gesture that works anywhere, including over a jelly the
+   * left button would grab. The camera also stays above the floor: a view
+   * that can roll underneath is not the flat, tilted one this asks for.
+   */
+  setViewLockedToOwnJelly(locked: boolean): void {
+    this.viewLocked = locked;
+    this.controls.enablePan = !locked;
 
-    this.camera.position.x = place.x;
-    this.camera.position.z = place.z;
-    this.controls.update();
-  }
+    if (locked) {
+      this.controls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.ROTATE,
+      };
+      // Tilted, and never under the floor.
+      this.controls.minPolarAngle = Math.PI / 9;
+      this.controls.maxPolarAngle = Math.PI / 2.4;
+      this.controls.update();
+      return;
+    }
 
-  /** Slides the view across the floor, in the directions of the screen. */
-  panBy(right: number, ahead: number): void {
-    this.moveViewTo(pannedTarget(
-      { x: this.controls.target.x, z: this.controls.target.z },
-      this.getViewForward(),
-      { right, ahead },
-    ));
+    this.controls.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: THREE.MOUSE.PAN,
+    };
+    this.controls.minPolarAngle = 0;
+    this.controls.maxPolarAngle = Math.PI;
   }
 
   getViewForward(): { x: number; z: number } {

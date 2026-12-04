@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import {
   COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, TRAVEL_PRICE,
   type SharedSnapshot,
 } from "../shared/SharedWorld";
 import { hasLeftCell } from "../shared/aoi";
-import { viewFollowing, viewToReport } from "../shared/cameraFollow";
+import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
 import { PanelGrip } from "./PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import { hexOf } from "../objects/colorPreview";
-import { PAN_STEP, TURN_STEP, ZOOM_STEP } from "../engine/cameraMoves";
 import "../App.css";
 
 /** How many rooms one page of the visited list holds. */
@@ -125,76 +124,120 @@ function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onC
 }
 
 /**
- * Buttons that move the jelly: four ways along the floor, and a jump.
+ * When this page last sent the room anything.
  *
- * A finger has no arrow keys. Dragging the jelly works, but dragging is a
- * hand on the body rather than steering - it is hard to aim and it fights
- * the camera - so a touch screen needs the same four directions a keyboard
- * has. Held down rather than tapped: the steering loop sends a shove every
- * fiftieth of a second while a direction is down, exactly as for a key.
+ * The room lets go of a client that has been silent five minutes, and the
+ * page counts the same five minutes so it can say so. Kept here rather than
+ * in a ref because the handlers that stamp it have to be the same objects on
+ * every render - a stick rebuilt with every snapshot is a stick that fights
+ * the finger on it - and one page has one connection.
  */
-function MovePad({ onPress, onRelease, onJump }: {
-  onPress: (code: string) => void;
-  onRelease: (code: string) => void;
+const sentAt = { when: 0 };
+
+/**
+ * Jumps the jelly this client is moving.
+ *
+ * One request per press: the room refuses a jelly that is already in the
+ * air, so holding it down would be asking to be told no every frame.
+ *
+ * Here rather than in the component because the stick and the space bar
+ * both call it and neither should be rebuilt to do so.
+ */
+function jump(): void {
+  sentAt.when = Date.now();
+  void fetch("/api/shared/jump", {
+    method: "POST",
+    headers: { "x-jelly-action": "jump" },
+  }).catch(() => {});
+}
+
+/** How far from the stick's middle counts as "not pushed anywhere". */
+const STICK_DEAD_ZONE = 10;
+
+/**
+ * The thumbstick that moves the jelly, and the jump beside it.
+ *
+ * Not four arrow buttons: a thumb lands in a circle and pushes a direction,
+ * and the eight ways a pair of arrows can manage is not how anybody steers
+ * (the first try was arrows, and the user asked for "the kind pad games
+ * use - you touch and drag the way you want to go"). Any direction, held
+ * for as long as the finger is down.
+ *
+ * `memo`, and the handlers it is given never change: the room sends a
+ * snapshot many times a second and this would otherwise be rebuilt with
+ * every one of them while the jelly stands still.
+ */
+const MoveStick = memo(function MoveStick({ onSteer, onJump }: {
+  /** A direction on the screen, right and ahead from -1 to 1, or null. */
+  onSteer: (way: { right: number; ahead: number } | null) => void;
   onJump: () => void;
 }) {
-  /** A button that counts as held for as long as a finger is on it. */
-  const held = (code: string, label: string, mark: string, where: string) => (
-    <button
-      type="button"
-      className={`move-${where}`}
-      aria-label={label}
-      // Capture, so a finger that slides off the button still lets go of it
-      // when it lifts: otherwise the jelly keeps being shoved.
+  const pad = useRef<HTMLDivElement>(null);
+  /** Where the knob sits, so the finger has something that answers it. */
+  const [knob, setKnob] = useState<{ x: number; y: number } | null>(null);
+
+  const steerTo = (at: { clientX: number; clientY: number }) => {
+    const box = pad.current?.getBoundingClientRect();
+    if (!box) return;
+
+    const dx = at.clientX - (box.left + box.width / 2);
+    const dy = at.clientY - (box.top + box.height / 2);
+    const away = Math.hypot(dx, dy);
+    // How far the knob may travel: the pad's radius, less its own.
+    const reach = Math.max(1, box.width / 2 - 23);
+
+    if (away < STICK_DEAD_ZONE) {
+      setKnob({ x: 0, y: 0 });
+      onSteer(null);
+      return;
+    }
+
+    // A direction and how far it is pushed, and the push is capped at the
+    // edge: dragging past the pad is still only one stick's worth.
+    const pushed = Math.min(1, away / reach);
+    const x = dx / away;
+    const y = dy / away;
+
+    setKnob({ x: x * pushed * reach, y: y * pushed * reach });
+    // Up the screen is away from the camera, which is forward.
+    onSteer({ right: x * pushed, ahead: -y * pushed });
+  };
+
+  const letGo = () => {
+    setKnob(null);
+    onSteer(null);
+  };
+
+  return <div className="move-stick-area">
+    <div
+      className="move-stick"
+      ref={pad}
+      role="group"
+      aria-label="젤리 조작"
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        onPress(code);
+        steerTo(event);
       }}
-      onPointerUp={() => onRelease(code)}
-      onPointerCancel={() => onRelease(code)}
-      onLostPointerCapture={() => onRelease(code)}
+      onPointerMove={(event) => {
+        // Only while held: a pointer that happens to pass over the pad is
+        // not somebody steering.
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        steerTo(event);
+      }}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onLostPointerCapture={letGo}
     >
-      {mark}
-    </button>
-  );
-
-  return <div className="move-pad" role="group" aria-label="젤리 조작">
-    {held("PadUp", "앞으로", "↑", "up")}
-    {held("PadLeft", "왼쪽으로", "←", "left")}
+      <span
+        className={`move-knob${knob ? " is-held" : ""}`}
+        style={knob ? { transform: `translate(${knob.x}px, ${knob.y}px)` } : undefined}
+      />
+    </div>
     <button type="button" className="move-jump" aria-label="점프" onClick={onJump}>
       점프
     </button>
-    {held("PadRight", "오른쪽으로", "→", "right")}
-    {held("PadDown", "뒤로", "↓", "down")}
   </div>;
-}
-
-/**
- * Buttons that move the camera: turn, zoom, slide, and back to my jelly.
- *
- * A mouse has a wheel, a middle button and a modifier key. A finger has
- * none of them, so on a touch screen the only way to look around is a
- * button. Shown where there is no hover, which is what "touch screen"
- * amounts to in CSS.
- */
-function CameraPad({ onTurn, onZoom, onPan, onHome }: {
-  onTurn: (radians: number) => void;
-  onZoom: (factor: number) => void;
-  onPan: (right: number, ahead: number) => void;
-  onHome: () => void;
-}) {
-  return <div className="camera-pad" role="group" aria-label="화면 조절">
-    <button type="button" aria-label="왼쪽으로 돌리기" onClick={() => onTurn(-TURN_STEP)}>↺</button>
-    <button type="button" aria-label="위로" onClick={() => onPan(0, PAN_STEP)}>↑</button>
-    <button type="button" aria-label="오른쪽으로 돌리기" onClick={() => onTurn(TURN_STEP)}>↻</button>
-    <button type="button" aria-label="왼쪽으로" onClick={() => onPan(-PAN_STEP, 0)}>←</button>
-    <button type="button" aria-label="내 젤리 보기" onClick={onHome}>◎</button>
-    <button type="button" aria-label="오른쪽으로" onClick={() => onPan(PAN_STEP, 0)}>→</button>
-    <button type="button" aria-label="확대" onClick={() => onZoom(1 / ZOOM_STEP)}>＋</button>
-    <button type="button" aria-label="아래로" onClick={() => onPan(0, -PAN_STEP)}>↓</button>
-    <button type="button" aria-label="축소" onClick={() => onZoom(ZOOM_STEP)}>－</button>
-  </div>;
-}
+});
 
 /**
  * How the connection is doing comes from the transport, which also says which
@@ -261,6 +304,13 @@ export default function SharedViewer() {
    */
   const steering = useRef<Set<string>>(new Set());
   /**
+   * Which way the thumbstick is pushed, or null while nothing is pushing it.
+   *
+   * Beside the held keys rather than inside them: a stick is a direction,
+   * not a set of four, and the shoving loop adds the two together.
+   */
+  const stick = useRef<{ right: number; ahead: number } | null>(null);
+  /**
    * Asks the room where this client's jelly is and goes there.
    *
    * Set up by the effect that owns the view reports, because that is what
@@ -268,6 +318,11 @@ export default function SharedViewer() {
    * the jelly is not in the payload to be found locally.
    */
   const findJelly = useRef<(() => void) | null>(null);
+
+  /** Which way the thumbstick is pushed, for the loop that shoves. */
+  const steer = useCallback((way: { right: number; ahead: number } | null) => {
+    stick.current = way;
+  }, []);
   /** Which page of it is on screen, counted from zero. */
   const [visitedPage, setVisitedPage] = useState(0);
   /**
@@ -280,14 +335,6 @@ export default function SharedViewer() {
   const [visitedOpen, setVisitedOpen] = useState(
     () => window.matchMedia?.("(min-width: 951px)").matches ?? true,
   );
-  /**
-   * When this client last sent the room anything.
-   *
-   * Zero until the page is up: the clock is started where the watch on it
-   * is, because reading one during a render is reading something that can
-   * change between renders.
-   */
-  const acted = useRef(0);
 
   useEffect(() => {
     if (!container.current) return;
@@ -301,6 +348,10 @@ export default function SharedViewer() {
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
+    // The room is played in a camera that holds the jelly in the middle of
+    // the screen: turning and zooming are the player's, where the view
+    // points is not.
+    manager.setViewLockedToOwnJelly(true);
     manager.start();
     scene.current = manager;
     const observer = new ResizeObserver(() => {
@@ -310,24 +361,42 @@ export default function SharedViewer() {
 
     // Right click paints, but only the jelly this client owns. The server
     // checks again; this just keeps the menu from opening on someone else's.
+    let turnedFrom: { x: number; y: number } | null = null;
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.button === 2) turnedFrom = { x: event.clientX, y: event.clientY };
+    };
+
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault();
+
+      // The right button turns the camera as well as opening this menu, so
+      // a press that moved was a turn and not a click on a jelly.
+      const moved = turnedFrom
+        ? Math.hypot(event.clientX - turnedFrom.x, event.clientY - turnedFrom.y)
+        : 0;
+      turnedFrom = null;
+      if (moved > 6) {
+        setColorMenu(null);
+        return;
+      }
+
       const picked = manager.pickJellyAt(event.clientX, event.clientY);
       const own = picked !== null && manager.isSharedJellyMine(picked);
       setColorMenu(own ? { x: event.clientX, y: event.clientY } : null);
     };
 
     container.current.addEventListener("contextmenu", onContextMenu);
+    container.current.addEventListener("mousedown", onMouseDown);
     const canvas = container.current;
 
     // Arrow keys and WASD shove the jelly along the floor, away from the
     // viewer rather than along a fixed axis.
     const held = steering.current;
     const axes: Record<string, [number, number]> = {
-      ArrowUp: [0, 1], KeyW: [0, 1], PadUp: [0, 1],
-      ArrowDown: [0, -1], KeyS: [0, -1], PadDown: [0, -1],
-      ArrowLeft: [-1, 0], KeyA: [-1, 0], PadLeft: [-1, 0],
-      ArrowRight: [1, 0], KeyD: [1, 0], PadRight: [1, 0],
+      ArrowUp: [0, 1], KeyW: [0, 1],
+      ArrowDown: [0, -1], KeyS: [0, -1],
+      ArrowLeft: [-1, 0], KeyA: [-1, 0],
+      ArrowRight: [1, 0], KeyD: [1, 0],
     };
 
     /**
@@ -344,7 +413,7 @@ export default function SharedViewer() {
       if (event.code === "Space") {
         event.preventDefault();
         if (event.repeat) return;
-        jumpNow();
+        jump();
         return;
       }
 
@@ -360,10 +429,11 @@ export default function SharedViewer() {
     window.addEventListener("blur", onBlur);
 
     const shoving = window.setInterval(() => {
-      if (held.size === 0) return;
+      const pushed = stick.current;
+      if (held.size === 0 && !pushed) return;
 
-      let sideways = 0;
-      let forward = 0;
+      let sideways = pushed?.right ?? 0;
+      let forward = pushed?.ahead ?? 0;
       for (const code of held) {
         const [side, ahead] = axes[code];
         sideways += side;
@@ -374,7 +444,7 @@ export default function SharedViewer() {
       const view = manager.getViewForward();
       const right = { x: -view.z, z: view.x };
 
-      acted.current = Date.now();
+      sentAt.when = Date.now();
       void fetch("/api/shared/push", {
         method: "POST",
         headers: { "x-jelly-action": "push", "content-type": "application/json" },
@@ -391,7 +461,7 @@ export default function SharedViewer() {
     // leave the jelly hanging in the air.
     let drag = "";
     const post = (point: { x: number; y: number; z: number }) => {
-      acted.current = Date.now();
+      sentAt.when = Date.now();
       void fetch("/api/shared/grab", {
         method: "POST",
         headers: { "x-jelly-action": "grab", "content-type": "application/json" },
@@ -440,13 +510,13 @@ export default function SharedViewer() {
       onStatus: setStatus,
     });
     const stale = window.setInterval(() => connection.check(), 1000);
-    acted.current = Date.now();
+    sentAt.when = Date.now();
 
     /**
      * Stops watching once the room has let go of this client.
      *
      * The same five minutes the server counts, from the same messages: every
-     * one of them stamps `acted`. Streaming on after that would be drawing a
+     * one of them stamps `sentAt`. Streaming on after that would be drawing a
      * room this client is no longer in, with its jelly missing and nothing
      * saying why.
      */
@@ -466,7 +536,7 @@ export default function SharedViewer() {
     const purse = window.setInterval(readWallet, 500);
 
     const idling = window.setInterval(() => {
-      if (Date.now() - acted.current < IDLE_MS) return;
+      if (Date.now() - sentAt.when < IDLE_MS) return;
       setIdle(true);
       connection.close();
     }, 5000);
@@ -513,16 +583,12 @@ export default function SharedViewer() {
     findJelly.current = findMyJelly;
 
     const looking = window.setInterval(() => {
-      // The jelly moves under its own force and the camera keeps up with it:
-      // when it has walked into another room, and when it has got further
-      // than `FOLLOW_SLACK` from the middle of the view. Nearer than that the
-      // camera is the player's to aim, and dragging the view back onto the
-      // jelly every quarter second would fight them for it.
+      // The camera is held on the jelly by the scene, every frame. What is
+      // left here is telling the room where this client is - and asking it
+      // where the jelly went when the jelly is not in the payload to be
+      // found locally.
       const own = manager.getOwnCentre();
       if (!own) findMyJelly();
-
-      const chase = viewFollowing(manager.getViewCentre(), own);
-      if (chase) manager.moveViewTo(chase);
 
       // While following, the room this client is sent is the room its jelly
       // is in rather than the one the camera is aimed at. The camera catches
@@ -531,7 +597,7 @@ export default function SharedViewer() {
       if (!hasLeftCell(reported, centre)) return;
 
       reported = centre;
-      acted.current = Date.now();
+      sentAt.when = Date.now();
       void fetch("/api/shared/view", {
         method: "POST",
         headers: { "x-jelly-action": "view", "content-type": "application/json" },
@@ -556,6 +622,7 @@ export default function SharedViewer() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       canvas.removeEventListener("contextmenu", onContextMenu);
+      canvas.removeEventListener("mousedown", onMouseDown);
       connection.close();
       observer.disconnect();
       scene.current = null;
@@ -598,7 +665,7 @@ export default function SharedViewer() {
   /** Colour is bought like everything else, so this can be refused. */
   async function paint(color: number) {
     setError("");
-    acted.current = Date.now();
+    sentAt.when = Date.now();
     try {
       const response = await fetch("/api/shared/color", {
         method: "POST",
@@ -609,24 +676,10 @@ export default function SharedViewer() {
     } catch { setError("서버에 연결할 수 없습니다."); }
   }
 
-  /**
-   * Jumps the jelly this client is moving.
-   *
-   * One request per press: the room refuses a jelly that is already in the
-   * air, so holding it down would be asking to be told no every frame.
-   */
-  function jumpNow() {
-    acted.current = Date.now();
-    void fetch("/api/shared/jump", {
-      method: "POST",
-      headers: { "x-jelly-action": "jump" },
-    }).catch(() => {});
-  }
-
   /** Takes this client's jelly to a room it has been in, for coins. */
   async function goTo(code: string) {
     setError("");
-    acted.current = Date.now();
+    sentAt.when = Date.now();
     try {
       const response = await fetch("/api/shared/go", {
         method: "POST",
@@ -642,7 +695,7 @@ export default function SharedViewer() {
   /** Spends coins on a bigger or a faster jelly. */
   async function buy(what: "size" | "speed") {
     setError("");
-    acted.current = Date.now();
+    sentAt.when = Date.now();
     try {
       const response = await fetch("/api/shared/buy", {
         method: "POST",
@@ -659,7 +712,7 @@ export default function SharedViewer() {
 
   async function changeJelly(method: "POST" | "DELETE") {
     setError("");
-    acted.current = Date.now();
+    sentAt.when = Date.now();
     try {
       const response = await fetch("/api/shared/jelly", {
         method,
@@ -758,11 +811,12 @@ export default function SharedViewer() {
       )}
       {error && <p role="alert">{error}</p>}
       <p className="lab-help">
-        이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스
+        이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스.
+        터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다.
       </p>
       <p className="lab-help">
-        화면 : 끌어서 돌리기, 휠로 확대·축소, Ctrl+끌기로 옮기기.
-        터치 화면에서는 왼쪽 버튼으로 젤리를 움직이고, 오른쪽 버튼으로 화면을 돌리고 옮기고 확대합니다.
+        화면 : 내 젤리가 화면 가운데에 있습니다. 우클릭(또는 빈 곳) 끌기로 돌리고, 휠로 확대·축소.
+        터치 화면에서는 빈 곳을 한 손가락으로 끌어 돌리고, 두 손가락으로 확대·축소합니다.
       </p>
       {myBodies.length > 1 && (
         <p className="lab-help">
@@ -820,20 +874,6 @@ export default function SharedViewer() {
         onClose={() => setVisitedOpen(false)}
       />
     )}
-    <MovePad
-      onPress={(code) => steering.current.add(code)}
-      onRelease={(code) => steering.current.delete(code)}
-      onJump={jumpNow}
-    />
-    <CameraPad
-      onTurn={(radians) => scene.current?.turnBy(radians)}
-      onZoom={(factor) => scene.current?.zoomBy(factor)}
-      onPan={(right, ahead) => scene.current?.panBy(right, ahead)}
-      onHome={() => {
-        const own = scene.current?.getOwnCentre();
-        if (own) scene.current?.moveViewTo(own);
-        else findJelly.current?.();
-      }}
-    />
+    <MoveStick onSteer={steer} onJump={jump} />
   </main>;
 }
