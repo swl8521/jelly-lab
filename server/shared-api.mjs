@@ -379,6 +379,24 @@ export function createSharedApi(world, options = {}) {
       }
 
       /**
+       * Where this client's own jelly is.
+       *
+       * For a page that has lost it: a thrown jelly can outrun the view
+       * report and end up in a room this client is not being sent, and then
+       * nothing on screen knows where it went. Asked for rather than sent,
+       * like the wallet, and it does not count as activity.
+       */
+      if (path === "/api/shared/mine" && request.method === "GET") {
+        const token = readToken(request);
+        const place = token && world.whereIsJelly ? world.whereIsJelly(token) : null;
+
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify(place ?? {}));
+        return true;
+      }
+
+      /**
        * A page of the rooms this client has been in, newest first.
        *
        * A page rather than the whole list: the cap is five hundred rooms,

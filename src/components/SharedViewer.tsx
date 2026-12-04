@@ -260,6 +260,14 @@ export default function SharedViewer() {
    * direction came from.
    */
   const steering = useRef<Set<string>>(new Set());
+  /**
+   * Asks the room where this client's jelly is and goes there.
+   *
+   * Set up by the effect that owns the view reports, because that is what
+   * has to agree about where this page is looking. The button calls it when
+   * the jelly is not in the payload to be found locally.
+   */
+  const findJelly = useRef<(() => void) | null>(null);
   /** Which page of it is on screen, counted from zero. */
   const [visitedPage, setVisitedPage] = useState(0);
   /**
@@ -468,6 +476,42 @@ export default function SharedViewer() {
     // another region is worth a message: inside one, the room would do the
     // same thing with the news.
     let reported: { x: number; z: number } | null = null;
+    /** Whether the page is already asking the room where its jelly went. */
+    let asking = false;
+
+    /**
+     * Goes to where the room says this client's jelly is.
+     *
+     * The way out of being stuck: a thrown jelly can outrun the view report
+     * and land in a room this page is not being sent. It is then not in the
+     * payload, so the page cannot see where it went, cannot follow it, and
+     * keeps reporting the room it left - which is why it only reappeared
+     * when somebody panned the camera after it by hand.
+     */
+    const findMyJelly = () => {
+      if (asking) return;
+      asking = true;
+
+      void fetch("/api/shared/mine")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((place) => {
+          if (typeof place?.x !== "number" || typeof place?.z !== "number") return;
+          if (!Number.isFinite(place.x) || !Number.isFinite(place.z)) return;
+
+          manager.moveViewTo({ x: place.x, z: place.z });
+          reported = { x: place.x, z: place.z };
+          void fetch("/api/shared/view", {
+            method: "POST",
+            headers: { "x-jelly-action": "view", "content-type": "application/json" },
+            body: JSON.stringify(reported),
+          }).catch(() => { reported = null; });
+        })
+        .catch(() => {})
+        .finally(() => { asking = false; });
+    };
+
+    findJelly.current = findMyJelly;
+
     const looking = window.setInterval(() => {
       // The jelly moves under its own force and the camera keeps up with it:
       // when it has walked into another room, and when it has got further
@@ -475,6 +519,8 @@ export default function SharedViewer() {
       // camera is the player's to aim, and dragging the view back onto the
       // jelly every quarter second would fight them for it.
       const own = manager.getOwnCentre();
+      if (!own) findMyJelly();
+
       const chase = viewFollowing(manager.getViewCentre(), own);
       if (chase) manager.moveViewTo(chase);
 
@@ -502,6 +548,7 @@ export default function SharedViewer() {
       clearInterval(purse);
       clearInterval(looking);
       clearInterval(shoving);
+      findJelly.current = null;
       // Nothing is held once the page is gone. `held` is this ref's set,
       // taken when the effect ran, which is the one the loop was steering.
       held.clear();
@@ -726,13 +773,16 @@ export default function SharedViewer() {
       <div className="lab-actions">
         <button
           type="button"
-          // Losing sight of your own jelly is the most ordinary accident
-          // here: a shove is an impulse, and a bought-up speed sends it
-          // further than the camera chases it.
-          disabled={!myBody}
+          // Not disabled when the jelly is missing from the payload: that
+          // is precisely when somebody needs it. Losing sight of your own
+          // jelly is the most ordinary accident here - a fling has no speed
+          // cap, and it can land in a room this page is not being sent.
+          disabled={!connected}
           onClick={() => {
             const own = scene.current?.getOwnCentre();
+            // Not on screen to be found: ask the room where it went.
             if (own) scene.current?.moveViewTo(own);
+            else findJelly.current?.();
           }}
         >
           내 젤리로
@@ -782,6 +832,7 @@ export default function SharedViewer() {
       onHome={() => {
         const own = scene.current?.getOwnCentre();
         if (own) scene.current?.moveViewTo(own);
+        else findJelly.current?.();
       }}
     />
   </main>;

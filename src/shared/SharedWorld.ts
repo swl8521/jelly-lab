@@ -727,6 +727,27 @@ export class SharedWorld {
     return true;
   }
 
+  /**
+   * Where this client's own jelly is, or null if it has none.
+   *
+   * For a client that has lost sight of it. Payloads are per room and shared
+   * by everyone in that room, so a jelly that outran its owner's view report
+   * is in a room that owner is not being sent - and then the page cannot
+   * follow it, cannot report where it is, and is stuck looking at the room
+   * the jelly left. This is the way out: ask, and go there.
+   */
+  whereIsJelly(token: string): { x: number; z: number } | null {
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return null;
+
+    const particles = this.session.simulation.world.getBodyParticles(bodyId);
+    if (particles.length === 0) return null;
+
+    const middle = centreOf(particles);
+
+    return { x: middle.x, z: middle.z };
+  }
+
   /** What this client has to spend, and what it has bought. */
   wallet(token: string): { coins: number; speed: number } {
     return {
@@ -905,7 +926,7 @@ export class SharedWorld {
     for (const body of this.session.simulation.bodies) {
       const centre = centreOf(body.lattice.getParticles());
       const seen = watching.some(
-        (cell) => isWithinInterest(cell, centre.x, centre.z, this.bounds.interestRadius),
+        (cell) => isWithinInterest(cell, centre.x, centre.z, this.bounds.bodyRadius),
       );
 
       if (seen) world.thawBody(body.bodyId);
@@ -1186,6 +1207,7 @@ export class SharedWorld {
         walls: this.bounds.walls,
         ceiling: this.bounds.ceiling,
         interestRadius: this.bounds.interestRadius,
+        bodyRadius: this.bounds.bodyRadius,
         nearRadius: this.bounds.nearRadius,
         cellCapacity: this.bounds.cellCapacity,
         roomCapacity: this.bounds.roomCapacity,
@@ -1302,6 +1324,9 @@ export class SharedWorld {
     // is nothing to leave out and every message it sends is complete.
     const partial = nearOnly && this.bounds.nearRadius < this.bounds.interestRadius;
     const radius = partial ? this.bounds.nearRadius : this.bounds.interestRadius;
+    // A body on its way out of a room reaches further than the room's floor
+    // does: it has to be in both rooms for a moment or it blinks out.
+    const bodyReach = Math.max(radius, partial ? this.bounds.nearRadius : this.bounds.bodyRadius);
 
     const snapshot: SharedSnapshot = {
       version: 4,
@@ -1313,7 +1338,7 @@ export class SharedWorld {
       bodies: nearestFirst(
         cell === null
           ? bodies
-          : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, radius)),
+          : bodies.filter((entry) => isWithinInterest(cell, entry.x, entry.z, bodyReach)),
         cell,
       ).slice(0, MAX_VISIBLE_BODIES).map((entry) => entry.body),
       pieces: (cell === null

@@ -43,6 +43,7 @@ export function createSharedApi(
     /** What this client has to spend. Optional: an older room has no coins. */
     wallet?(token: string): { coins: number; speed: number };
     goTo?(token: string, code: string): boolean;
+    whereIsJelly?(token: string): { x: number; z: number } | null;
     visitedPage?(
       token: string,
       from: number,

@@ -40,6 +40,16 @@ export interface WorldBounds {
    */
   readonly nearRadius: number;
   /**
+   * How far from a client a body is sent, where that is further than the
+   * floor is.
+   *
+   * Bodies move and floors do not. A room's floor is its own, but a jelly
+   * on its way out of a room has to be in both for a moment. The default
+   * equals `interestRadius`, so a world that does not care sends both the
+   * same distance.
+   */
+  readonly bodyRadius: number;
+  /**
    * How many jellies the whole world may hold.
    *
    * The cell cap bounds one place; this bounds the server's own step, which
@@ -81,16 +91,29 @@ export const DEFAULT_WORLD_HALF_EXTENT = 7;
 export const SHARED_ROOM_HALF_EXTENT = 24;
 
 /**
- * How far past its own boundary a room is shown.
+ * How far past its own boundary a room's floor is shown.
  *
- * Wide enough that a jelly crossing a boundary is in both rooms for a moment
- * rather than in neither: a player watching their own jelly walk out has to
- * still be able to see it when it arrives, and the camera only learns where
- * the jelly went from the room it is being sent. Three is about two jellies,
- * and a jelly being dragged does not cross that in the quarter second
- * between one view report and the next.
+ * A hand's width, so the food on screen is this room's food: a room is
+ * stocked with what that room holds, and handing out the next room's
+ * morsels would be two rooms' floor in one payload.
  */
 export const ROOM_OVERLAP = 3;
+
+/**
+ * How far past a boundary a *body* is still shown.
+ *
+ * Wider than the floor's overlap, and for a different reason: a jelly
+ * crossing a line must be in both rooms for a moment rather than in
+ * neither, or a player's own jelly blinks out at the very moment it leaves
+ * and the camera has nothing left to follow.
+ *
+ * Eight, not the three this started at. Three was reasoned from a walking
+ * jelly - "it cannot cross that in the quarter second between one view
+ * report and the next" - and a **thrown** one can: a fling has no speed cap
+ * the way a shove does. The cost is the bodies within eight of a boundary
+ * going to both rooms, which is a few jellies' worth of width.
+ */
+export const ROOM_BODY_OVERLAP = 8;
 
 /**
  * The smallest coordinate limit, so the default room keeps the 1000 it has
@@ -106,6 +129,7 @@ export interface WorldBoundsOptions {
   ceiling?: number;
   coordinateLimit?: number;
   interestRadius?: number;
+  bodyRadius?: number;
   nearRadius?: number;
   cellCapacity?: number;
   roomCapacity?: number;
@@ -194,6 +218,12 @@ export function createWorldBounds(
     throw new Error("Interest radius must be a finite number of at least zero");
   }
 
+  const bodyRadius = options.bodyRadius ?? interestRadius;
+
+  if (!Number.isFinite(bodyRadius) || bodyRadius < interestRadius) {
+    throw new Error("Body radius must be a finite number no smaller than the interest radius");
+  }
+
   const nearRadius = options.nearRadius ?? interestRadius;
 
   if (!Number.isFinite(nearRadius) || nearRadius < 0 || nearRadius > interestRadius) {
@@ -220,6 +250,7 @@ export function createWorldBounds(
     ceiling,
     coordinateLimit,
     interestRadius,
+    bodyRadius,
     nearRadius,
     cellCapacity,
     roomCapacity,
@@ -244,7 +275,9 @@ export const DEFAULT_SHARED_ROOM_BOUNDS: WorldBounds = createWorldBounds(
   // the very moment it crosses, and the camera has nothing left to follow.
   // The overlap is a jelly or two wide, so it costs only the bodies that are
   // actually standing on a boundary.
-  { interestRadius: ROOM_OVERLAP, nearRadius: ROOM_OVERLAP },
+  // Bodies reach further than the floor does: a thrown jelly crosses three
+  // before the next view report and would vanish.
+  { interestRadius: ROOM_OVERLAP, nearRadius: ROOM_OVERLAP, bodyRadius: ROOM_BODY_OVERLAP },
 );
 
 /**

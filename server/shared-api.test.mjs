@@ -531,6 +531,30 @@ it("takes a jelly to a room by its code, and refuses it without the fare", async
   expect((await go({ code: rooms[0].code }, "push")).status).toBe(403);
 });
 
+it("tells a client where its own jelly is, for when it has lost it", async () => {
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+  const mine = async (headers = { cookie }) => (await fetch(
+    `${base}/api/shared/mine`,
+    { headers },
+  )).json();
+
+  // Nothing of its own yet, which is not an error.
+  expect(await mine()).toEqual({});
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  const place = await mine();
+  expect(typeof place.x).toBe("number");
+  expect(typeof place.z).toBe("number");
+
+  // A stranger is told about its own nothing, not about somebody else's
+  // jelly: where a jelly is, is how you find it.
+  expect(await (await fetch(`${base}/api/shared/mine`)).json()).toEqual({});
+});
+
 it("says how many rooms the world is made of", async () => {
   const base = await start();
 
