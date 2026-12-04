@@ -303,6 +303,125 @@
   font-weight: 600;
 }
 
+/* What the coins are for, under the thumbs. Centred, so it clears the panel
+   in the bottom left corner; behind the panel in paint order, so an open
+   panel covers it rather than fighting it. */
+.buy-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  /* The icons are shorter than the priced buttons and are not stretched to
+     match: a row of unequal heights reads as a row when the bottoms line
+     up, which is where the thumb is anyway. */
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Two lines, both centred: what it is, and what it costs under it. */
+.buy-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 86px;
+  padding: 9px 16px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 24px rgba(61, 38, 49, 0.12);
+  color: #352c32;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.buy-what {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.buy-price {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #6a5f66;
+}
+
+/* A coin, so the number does not need the word for what it is counting.
+   Used by every price on this screen, and sized from the text around it so
+   it is a coin in that line rather than a fixed-size badge dropped in. */
+.coin-mark {
+  width: 1.08em;
+  height: 1.08em;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #ffe9a8, #f0b63c 62%, #cf8f1c);
+  box-shadow: inset 0 0 0 1px rgba(150, 100, 10, 0.35);
+}
+
+/* Square, and only as big as the picture needs. A crossed-out speaker and a
+   crosshair are the two signs every map and every player already reads, so
+   the word for either one would be width spent saying nothing new. */
+.icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 24px rgba(61, 38, 49, 0.12);
+  color: #4a3f46;
+  cursor: pointer;
+}
+
+.icon-button svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-button:disabled,
+.buy-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.icon-button:focus-visible,
+.buy-button:focus-visible {
+  outline: 3px solid #77334e;
+  outline-offset: 3px;
+}
+
+/* Above the handle the put-away panel leaves on screen. */
+@media (max-width: 600px), (max-height: 500px) {
+  .buy-bar {
+    bottom: 42px;
+  }
+}
+
+/* Who the map belongs to. Small and out of the way, but always there:
+   the licence asks for it wherever the map is drawn. */
+.map-credit {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  margin: 0;
+  font-size: 0.68rem;
+  color: rgba(32, 40, 36, 0.55);
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
 /* Why the jelly is gone, where it cannot be missed. */
 .idle-notice {
   left: 50%;
@@ -392,7 +511,16 @@
 .visited-go:hover:enabled { background: #fbf2f6; }
 .visited-go:disabled { cursor: default; opacity: 0.55; }
 
-.visited-note { margin: 0 0 8px; color: #948a92; font-size: 11px; line-height: 1.5; }
+.visited-note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  color: #948a92;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+}
 
 .visited-code {
   font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import {
   COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, TRAVEL_PRICE,
@@ -13,8 +13,31 @@ import { PanelGrip } from "./PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import { hexOf } from "../objects/colorPreview";
 import "../App.css";
+import { MAP_CREDIT } from "../world/korea";
 
 /** How many rooms one page of the visited list holds. */
+/**
+ * Spends coins. At module level, like `jump`, so the two buttons that call
+ * it can hold on to one handler apiece and stop asking the panel to draw
+ * itself again.
+ */
+async function buy(what: "size" | "speed", said: (message: string) => void): Promise<void> {
+  said("");
+  sentAt.when = Date.now();
+  try {
+    const response = await fetch("/api/shared/buy", {
+      method: "POST",
+      headers: { "x-jelly-action": "buy", "content-type": "application/json" },
+      body: JSON.stringify({ what }),
+    });
+    if (!response.ok) {
+      said(what === "size"
+        ? "코인이 모자라거나, 젤리가 더 커질 수 없어요."
+        : "코인이 모자라거나, 속도를 더 올릴 수 없어요.");
+    }
+  } catch { said("서버에 연결할 수 없습니다."); }
+}
+
 const VISITED_PAGE = 20;
 
 /**
@@ -95,7 +118,14 @@ const VisitedRooms = memo(function VisitedRooms(
           room rather than a card beside it. */}
       <button type="button" className="visited-close" onClick={onClose}>닫기</button>
     </div>
-    <p className="visited-note">방을 누르면 {TRAVEL_PRICE}코인으로 그 방에 갑니다.</p>
+    {/* "방을 누르면 50코인으로 그 방에 갑니다" was a sentence explaining a
+        button that is right underneath it. The price is all of it anybody
+        reads, and the coin says which currency, so this is the label on the
+        column rather than a line of prose about it. */}
+    <p className="visited-note">
+      이동<span className="coin-mark" aria-hidden="true" />{TRAVEL_PRICE}
+      <span className="visually-hidden">코인</span>
+    </p>
     <ol className="visited-list">
       {rooms.map((room) => (
         <li key={room.code}>
@@ -227,6 +257,86 @@ const STICK_DEAD_ZONE = 10;
  * snapshot many times a second and this would otherwise be rebuilt with
  * every one of them while the jelly stands still.
  */
+/**
+ * One thing to buy: what it is, and what it costs under it.
+ *
+ * Two lines rather than one. "크기 -2코인" read as a sentence the eye has to
+ * finish before it knows the price; stacked, the name and the number are two
+ * glances, and the coin says which currency without a word for it.
+ */
+const BuyButton = memo(function BuyButton({ what, price, disabled, onBuy }: {
+  what: string;
+  price: number;
+  disabled: boolean;
+  onBuy: () => void;
+}) {
+  return (
+    <button type="button" className="buy-button" disabled={disabled} onClick={onBuy}>
+      <span className="buy-what">{what}</span>
+      <span className="buy-price">
+        <span className="coin-mark" aria-hidden="true" />
+        {price}
+      </span>
+    </button>
+  );
+});
+
+/**
+ * One button that is a picture rather than a word.
+ *
+ * Muting and finding your own jelly are both things every map and every
+ * player on a phone already knows by its sign - a crossed-out speaker, a
+ * crosshair - and a word for either one takes the width of a priced button
+ * to say something the sign says at a glance. So these are square and
+ * small, and they sit on the same floor as the tall ones: `align-items:
+ * flex-end` on the bar lines their bottoms up rather than their middles,
+ * which is what makes a row of unequal heights read as a row.
+ *
+ * The picture is not the whole label. `title` and `aria-label` carry the
+ * words, for a pointer that hovers and for a reader that does not see.
+ */
+const IconButton = memo(function IconButton({ label, disabled, onPress, children }: {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onPress}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{children}</svg>
+    </button>
+  );
+});
+
+/** A speaker, with waves coming off it or a cross through it. */
+const SoundIcon = memo(function SoundIcon({ on }: { on: boolean }) {
+  return <>
+    <path d="M4 9.5h3.2L11.5 6v12L7.2 14.5H4z" stroke="none" />
+    {on
+      ? <>
+          <path d="M15 9.2a4 4 0 0 1 0 5.6" fill="none" strokeWidth="1.8" />
+          <path d="M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" strokeWidth="1.8" />
+        </>
+      : <path d="M15 9.5l5 5m0-5l-5 5" fill="none" strokeWidth="1.8" />}
+  </>;
+});
+
+/** The crosshair every map app uses for "where I am". */
+const LocationIcon = memo(function LocationIcon() {
+  return <>
+    <circle cx="12" cy="12" r="4.2" fill="none" strokeWidth="1.8" />
+    <circle cx="12" cy="12" r="1.6" stroke="none" />
+    <path d="M12 2.4v3.4M12 18.2v3.4M2.4 12h3.4M18.2 12h3.4" fill="none" strokeWidth="1.8" />
+  </>;
+});
+
 const MoveStick = memo(function MoveStick({ onSteer, onJump }: {
   /** A direction on the screen, right and ahead from -1 to 1, or null. */
   onSteer: (way: { right: number; ahead: number } | null) => void;
@@ -786,22 +896,30 @@ export default function SharedViewer() {
   const closeVisited = useCallback(() => setVisitedOpen(false), []);
 
   /** Spends coins on a bigger or a faster jelly. */
-  async function buy(what: "size" | "speed") {
-    setError("");
-    sentAt.when = Date.now();
-    try {
-      const response = await fetch("/api/shared/buy", {
-        method: "POST",
-        headers: { "x-jelly-action": "buy", "content-type": "application/json" },
-        body: JSON.stringify({ what }),
-      });
-      if (!response.ok) {
-        setError(what === "size"
-          ? "코인이 모자라거나, 젤리가 더 커질 수 없어요."
-          : "코인이 모자라거나, 속도를 더 올릴 수 없어요.");
-      }
-    } catch { setError("서버에 연결할 수 없습니다."); }
-  }
+  /**
+   * Puts the view back on your own jelly.
+   *
+   * Not disabled when the jelly is missing from the payload: that is
+   * precisely when somebody needs it. Losing sight of your own jelly is the
+   * most ordinary accident here - a fling has no speed cap, and it can land
+   * in a room this page is not being sent. On screen, look there; not on
+   * screen, ask the room where it went.
+   */
+  const goToMine = useCallback(() => {
+    const own = scene.current?.getOwnCentre();
+    if (own) scene.current?.moveViewTo(own);
+    else findJelly.current?.();
+  }, []);
+
+  const toggleSound = useCallback(() => {
+    const next = !soundOn;
+    setSoundOn(next);
+    writeSoundPreference(next);
+    scene.current?.setSoundEnabled(next);
+  }, [soundOn]);
+
+  const buySize = useCallback(() => { void buy("size", setError); }, []);
+  const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
 
   async function changeJelly(method: "POST" | "DELETE") {
     setError("");
@@ -842,6 +960,9 @@ export default function SharedViewer() {
     {/* Money is what the room is played with, so it belongs on the screen
         rather than inside a panel somebody has to open. */}
     <p className="hud-badge coin-badge">코인 {wallet.coins}</p>
+    {/* The floor is a map, and the licence it comes under asks to be told
+        so wherever it is shown. See `src/world/korea.ts`. */}
+    <p className="map-credit">{MAP_CREDIT}</p>
     {idle && (
       <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
         <p>조작이 없어 방에서 나왔어요.</p>
@@ -856,6 +977,36 @@ export default function SharedViewer() {
         </div>
       </div>
     )}
+    {/* What the coins are for, where the thumbs already are. Buying is the
+        other half of eating, so it belongs on the screen beside the purse
+        rather than inside a panel somebody has to open first. */}
+    <div className="buy-bar">
+      {/* Muting is not about your jelly, so it is here before you have one. */}
+      <IconButton
+        label={soundOn ? "소리 끄기" : "소리 켜기"}
+        disabled={false}
+        onPress={toggleSound}
+      >
+        <SoundIcon on={soundOn} />
+      </IconButton>
+      {room && mine && <>
+        <BuyButton
+          what="크기"
+          price={SIZE_PRICE}
+          disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
+          onBuy={buySize}
+        />
+        <BuyButton
+          what="속도"
+          price={SPEED_PRICE}
+          disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
+          onBuy={buySpeed}
+        />
+        <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
+          <LocationIcon />
+        </IconButton>
+      </>}
+    </div>
     <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
       <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
       {/* A room's code is its name: walk into the next one and this changes. */}
@@ -877,28 +1028,8 @@ export default function SharedViewer() {
           내 젤리 색상
         </p>
       )}
-      {room && mine && (
-        <div className="growth">
-          {wallet.speed > 0 && (
-            <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
-          )}
-          <div className="lab-actions">
-            <button
-              type="button"
-              disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
-              onClick={() => { void buy("size"); }}
-            >
-              몸집 키우기 {SIZE_PRICE}코인
-            </button>
-            <button
-              type="button"
-              disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
-              onClick={() => { void buy("speed"); }}
-            >
-              속도 올리기 {SPEED_PRICE}코인
-            </button>
-          </div>
-        </div>
+      {room && mine && wallet.speed > 0 && (
+        <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
       )}
       {error && <p role="alert">{error}</p>}
       <p className="lab-help">
@@ -911,23 +1042,10 @@ export default function SharedViewer() {
           방향키와 스페이스를 받아요.
         </p>
       )}
+      {/* Muting and "내 위치로" used to be here. They are on the bar at the
+          bottom now, as icons: both are reached mid-play, and a control you
+          want while something is happening cannot live behind a panel. */}
       <div className="lab-actions">
-        <button
-          type="button"
-          // Not disabled when the jelly is missing from the payload: that
-          // is precisely when somebody needs it. Losing sight of your own
-          // jelly is the most ordinary accident here - a fling has no speed
-          // cap, and it can land in a room this page is not being sent.
-          disabled={!connected}
-          onClick={() => {
-            const own = scene.current?.getOwnCentre();
-            // Not on screen to be found: ask the room where it went.
-            if (own) scene.current?.moveViewTo(own);
-            else findJelly.current?.();
-          }}
-        >
-          내 젤리로
-        </button>
         {visitedTotal > 0 && (
           /* The way in on a narrow screen, where the list is a sheet rather
              than a card beside the room. */
@@ -935,14 +1053,6 @@ export default function SharedViewer() {
             {visitedOpen ? "방 목록 닫기" : `다녀온 방 ${visitedTotal}곳`}
           </button>
         )}
-        <button type="button" onClick={() => {
-          const next = !soundOn;
-          setSoundOn(next);
-          writeSoundPreference(next);
-          scene.current?.setSoundEnabled(next);
-        }}>
-          {soundOn ? "소리 끄기" : "소리 켜기"}
-        </button>
         <a className="action-link" href="/?lab=1">실험실로 가기</a>
       </div>
     </section>

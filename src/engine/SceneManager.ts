@@ -10,7 +10,8 @@ import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
-import { RoomWalls } from "../objects/RoomWalls";
+import { RoomBoundary } from "../objects/RoomBoundary";
+import { KoreaMap } from "../objects/KoreaMap";
 import { JellySound } from "../audio/JellySound";
 import { DeformationMeter } from "../audio/DeformationMeter";
 import { readSoundPreference } from "../audio/soundPreference";
@@ -35,6 +36,16 @@ import { PointerInteraction, type ExternalDrag } from "../interaction/PointerInt
  */
 const SPARE_SLOT_HEIGHT = 3;
 
+/**
+ * The floor of the lab: a pale, warm surface for one person's table. It was
+ * a slate grey, which made a bright toy look like it was sitting in a car
+ * park.
+ */
+const TABLE_COLOUR = 0xf0ecdf;
+
+/** The floor of the shared world, which is everything that is not Korea. */
+const SEA_COLOUR = 0xbfe3f0;
+
 export class SceneManager {
   private soundWorld = "";
   private sharedBuffer: SnapshotBuffer | null = null;
@@ -51,7 +62,8 @@ export class SceneManager {
     // keep working.
     this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
-    this.showRoomWalls();
+    this.showRoomBoundary();
+    this.showMap();
     this.growth.clear();
     this.pieces.clear();
     this.pieceVisualizer.update(this.pieces.pieces);
@@ -221,7 +233,14 @@ export class SceneManager {
    * there - and the arena's own rim is a wall a jelly really cannot cross,
    * which is worth drawing.
    */
-  private roomWalls: RoomWalls | null = null;
+  private roomBoundary: RoomBoundary | null = null;
+  /** How long this room has been open, which is what the boundary beats to. */
+  private roomSeconds = 0;
+  /**
+   * The country under the shared world's floor. The lab is a table, and a
+   * table is not anywhere.
+   */
+  private koreaMap: KoreaMap | null = null;
   /** Whether the camera is held on this client's own jelly. */
   private viewLocked = false;
   private pieceVisualizer!: PieceVisualizer;
@@ -773,7 +792,14 @@ export class SceneManager {
       this.controls.update();
       // Walking into the next room is what moves the walls; standing in one
       // costs a key comparison.
-      this.roomWalls?.draw(this.getViewCentre());
+      this.roomBoundary?.draw(this.getViewCentre());
+      if (this.roomBoundary) {
+        this.roomSeconds += deltaTime;
+        this.roomBoundary.pulse(this.roomSeconds);
+      }
+      // Walking into the next room is what redraws the map, as with the
+      // walls: standing in one costs a key comparison.
+      this.koreaMap?.draw(this.getViewCentre());
       const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
       if (this.profiling) this.frameProfile.add({
@@ -799,7 +825,8 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
-    this.roomWalls?.dispose();
+    this.roomBoundary?.dispose();
+    this.koreaMap?.dispose();
     this.sound.dispose();
     this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
     window.removeEventListener("keydown", this.onFirstGesture);
@@ -1140,8 +1167,8 @@ export class SceneManager {
 
     // A world of rooms has no edge to show: it grows a room at a time as
     // somebody walks towards the one it has, so this rim would only ever be
-    // seen retreating. The room's own walls divide it instead.
-    if (this.roomWalls) return;
+    // seen retreating. The boundary painted on the floor divides it instead.
+    if (this.roomBoundary) return;
 
     const limit = this.worldHalfExtent;
     const height = 1.2;
@@ -1188,13 +1215,41 @@ export class SceneManager {
    * retreats before anybody reaches it: drawing it would promise an edge the
    * world does not have.
    */
-  private showRoomWalls(): void {
-    if (!this.roomWalls) {
-      this.roomWalls = new RoomWalls();
-      this.scene.add(this.roomWalls.group);
+  /**
+   * Puts the country under the floor of the rooms in sight.
+   *
+   * Not the whole of it. The world is only as wide as the rooms people have
+   * walked into, so a country drawn all at once hangs over floor that is not
+   * there - and a player cannot reach any of it without walking anyway. The
+   * nine rooms around them is what they can see.
+   */
+  /** The shared world's floor is the sea; the lab's is a table. */
+  private seaUnderTheMap(): void {
+    const material = this.ground?.material;
+    if (material instanceof THREE.MeshStandardMaterial) material.color.setHex(SEA_COLOUR);
+  }
+
+  private showMap(): void {
+    if (!this.koreaMap) {
+      // The names lie flat and the camera looks across them, so they want
+      // every texture sample this machine will give.
+      this.koreaMap = new KoreaMap(1, this.renderer.capabilities.getMaxAnisotropy());
+      this.scene.add(this.koreaMap.group);
     }
 
-    this.roomWalls.draw(this.getViewCentre());
+    this.koreaMap.draw(this.getViewCentre());
+  }
+
+  private showRoomBoundary(): void {
+    this.seaUnderTheMap();
+
+    if (!this.roomBoundary) {
+      this.roomBoundary = new RoomBoundary();
+      this.scene.add(this.roomBoundary.group);
+    }
+
+    this.roomSeconds = 0;
+    this.roomBoundary.draw(this.getViewCentre());
     this.setupWalls();
   }
 
@@ -1210,7 +1265,7 @@ export class SceneManager {
     }
 
     const material = new THREE.MeshStandardMaterial({
-      color: 0x68788c,
+      color: TABLE_COLOUR,
       roughness: 1,
       envMapIntensity: 0.15,
     });

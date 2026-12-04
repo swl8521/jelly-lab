@@ -57,12 +57,22 @@ export function toneMappedPreview(
   return `#${mapped.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Positive root of the ACES rational curve, clamped to representable albedo. */
-function inverseAces(target: number, exposure: number): number {
+/**
+ * Positive root of the ACES rational curve: the light that comes out of the
+ * curve as `target`. Not clamped - light is not capped at one, only the
+ * albedo of a surface is.
+ */
+function acesInput(target: number): number {
   if (target <= 0) return 0;
   const a = 2.51 - 2.43 * target;
   const b = 0.03 - 0.59 * target;
-  return Math.min(1, Math.max(0, (-b + Math.sqrt(b * b + 0.56 * a * target)) / (2 * a * exposure)));
+
+  return Math.max(0, (-b + Math.sqrt(b * b + 0.56 * a * target)) / (2 * a));
+}
+
+/** Positive root of the ACES rational curve, clamped to representable albedo. */
+function inverseAces(target: number, exposure: number): number {
+  return Math.min(1, acesInput(target) / exposure);
 }
 
 function compensatedChannel(value: number): number {
@@ -103,6 +113,50 @@ export function inverseToneMapped(
   });
 
   return (corrected[0] << 16) | (corrected[1] << 8) | corrected[2];
+}
+
+/**
+ * How much of each channel of white light a surface actually gets, measured
+ * from a screenshot of it. One means fully lit.
+ */
+export interface SceneLight {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+const channelsOf = (color: number): number[] =>
+  [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+
+const packed = (channels: number[]): number =>
+  (channels[0] << 16) | (channels[1] << 8) | channels[2];
+
+const lightOf = (light: SceneLight): number[] => [light.r, light.g, light.b];
+
+/**
+ * Roughly what a surface looks like once the scene has drawn it, given how
+ * much light it gets and what it emits of its own.
+ *
+ * {@link toneMappedPreview} takes a surface as fully lit, which is near
+ * enough for a jelly standing in the open. A floor is not: it lies flat
+ * under lights that are not white and not overhead, and it came out at a
+ * little over half the brightness they would give.
+ */
+export function litPreview(
+  color: number,
+  emissive: number,
+  light: SceneLight,
+  exposure: number = TONE_MAPPING_EXPOSURE,
+): number {
+  const albedo = channelsOf(color);
+  const glow = channelsOf(emissive);
+  const gain = lightOf(light);
+
+  return packed(albedo.map((channel, i) => {
+    const lit = srgbToLinear(channel / 255) * gain[i] + srgbToLinear(glow[i] / 255);
+
+    return Math.round(linearToSrgb(acesFilmic(lit * exposure)) * 255);
+  }));
 }
 
 /** A slightly deeper version of a colour, for the inner glow. */
