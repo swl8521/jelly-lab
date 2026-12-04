@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 
 /** How far a pointer has to travel before it counts as a pull. */
 const PULL_DISTANCE = 20;
@@ -18,7 +18,9 @@ interface PanelGripProps {
  * Anything shorter is a tap and flips it. It is a button rather than a bare
  * handle so the keyboard and screen readers get it without extra work.
  */
-export function PanelGrip({ open, controls, onChange }: PanelGripProps) {
+export const PanelGrip = memo(function PanelGrip(
+  { open, controls, onChange }: PanelGripProps,
+) {
   const startY = useRef<number | null>(null);
   const pulled = useRef(false);
 
@@ -59,4 +61,4 @@ export function PanelGrip({ open, controls, onChange }: PanelGripProps) {
       </span>
     </button>
   );
-}
+});

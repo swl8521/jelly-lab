@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { jellyAppearances } from "../objects/Jelly";
 import { hexOf } from "../objects/colorPreview";
 
@@ -17,7 +18,9 @@ interface JellyColorMenuProps {
  * the server to paint it for everyone, and only the colour that was picked is
  * reported either way.
  */
-export function JellyColorMenu({ x, y, onPick, onClose, children }: JellyColorMenuProps) {
+export const JellyColorMenu = memo(function JellyColorMenu(
+  { x, y, onPick, onClose, children }: JellyColorMenuProps,
+) {
   return (
     <>
       {/* Clicking anywhere else closes the menu. */}
@@ -58,4 +61,4 @@ export function JellyColorMenu({ x, y, onPick, onClose, children }: JellyColorMe
       </div>
     </>
   );
-}
+});

@@ -137,6 +137,64 @@ const VisitedRooms = memo(function VisitedRooms(
 const sentAt = { when: 0 };
 
 /**
+ * The handful of things the panel draws from a snapshot.
+ *
+ * Snapshots arrive tens of times a second and almost nothing in them
+ * changes what is on the panel: the room's name, how many jellies are in
+ * it, and what this client's own jelly is. Keeping the whole snapshot in
+ * React state redrew the page with every message - the grip at the top of
+ * the panel alone was rebuilt sixteen hundred times - so only this is kept,
+ * and only when it is different from what was there.
+ */
+interface RoomView {
+  code?: string;
+  jellies: number;
+  scaleLimit: number;
+  /** How many jellies in this room are mine. */
+  mine: number;
+  /** My jelly's size, or zero while I have none. */
+  myScale: number;
+  /** The colour it was painted, if it was painted. */
+  myPaint?: number;
+}
+
+/** Whether two of them would draw the same panel. */
+function sameRoom(was: RoomView | null, now: RoomView): boolean {
+  return was !== null
+    && was.code === now.code
+    && was.jellies === now.jellies
+    && was.scaleLimit === now.scaleLimit
+    && was.mine === now.mine
+    && was.myScale === now.myScale
+    && was.myPaint === now.myPaint;
+}
+
+/** What the panel draws of a snapshot, for the client with this number. */
+function roomViewOf(snapshot: SharedSnapshot, owner: number | null): RoomView {
+  let mine = 0;
+  let myScale = 0;
+  let myPaint: number | undefined;
+
+  for (const body of snapshot.bodies) {
+    if (owner === null || body.owner !== owner) continue;
+
+    mine++;
+    if (mine > 1) continue;
+    myScale = body.scale;
+    myPaint = body.color ?? undefined;
+  }
+
+  return {
+    code: snapshot.code,
+    jellies: snapshot.bodies.length,
+    scaleLimit: snapshot.scaleLimit,
+    mine,
+    myScale,
+    myPaint,
+  };
+}
+
+/**
  * Jumps the jelly this client is moving.
  *
  * One request per press: the room refuses a jelly that is already in the
@@ -255,8 +313,10 @@ export default function SharedViewer() {
   const [status, setStatus] = useState<ConnectionStatus>(
     { tone: "waiting", text: "연결 중", kind: "socket" },
   );
-  const [snapshot, setSnapshot] = useState<SharedSnapshot | null>(null);
+  const [room, setRoom] = useState<RoomView | null>(null);
   const [you, setYou] = useState<number | null>(null);
+  /** The same number, for the snapshot handler, which is set up once. */
+  const owner = useRef<number | null>(null);
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(true);
   const [soundOn, setSoundOn] = useState(readSoundPreference);
@@ -501,15 +561,29 @@ export default function SharedViewer() {
     const connection = connectShared({
       onSnapshot: (data) => {
         manager.receiveSharedSnapshot(data);
-        setSnapshot(data);
         // Only the first message of a connection carries it. Dragging can
         // only be set up once this client knows which jelly is its own.
         if (data.you !== undefined) {
+          owner.current = data.you;
           setYou(data.you);
           manager.enableSharedDrag(data.you, sender);
         }
+
+        // Only what the panel draws, and only when it changed: the scene
+        // has already had the whole snapshot, and redrawing the page tens
+        // of times a second for a name that did not change is work nobody
+        // asked for.
+        const next = roomViewOf(data, owner.current);
+        setRoom((was) => (sameRoom(was, next) ? was : next));
       },
-      onStatus: setStatus,
+      // The transport says "connected" with every snapshot it delivers, so
+      // the same three strings arrive tens of times a second. Only a change
+      // is worth redrawing for.
+      onStatus: (told) => setStatus((was) => (
+        was.tone === told.tone && was.text === told.text && was.kind === told.kind
+          ? was
+          : told
+      )),
     });
     const stale = window.setInterval(() => connection.check(), 1000);
     sentAt.when = Date.now();
@@ -527,7 +601,13 @@ export default function SharedViewer() {
         .then((response) => (response.ok ? response.json() : null))
         .then((value) => {
           if (value && typeof value.coins === "number" && typeof value.speed === "number") {
-            setWallet({ coins: value.coins, speed: value.speed });
+            // Twice a second, and almost always the same two numbers: a new
+            // object every time would redraw the page for nothing.
+            setWallet((was) => (
+              was.coins === value.coins && was.speed === value.speed
+                ? was
+                : { coins: value.coins, speed: value.speed }
+            ));
           }
         })
         .catch(() => {});
@@ -634,9 +714,7 @@ export default function SharedViewer() {
 
 
   const connected = status.tone === "live";
-  const mine = you !== null && snapshot?.bodies.some((body) => body.owner === you);
-  const myBody = you === null ? undefined : snapshot?.bodies.find((body) => body.owner === you);
-  const myBodies = you === null ? [] : snapshot?.bodies.filter((body) => body.owner === you) ?? [];
+  const mine = (room?.mine ?? 0) > 0;
   const myColor = you === null ? null : jellyAppearanceOf(you - 1);
 
   /**
@@ -657,7 +735,7 @@ export default function SharedViewer() {
     });
 
     return () => { left = true; };
-  }, [visitedPage, snapshot?.code]);
+  }, [visitedPage, room?.code]);
 
   // Walking into rooms shortens the list from the back, so the page somebody
   // was on can stop existing.
@@ -665,7 +743,7 @@ export default function SharedViewer() {
   const onPage = Math.min(visitedPage, visitedPages - 1);
 
   /** Colour is bought like everything else, so this can be refused. */
-  async function paint(color: number) {
+  const paint = useCallback(async (color: number) => {
     setError("");
     sentAt.when = Date.now();
     try {
@@ -676,7 +754,7 @@ export default function SharedViewer() {
       });
       if (!response.ok) setError(`색을 바꾸려면 ${COLOR_PRICE}코인이 필요해요.`);
     } catch { setError("서버에 연결할 수 없습니다."); }
-  }
+  }, []);
 
   /**
    * Takes this client's jelly to a room it has been in, for coins.
@@ -698,6 +776,10 @@ export default function SharedViewer() {
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
   }, []);
+
+  /** Fixed identities, so the menu is not rebuilt with every message. */
+  const closeColors = useCallback(() => setColorMenu(null), []);
+  const pickColor = useCallback((color: number) => { void paint(color); }, [paint]);
 
   /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
   const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
@@ -742,8 +824,8 @@ export default function SharedViewer() {
       <JellyColorMenu
         x={colorMenu.x}
         y={colorMenu.y}
-        onClose={() => setColorMenu(null)}
-        onPick={(color) => { void paint(color); }}
+        onClose={closeColors}
+        onPick={pickColor}
       />
     )}
     <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
@@ -752,9 +834,9 @@ export default function SharedViewer() {
       {/* The socket is the ordinary way in, so only the fallback is named. */}
       {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
     </p>
-    {snapshot && (
+    {room && (
       <p className="hud-badge count-badge">
-        현재 젤리 {snapshot.bodies.length}
+        현재 젤리 {room.jellies}
       </p>
     )}
     {/* Money is what the room is played with, so it belongs on the screen
@@ -777,25 +859,25 @@ export default function SharedViewer() {
     <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
       <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
       {/* A room's code is its name: walk into the next one and this changes. */}
-      <h1>{snapshot?.code ? `${snapshot.code} 방` : "공유 방"}</h1>
+      <h1>{room?.code ? `${room.code} 방` : "공유 방"}</h1>
       <div className="lab-actions">
         <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
           젤리 추가
         </button>
         <button type="button" onClick={() => changeJelly("DELETE")} disabled={!connected || !mine}>
-          {myBodies.length > 1 ? "내 젤리 모두 빼기" : "젤리 빼기"}
+          {(room?.mine ?? 0) > 1 ? "내 젤리 모두 빼기" : "젤리 빼기"}
         </button>
       </div>
       {myColor && (
         <p className="lab-help">
           <span
             className="color-dot"
-            style={{ background: hexOf(myBody?.color ?? myColor.color) }}
+            style={{ background: hexOf(room?.myPaint ?? myColor.color) }}
           />
           내 젤리 색상
         </p>
       )}
-      {myBody && snapshot && (
+      {room && mine && (
         <div className="growth">
           {wallet.speed > 0 && (
             <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
@@ -803,7 +885,7 @@ export default function SharedViewer() {
           <div className="lab-actions">
             <button
               type="button"
-              disabled={!connected || wallet.coins < SIZE_PRICE || myBody.scale >= snapshot.scaleLimit}
+              disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
               onClick={() => { void buy("size"); }}
             >
               몸집 키우기 {SIZE_PRICE}코인
@@ -823,7 +905,7 @@ export default function SharedViewer() {
         이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스.
         터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다.
       </p>
-      {myBodies.length > 1 && (
+      {(room?.mine ?? 0) > 1 && (
         <p className="lab-help">
           젤리는 한 번에 하나만 움직여요. 움직일 젤리를 한 번 집으면 그 젤리가
           방향키와 스페이스를 받아요.
@@ -871,8 +953,8 @@ export default function SharedViewer() {
         rooms={visited}
         total={visitedTotal}
         page={onPage}
-        here={snapshot?.code}
-        canGo={connected && Boolean(myBody) && wallet.coins >= TRAVEL_PRICE}
+        here={room?.code}
+        canGo={connected && mine && wallet.coins >= TRAVEL_PRICE}
         open={visitedOpen}
         onPage={setVisitedPage}
         onGo={goToRoom}
