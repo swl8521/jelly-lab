@@ -34,7 +34,27 @@ function orient(
 
 export class PhysicsWorld {
   public readonly gravity: Vector3;
+  /**
+   * How high the floor is where there is nothing to say otherwise.
+   *
+   * The lab's floor is a table: one number, flat everywhere. See
+   * `floorField` for a world whose floor is not.
+   */
   public floorHeight: number = 0;
+  /**
+   * The floor's height at a place, where the floor is ground rather than a table.
+   *
+   * The shared world's floor is the near side of the Moon, and a crater is
+   * only something a jelly can roll into if the physics agrees it is a
+   * hollow. This is how it finds out. Null leaves `floorHeight` flat, which
+   * is what the lab and every test that does not ask otherwise want - a
+   * sloping floor is a different experiment.
+   *
+   * Beware when turning it on: a slope puts a *real* external torque on a
+   * landed jelly, which is exactly what the angular-momentum correction must
+   * not cancel. That correction was tuned on a flat floor.
+   */
+  public floorField: ((x: number, z: number) => number) | null = null;
   public floorCollisionEnabled: boolean = false;
   public angularMomentumCorrectionEnabled: boolean = false;
 
@@ -618,9 +638,17 @@ export class PhysicsWorld {
 
     for (let i = 0; i < this.correctedGroups.length; i++) {
       // A contact with another component is an external torque about an
-      // arbitrary axis, unlike the horizontal floor's. Correcting back to the
-      // step's starting momentum would erase the rotation it just produced.
+      // arbitrary axis, unlike the floor's. Correcting back to the step's
+      // starting momentum would erase the rotation it just produced.
       // A bond is internal to its component, so it needs no such exception.
+      //
+      // The floor needs no exception even now that it is the shape of the
+      // ground rather than a plane. Its contact is solved by moving a
+      // particle straight up, and a vertical change of velocity has no
+      // moment about the vertical axis whatever the floor is shaped like, so
+      // it cannot be the thing this correction erases. A slope does turn a
+      // body - through friction, which is tangential, and which is applied
+      // after this on purpose.
       if (this.contactedComponents.has(this.correctedComponents[i])) continue;
 
       AngularMomentumCorrector.correctY(
@@ -862,10 +890,20 @@ export class PhysicsWorld {
     this.bondPartners.delete(particle);
   }
 
+  /** How high the floor is under a point. */
+  floorAt(x: number, z: number): number {
+    if (!this.floorField) return this.floorHeight;
+
+    const found = this.floorField(x, z);
+
+    return Number.isFinite(found) ? found : this.floorHeight;
+  }
+
   private applyFloorFriction(deltaTime: number): void {
     if (!this.floorCollisionEnabled || this.floorFriction === 0) return;
     for (const [particle, normalCorrection] of this.floorNormalCorrections) {
-      if (particle.isFixed || particle.position.y > this.floorHeight + 1e-8) continue;
+      const floor = this.floorAt(particle.position.x, particle.position.z);
+      if (particle.isFixed || particle.position.y > floor + 1e-8) continue;
       const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
       if (speed === 0) continue;
       // Coulomb velocity impulse, bounded by the normal contact correction / dt.
@@ -1472,12 +1510,17 @@ export class PhysicsWorld {
         continue;
       }
 
-      if (particle.predictedPosition.y < this.floorHeight) {
+      // The floor under this particle, not under the body: a jelly lying
+      // across a crater wall is held up by whichever part of it is on the
+      // high side, which is how it ends up tipped.
+      const floor = this.floorAt(particle.predictedPosition.x, particle.predictedPosition.z);
+
+      if (particle.predictedPosition.y < floor) {
         if (this.floorFriction > 0) {
-          const correction = this.floorHeight - particle.predictedPosition.y;
+          const correction = floor - particle.predictedPosition.y;
           this.floorNormalCorrections.set(particle, (this.floorNormalCorrections.get(particle) ?? 0) + correction);
         }
-        particle.predictedPosition.y = this.floorHeight;
+        particle.predictedPosition.y = floor;
       }
     }
   }

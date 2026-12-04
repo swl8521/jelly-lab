@@ -157,6 +157,7 @@ describe("bytes that are not a snapshot", () => {
     const snapshot = room().snapshot();
     delete snapshot.divisionAt;
     delete snapshot.halfExtent;
+    delete snapshot.all;
     return encodeSnapshot(snapshot);
   };
 
@@ -224,7 +225,7 @@ it("carries the room's own code, and refuses a message from a newer format", () 
   expect(isSharedSnapshot({ ...sent, code: "ABCDEF" })).toBe(false);
 
   // The format moved, so a viewer from before it refuses these bytes.
-  expect(SNAPSHOT_FORMAT).toBe(3);
+  expect(SNAPSHOT_FORMAT).toBe(4);
   const bytes = encodeSnapshot(sent);
   bytes[0] = SNAPSHOT_FORMAT + 1;
   expect(decodeSnapshot(bytes)).toBeNull();

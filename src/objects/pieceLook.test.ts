@@ -20,6 +20,35 @@ describe("what a morsel of each tier looks like", () => {
     expect(new Set(colors).size).toBe(MORSEL_TIERS);
   });
 
+  it("is coloured rather than merely bright, so a grey floor cannot hide it", () => {
+    // The floor is grey, and grey covers the middle of the brightness range:
+    // a pale morsel cannot out-contrast all of it, and the cream ones this
+    // replaced vanished on the Moon. What a grey floor has none of is
+    // chroma. Measured as the material colour, before the scene lights it.
+    for (const tier of [1, 2, 3, 4]) {
+      const channels = [16, 8, 0].map((at) => (morselLook(tier).color >> at) & 255);
+      const chroma = Math.max(...channels) - Math.min(...channels);
+
+      expect(chroma).toBeGreaterThan(150);
+    }
+  });
+
+  it("runs cool to hot with worth, so the ramp has a direction", () => {
+    // Hue, in degrees: cyan near 190, red near 10. A morsel worth more is
+    // further round towards the red, which is the whole claim.
+    const hues = [1, 2, 3, 4].map((tier) => {
+      const [r, g, b] = [16, 8, 0].map((at) => ((morselLook(tier).color >> at) & 255) / 255);
+      const high = Math.max(r, g, b);
+      const span = high - Math.min(r, g, b);
+      const turn = high === r ? ((g - b) / span) % 6 : high === g ? (b - r) / span + 2
+        : (r - g) / span + 4;
+
+      return ((turn * 60) + 360) % 360;
+    });
+
+    for (let i = 1; i < hues.length; i++) expect(hues[i]).toBeLessThan(hues[i - 1]);
+  });
+
   it("falls back to the smallest for a tier that is not one", () => {
     for (const tier of [0, -3, 99, Number.NaN]) {
       const look = morselLook(tier);

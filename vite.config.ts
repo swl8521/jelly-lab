@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { createSharedApi } from './server/shared-api.mjs'
+import { readMoonGround } from './server/moon-ground.mjs'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -25,8 +26,11 @@ export default defineConfig({
       }
     },
     async configureServer(server) {
-      const { SharedWorld, encodeSnapshot } = await server.ssrLoadModule('/src/shared/SharedWorld.ts');
-      const api = createSharedApi(new SharedWorld(), { encodeSnapshot });
+      const { SharedWorld, encodeSnapshot, groundFrom } = await server.ssrLoadModule('/src/shared/SharedWorld.ts');
+      // The floor is the Moon in development too, or a crater a player can
+      // see but not fall into would only ever be found in production.
+      const ground = await readMoonGround(server.config.root, groundFrom);
+      const api = createSharedApi(new SharedWorld({ ground: ground ?? undefined }), { encodeSnapshot });
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
       });
@@ -39,8 +43,9 @@ export default defineConfig({
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
-      const { SharedWorld, encodeSnapshot } = await import(runtime);
-      const api = createSharedApi(new SharedWorld(), { encodeSnapshot });
+      const { SharedWorld, encodeSnapshot, groundFrom } = await import(runtime);
+      const ground = await readMoonGround(server.config.root, groundFrom);
+      const api = createSharedApi(new SharedWorld({ ground: ground ?? undefined }), { encodeSnapshot });
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
       });

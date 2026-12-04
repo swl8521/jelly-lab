@@ -14,7 +14,7 @@ import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
  * it rather than reading the wrong fields, which is also why every length is
  * checked before it is used: these bytes come off the network.
  */
-export const SNAPSHOT_FORMAT = 3;
+export const SNAPSHOT_FORMAT = 4;
 
 /** One millimetre, the step a quantised coordinate moves in. */
 export const COORDINATE_STEP = 0.001;
@@ -29,6 +29,8 @@ const HAS_YOU = 4;
 const IS_NEAR = 8;
 /** This room has a code of its own, written on its floor. */
 const HAS_CODE = 16;
+/** How many jellies are in the whole world, which this room is part of. */
+const HAS_ALL = 32;
 
 /** Letters and digits, so a code is always this many bytes. */
 const CODE_BYTES = 5;
@@ -75,6 +77,7 @@ function sizeOf(snapshot: SharedSnapshot): number {
   if (snapshot.halfExtent !== undefined) size += 4;
   if (snapshot.you !== undefined) size += 2;
   if (snapshot.code !== undefined) size += CODE_BYTES;
+  if (snapshot.all !== undefined) size += 2;
 
   for (const body of snapshot.bodies) {
     size += BODY_SIZE + new TextEncoder().encode(body.id).length + body.positions.length * 2;
@@ -103,7 +106,8 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
  | (snapshot.halfExtent === undefined ? 0 : HAS_HALF_EXTENT)
  | (snapshot.you === undefined ? 0 : HAS_YOU)
  | (snapshot.near === undefined ? 0 : IS_NEAR)
- | (snapshot.code === undefined ? 0 : HAS_CODE),
+ | (snapshot.code === undefined ? 0 : HAS_CODE)
+ | (snapshot.all === undefined ? 0 : HAS_ALL),
   );
   u32(snapshot.epoch);
   u32(snapshot.sequence);
@@ -120,6 +124,9 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
     // never shorter, so it needs no length of its own.
     for (let i = 0; i < CODE_BYTES; i++) u8(snapshot.code.charCodeAt(i) & 0x7f);
   }
+  // Held to what two bytes can say: a world with more jellies than that in
+  // it has other problems, and a wrong number is worse than a capped one.
+  if (snapshot.all !== undefined) u16(Math.min(65535, Math.max(0, Math.round(snapshot.all))));
 
   u16(snapshot.bodies.length);
   for (const body of snapshot.bodies) {
@@ -206,6 +213,13 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
     at += CODE_BYTES;
   }
 
+  let all: number | undefined;
+  if ((flags & HAS_ALL) !== 0) {
+    if (!left(2)) return null;
+    all = view.getUint16(at, true);
+    at += 2;
+  }
+
   if (!left(2)) return null;
   const bodyCount = view.getUint16(at, true); at += 2;
   if (bodyCount > MAX_VISIBLE_BODIES) return null;
@@ -282,6 +296,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
   if (halfExtent !== undefined) snapshot.halfExtent = halfExtent;
   if (you !== undefined) snapshot.you = you;
   if (code !== undefined) snapshot.code = code;
+  if (all !== undefined) snapshot.all = all;
 
   return snapshot;
 }

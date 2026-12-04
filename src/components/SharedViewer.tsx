@@ -7,13 +7,10 @@ import {
 import { hasLeftCell } from "../shared/aoi";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
-import { jellyAppearanceOf } from "../objects/Jelly";
 import { JellyColorMenu } from "./JellyColorMenu";
-import { PanelGrip } from "./PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
-import { hexOf } from "../objects/colorPreview";
 import "../App.css";
-import { MAP_CREDIT } from "../world/korea";
+import { MAP_CREDIT } from "../world/moon";
 
 /** How many rooms one page of the visited list holds. */
 /**
@@ -110,12 +107,13 @@ const VisitedRooms = memo(function VisitedRooms(
 
   return <aside
     className={`visited-panel${open ? " is-open" : ""}`}
-    aria-label="다녀온 방"
+    aria-label="방문기록"
   >
     <div className="visited-heading">
-      <h2>다녀온 방 {total}곳</h2>
-      {/* Only a narrow screen shows this: there the list is a sheet over the
-          room rather than a card beside it. */}
+      <h2>방문기록 {total}곳</h2>
+      {/* The way out is here as well as on the button that opened it: on a
+          narrow screen this is a sheet over the room, and the thing nearest
+          a thumb has to be the way back to the room. */}
       <button type="button" className="visited-close" onClick={onClose}>닫기</button>
     </div>
     {/* "방을 누르면 50코인으로 그 방에 갑니다" was a sentence explaining a
@@ -123,7 +121,7 @@ const VisitedRooms = memo(function VisitedRooms(
         reads, and the coin says which currency, so this is the label on the
         column rather than a line of prose about it. */}
     <p className="visited-note">
-      이동<span className="coin-mark" aria-hidden="true" />{TRAVEL_PRICE}
+      바로이동<span className="coin-mark" aria-hidden="true" />{TRAVEL_PRICE}
       <span className="visually-hidden">코인</span>
     </p>
     <ol className="visited-list">
@@ -179,6 +177,8 @@ const sentAt = { when: 0 };
 interface RoomView {
   code?: string;
   jellies: number;
+  /** How many are in the whole world, this room included. */
+  all: number;
   scaleLimit: number;
   /** How many jellies in this room are mine. */
   mine: number;
@@ -193,6 +193,7 @@ function sameRoom(was: RoomView | null, now: RoomView): boolean {
   return was !== null
     && was.code === now.code
     && was.jellies === now.jellies
+    && was.all === now.all
     && was.scaleLimit === now.scaleLimit
     && was.mine === now.mine
     && was.myScale === now.myScale
@@ -217,6 +218,9 @@ function roomViewOf(snapshot: SharedSnapshot, owner: number | null): RoomView {
   return {
     code: snapshot.code,
     jellies: snapshot.bodies.length,
+    // A server from before the world count sends none, and then the world is
+    // as much of it as this page can see.
+    all: snapshot.all ?? snapshot.bodies.length,
     scaleLimit: snapshot.scaleLimit,
     mine,
     myScale,
@@ -337,6 +341,15 @@ const LocationIcon = memo(function LocationIcon() {
   </>;
 });
 
+/** A list with a clock hand: where this client has been. */
+const HistoryIcon = memo(function HistoryIcon() {
+  return <>
+    <path d="M4 6.5h9M4 12h6M4 17.5h5" fill="none" strokeWidth="1.8" />
+    <circle cx="17" cy="15" r="4.6" fill="none" strokeWidth="1.8" />
+    <path d="M17 12.8V15l1.6 1.2" fill="none" strokeWidth="1.6" />
+  </>;
+});
+
 const MoveStick = memo(function MoveStick({ onSteer, onJump }: {
   /** A direction on the screen, right and ahead from -1 to 1, or null. */
   onSteer: (way: { right: number; ahead: number } | null) => void;
@@ -424,11 +437,28 @@ export default function SharedViewer() {
     { tone: "waiting", text: "연결 중", kind: "socket" },
   );
   const [room, setRoom] = useState<RoomView | null>(null);
-  const [you, setYou] = useState<number | null>(null);
+  /**
+   * Which owner number this client is, as the room counts them.
+   *
+   * Kept in state so the page redraws when it arrives. Nothing reads the
+   * number itself any more - the jelly wears its own colour, and the panel
+   * that printed a swatch of it is gone.
+   */
+  const [, setYou] = useState<number | null>(null);
   /** The same number, for the snapshot handler, which is set up once. */
   const owner = useRef<number | null>(null);
   const [error, setError] = useState("");
-  const [panelOpen, setPanelOpen] = useState(true);
+  /**
+   * The one thing the page says to somebody who has just arrived.
+   *
+   * There used to be a panel in the corner holding this, the buttons that
+   * made and unmade a jelly, and a link out. The jelly is made on arrival
+   * now and the buttons are gone with the panel, so what is left of it is
+   * this: said once, when there is a jelly to say it about, and dismissed.
+   */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Each of these is said once a visit, and `null` is "not yet said". */
+  const said = useRef({ controls: false, crowd: false });
   const [soundOn, setSoundOn] = useState(readSoundPreference);
   /**
    * Whether the camera keeps up with this player's own jelly.
@@ -495,6 +525,8 @@ export default function SharedViewer() {
   const steer = useCallback((way: { right: number; ahead: number } | null) => {
     stick.current = way;
   }, []);
+  /** Whether the jelly this page asks for on arrival has been asked for. */
+  const asked = useRef(false);
   /** Which page of it is on screen, counted from zero. */
   const [visitedPage, setVisitedPage] = useState(0);
   /**
@@ -825,7 +857,51 @@ export default function SharedViewer() {
 
   const connected = status.tone === "live";
   const mine = (room?.mine ?? 0) > 0;
-  const myColor = you === null ? null : jellyAppearanceOf(you - 1);
+
+  /**
+   * A jelly on arrival, rather than a button that asks for one.
+   *
+   * Somebody who opens the page came to play, and the first thing they used
+   * to meet was a room they were not in and a button in the corner. Once a
+   * visit: if their jelly goes - eaten into somebody else's, or let go for
+   * sitting still - the page does not quietly put another one down.
+   */
+  useEffect(() => {
+    if (!connected || mine || asked.current) return;
+
+    asked.current = true;
+    sentAt.when = Date.now();
+    // Quietly. The answer worth telling anybody about is a full room; the
+    // usual other one is "you already have a jelly", which is true, and
+    // which this page is about to be told by the next snapshot anyway.
+    void fetch("/api/shared/jelly", {
+      method: "POST",
+      headers: { "x-jelly-action": "jelly" },
+    }).then((response) => {
+      if (response.status === 409) setError("방이 가득 차서 젤리를 놓을 자리가 없어요.");
+    }).catch(() => {});
+  }, [connected, mine]);
+
+  /** What a player needs told, once each, when it first applies to them. */
+  useEffect(() => {
+    if (mine && !said.current.controls) {
+      said.current.controls = true;
+      setNotice(
+        "이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스."
+        + " 터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다."
+        + " 젤리를 마우스로 집어 끌 수도 있어요.",
+      );
+      return;
+    }
+
+    if ((room?.mine ?? 0) > 1 && !said.current.crowd) {
+      said.current.crowd = true;
+      setNotice(
+        "젤리가 둘로 나뉘었어요. 한 번에 하나만 움직이니,"
+        + " 움직일 젤리를 한 번 집으면 그 젤리가 방향키와 스페이스를 받아요.",
+      );
+    }
+  }, [mine, room?.mine]);
 
   /**
    * Reads one page of the visited list, which is what is on screen.
@@ -894,6 +970,7 @@ export default function SharedViewer() {
   /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
   const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
   const closeVisited = useCallback(() => setVisitedOpen(false), []);
+  const toggleVisited = useCallback(() => setVisitedOpen((open) => !open), []);
 
   /** Spends coins on a bigger or a faster jelly. */
   /**
@@ -921,21 +998,6 @@ export default function SharedViewer() {
   const buySize = useCallback(() => { void buy("size", setError); }, []);
   const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
 
-  async function changeJelly(method: "POST" | "DELETE") {
-    setError("");
-    sentAt.when = Date.now();
-    try {
-      const response = await fetch("/api/shared/jelly", {
-        method,
-        headers: { "x-jelly-action": "jelly" },
-      });
-      if (response.ok) return;
-      if (response.status === 409) setError("방이 가득 찼거나 이미 젤리를 가지고 있어요.");
-      else if (response.status === 404) setError("빼낼 젤리가 없어요.");
-      else setError("요청이 받아들여지지 않았어요.");
-    } catch { setError("서버에 연결할 수 없습니다."); }
-  }
-
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
     {colorMenu && (
@@ -946,22 +1008,65 @@ export default function SharedViewer() {
         onPick={pickColor}
       />
     )}
+    {/* The middle of the top is where a player's eye already is, so it
+        holds the one thing that says where they are. A room's code is its
+        name: walk into the next one and this changes. */}
+    <p className="hud-badge room-badge">{room?.code ? `현재 #${room.code}` : "공유 방"}</p>
+    {room && (
+      <p
+        className="hud-badge count-badge"
+        aria-label={`현재 젤리 ${room.jellies}, 전체 젤리 ${room.all}`}
+      >
+        {/* Two numbers, because one of them was ambiguous: a page draws the
+            room it is standing in, so the count a player saw was never the
+            whole world's. The word they share is said once, in the label
+            that is read aloud - on screen the pill has to fit. */}
+        <span aria-hidden="true">현재 {room.jellies}</span>
+        <span className="count-all" aria-hidden="true">전체 {room.all}</span>
+      </p>
+    )}
+    {/* Money is what the room is played with, so it belongs on the screen
+        rather than inside a panel somebody has to open. */}
+    <p className="hud-badge coin-badge" aria-label={`코인 ${wallet.coins}`}>
+      <span className="coin-mark" aria-hidden="true" />
+      <span>{wallet.coins}</span>
+    </p>
+    {visitedTotal > 0 && (
+      /* The way in and out of the log, beside the log itself. It was a
+         button in the corner panel, which is gone. */
+      <div className="history-toggle">
+        <IconButton
+          label={visitedOpen ? "방문기록 닫기" : `방문기록 ${visitedTotal}곳`}
+          disabled={false}
+          onPress={toggleVisited}
+        >
+          <HistoryIcon />
+        </IconButton>
+      </div>
+    )}
+    {/* Down here rather than over the room: a connection is something to
+        glance at, and the middle of the top is the room's own name. */}
     <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
       <span className="connection-dot" aria-hidden="true" />
       {status.text}
       {/* The socket is the ordinary way in, so only the fallback is named. */}
       {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
     </p>
-    {room && (
-      <p className="hud-badge count-badge">
-        현재 젤리 {room.jellies}
-      </p>
+    {error && <p className="hud-badge error-badge" role="alert">{error}</p>}
+    {notice && (
+      /* Said once, in the middle, with one way out of it. The panel that
+         used to hold this said it for the whole visit, to everybody,
+         whether or not they had read it. */
+      <div className="hud-badge first-notice" role="alertdialog" aria-label="안내">
+        <p>{notice}</p>
+        <div className="lab-actions">
+          <button type="button" onClick={() => setNotice(null)}>알겠어요</button>
+        </div>
+      </div>
     )}
-    {/* Money is what the room is played with, so it belongs on the screen
-        rather than inside a panel somebody has to open. */}
-    <p className="hud-badge coin-badge">코인 {wallet.coins}</p>
-    {/* The floor is a map, and the licence it comes under asks to be told
-        so wherever it is shown. See `src/world/korea.ts`. */}
+    {/* The floor is a map, and a map says where it came from. USGS and NASA
+        ask for nothing; the map this replaced came under ODbL, where the
+        same line was a licence condition. See `src/world/moon.ts`. */}
     <p className="map-credit">{MAP_CREDIT}</p>
     {idle && (
       <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
@@ -1007,55 +1112,10 @@ export default function SharedViewer() {
         </IconButton>
       </>}
     </div>
-    <section id="shared-panel" className={`lab-panel${panelOpen ? "" : " is-collapsed"}`}>
-      <PanelGrip open={panelOpen} controls="shared-panel" onChange={setPanelOpen} />
-      {/* A room's code is its name: walk into the next one and this changes. */}
-      <h1>{room?.code ? `${room.code} 방` : "공유 방"}</h1>
-      <div className="lab-actions">
-        <button type="button" onClick={() => changeJelly("POST")} disabled={!connected || mine}>
-          젤리 추가
-        </button>
-        <button type="button" onClick={() => changeJelly("DELETE")} disabled={!connected || !mine}>
-          {(room?.mine ?? 0) > 1 ? "내 젤리 모두 빼기" : "젤리 빼기"}
-        </button>
-      </div>
-      {myColor && (
-        <p className="lab-help">
-          <span
-            className="color-dot"
-            style={{ background: hexOf(room?.myPaint ?? myColor.color) }}
-          />
-          내 젤리 색상
-        </p>
-      )}
-      {room && mine && wallet.speed > 0 && (
-        <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <p className="lab-help">
-        이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스.
-        터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다.
-      </p>
-      {(room?.mine ?? 0) > 1 && (
-        <p className="lab-help">
-          젤리는 한 번에 하나만 움직여요. 움직일 젤리를 한 번 집으면 그 젤리가
-          방향키와 스페이스를 받아요.
-        </p>
-      )}
-      {/* Muting and "내 위치로" used to be here. They are on the bar at the
-          bottom now, as icons: both are reached mid-play, and a control you
-          want while something is happening cannot live behind a panel. */}
-      <div className="lab-actions">
-        {visitedTotal > 0 && (
-          /* The way in on a narrow screen, where the list is a sheet rather
-             than a card beside the room. */
-          <button type="button" onClick={() => setVisitedOpen((open) => !open)}>
-            {visitedOpen ? "방 목록 닫기" : `다녀온 방 ${visitedTotal}곳`}
-          </button>
-        )}
-        <a className="action-link" href="/?lab=1">실험실로 가기</a>
-      </div>
-    </section>
+    {/* The panel that stood here is gone. It held a button that made a
+        jelly, one that unmade it, a link out and a paragraph about the
+        arrow keys - and it stood over the room while it did. The jelly is
+        made on arrival, the keys are said once, and the room is the page. */}
     {visitedTotal > 0 && (
       /* On the other side of the screen from the panel: it is a log of where
          somebody has been, not a control. */

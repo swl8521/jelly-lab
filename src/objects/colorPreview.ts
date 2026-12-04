@@ -89,6 +89,23 @@ export function linearRgbToMaterial(color: Rgb, target: Rgb): Rgb {
 }
 
 /**
+ * How much of each channel of white light the floor actually gets.
+ *
+ * Measured, not reasoned: a screenshot of the floor painted `0xd7ecc4` came
+ * out at `#c9cdbd`, and these are the numbers that turn one into the other.
+ * The pink rim light and the mauve underside of the hemisphere light are
+ * what take the green. They are left alone - the jellies are lit by them
+ * too, and a floor is not worth relighting the room for.
+ *
+ * It is why a *bright* pastel floor is not reachable by reflecting at all:
+ * painted fully white this floor renders `#dad5da`, so the most green it can
+ * send back is 213 of 255. Re-measure if the lighting changes - `litPreview`
+ * is the forward direction, and `MoonMap.test.ts` checks the ground colour
+ * still comes out neutral through it.
+ */
+export const FLOOR_LIGHT = { r: 0.607, g: 0.532, b: 0.602 };
+
+/**
  * The material colour that reaches the screen as `color`.
  *
  * The inverse of {@link toneMappedPreview}: the renderer lightens and

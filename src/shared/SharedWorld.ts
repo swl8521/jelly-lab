@@ -22,6 +22,10 @@ import { MORSEL_TIERS, Rooms } from "./Rooms";
 
 // The server sends snapshots as bytes, and loads this module as one bundle.
 export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
+// The server reads the height asset off disk and hands the bytes back here:
+// one copy of the height reading for the whole process, and no `node:fs` in
+// a module the browser also builds. See `server/moon-ground.mjs`.
+export { groundFrom } from "../world/moonHeight";
 
 export interface SharedBodySnapshot {
   id: string;
@@ -48,6 +52,18 @@ export interface SharedSnapshot {
   pieces: JellyPiece[];
   /** How many morsels take a jelly from its built size to the limit. */
   piecesToFull: number;
+  /**
+   * How many jellies are in the whole world, not only the ones in sight.
+   *
+   * `bodies` is one room and a hand's width past its boundary, which is what
+   * a page can draw. A player also wants to know whether anybody else is
+   * about at all - a room of one in a world of twenty reads very
+   * differently from a room of one in an empty world - and the count is a
+   * number the server already has.
+   *
+   * Optional: a server from before this sends none.
+   */
+  all?: number;
   /** The widest a jelly in this room may get, along one edge. */
   scaleLimit: number;
   /**
@@ -302,6 +318,8 @@ export class SharedWorld {
   private readonly rooms: Rooms;
   /** The clock the rooms grow their food back on, which tests replace. */
   private readonly now: () => number;
+  /** How high the ground is, or null where the floor is flat. */
+  private readonly ground: ((x: number, z: number) => number) | null;
   private readonly growth = new JellyGrowth();
   private readonly pieces: JellyPieces;
   private readonly ownerNumbers = new Map<string, number>();
@@ -324,8 +342,20 @@ export class SharedWorld {
     now?: () => number;
     /** For tests: rooms whose stocks are the same every run. */
     rooms?: Rooms;
+    /**
+     * How high the ground is at a point, in world units.
+     *
+     * The floor of the shared room is the near side of the Moon, so the
+     * floor jellies stand on, the height morsels rest at and the places
+     * newcomers are put down all follow it. Flat where this is not given,
+     * which is the lab and every test that does not ask otherwise - and a
+     * server whose height asset is missing, which is a worse map and a
+     * working room. See `src/world/moonHeight.ts`.
+     */
+    ground?: (x: number, z: number) => number;
   } = {}) {
     this.bounds = options.bounds ?? DEFAULT_SHARED_ROOM_BOUNDS;
+    this.ground = options.ground ?? null;
     this.session = new SimulationSession();
     // Morsels stay off the rim, where a jelly cannot reach past the wall.
     const reach = Math.max(1, this.bounds.halfExtent - 2);
@@ -343,9 +373,14 @@ export class SharedWorld {
       // is about one message's size, not about how thickly a floor is fed.
       density: MORSEL_DENSITY,
       random: options.random,
+      // A morsel lies on the ground, not at height zero: one in a mare would
+      // be buried and one on a highland would hang in the air.
+      floorAt: options.ground,
     });
 
     const world = this.session.simulation.world;
+    // The one place the shape of the ground becomes physics.
+    world.floorField = this.ground;
     world.wallHalfExtent = this.bounds.halfExtent;
     world.wallCollisionEnabled = this.bounds.walls;
 
@@ -397,6 +432,20 @@ export class SharedWorld {
     return null;
   }
 
+  /**
+   * Where a jelly's middle goes to be standing on the ground here.
+   *
+   * The same height above the floor the lab starts a jelly at, measured from
+   * the ground rather than from zero. Put down at zero on the Moon it would
+   * either drop into a crater from the height of the plain or begin inside a
+   * highland, and a jelly that starts inside the floor is thrown out of it.
+   */
+  private standing(x: number, z: number): Vector3 {
+    const ground = this.ground?.(x, z) ?? 0;
+
+    return new Vector3(x, (Number.isFinite(ground) ? ground : 0) + DEMO_JELLY_CENTERS[0].y, z);
+  }
+
   /** The first of these places that is inside, empty, and in a cell with room. */
   private firstFreePlace(
     candidates: Iterable<Vector3>,
@@ -423,7 +472,7 @@ export class SharedWorld {
     spacing: number,
     middle: { x: number; z: number } = { x: 0, z: 0 },
   ): Generator<Vector3> {
-    yield new Vector3(middle.x, DEMO_JELLY_CENTERS[0].y, middle.z);
+    yield this.standing(middle.x, middle.z);
 
     const rings = Math.ceil(edge / spacing);
     for (let ring = 1; ring <= rings; ring++) {
@@ -431,9 +480,8 @@ export class SharedWorld {
       const around = Math.max(6, Math.round((2 * Math.PI * radius) / spacing));
       for (let step = 0; step < around; step++) {
         const angle = (2 * Math.PI * step) / around;
-        yield new Vector3(
+        yield this.standing(
           middle.x + radius * Math.cos(angle),
-          DEMO_JELLY_CENTERS[0].y,
           middle.z + radius * Math.sin(angle),
         );
       }
@@ -608,7 +656,15 @@ export class SharedWorld {
     const particles = world.getBodyParticles(bodyId);
     if (particles.length === 0) return false;
 
-    const lowest = Math.min(...particles.map((particle) => particle.position.y));
+    // How far off the ground, not how high up: on a floor that is ground, a
+    // jelly standing on a highland is three units up and still standing on
+    // it, and measuring from zero would leave the highlands a place nobody
+    // can jump.
+    const lowest = Math.min(...particles.map((particle) => {
+      const ground = this.ground?.(particle.position.x, particle.position.z) ?? 0;
+
+      return particle.position.y - (Number.isFinite(ground) ? ground : 0);
+    }));
     if (!Number.isFinite(lowest) || lowest > STANDING_HEIGHT) return false;
 
     for (const particle of particles) particle.velocity.y += JUMP_SPEED;
@@ -823,7 +879,7 @@ export class SharedWorld {
     // Refused, not held to the world as a move is. Taking hold asks "what
     // did you click on", and a click a thousand rooms away is not an answer
     // worth holding to the nearest wall: it is nothing to take hold of.
-    if (!isInsideWorld(this.bounds, point)) return false;
+    if (!isInsideWorld(this.bounds, point, this.ground ?? undefined)) return false;
     // This pull is over. Whatever arrived late belongs to it, not to a new one.
     if (drag !== undefined && this.endedDrags.get(token) === drag) return false;
 
@@ -885,7 +941,7 @@ export class SharedWorld {
     // A pointer dragged below the floor still means to move the jelly
     // sideways, so the reach is held to the world instead of thrown away
     // along with the rest of the message. See `clampIntoWorld`.
-    const point = clampIntoWorld(this.bounds, rawPoint);
+    const point = clampIntoWorld(this.bounds, rawPoint, this.ground ?? undefined);
     if (!point) return false;
 
     const grab = this.grabs.get(token);
@@ -1386,6 +1442,9 @@ export class SharedWorld {
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
       halfExtent: this.bounds.halfExtent,
+      // Every body in the world, before this payload's room was cut out of
+      // it. Not capped by `MAX_VISIBLE_BODIES`: nobody has to draw it.
+      all: bodies.length,
     };
 
     // Named only if this payload is one room. A room nobody has been to has
@@ -1457,6 +1516,8 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
  && (snapshot.you === undefined
  || (Number.isSafeInteger(snapshot.you) && snapshot.you > 0))
  && (snapshot.near === undefined || snapshot.near === true)
+ && (snapshot.all === undefined
+ || (Number.isSafeInteger(snapshot.all) && snapshot.all >= 0))
  // A name to draw on the floor, so it is spelled the way the floor expects:
  // five letters or digits, and nothing a page would have to escape.
  && (snapshot.code === undefined || /^[A-Z0-9]{5}$/.test(snapshot.code));

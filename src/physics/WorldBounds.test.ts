@@ -96,3 +96,44 @@ describe("holding a point to the world", () => {
     ]) expect(clampIntoWorld(bounds, bad)).toBeNull();
   });
 });
+
+describe("a world whose floor is the ground", () => {
+  const bounds = createWorldBounds(10, { ceiling: 6 });
+  /** A hollow in the west and a hill in the east. */
+  const ground = (x: number) => x / 2;
+
+  it("holds a reach to the ground underfoot rather than to zero", () => {
+    // In the hollow a drag can go below zero, because the floor is down
+    // there: stopping at zero left a jelly dangling over its own ground.
+    expect(clampIntoWorld(bounds, { x: -8, y: -50, z: 0 }, ground)?.y).toBeCloseTo(-4, 6);
+    // On the hill it stops higher than zero, for the same reason.
+    expect(clampIntoWorld(bounds, { x: 8, y: -50, z: 0 }, ground)?.y).toBeCloseTo(4, 6);
+  });
+
+  it("reads the ground where the point is held, not where it was asked for", () => {
+    // A pointer reaching past the wall would otherwise be given the height
+    // of somewhere outside the world, which is nowhere.
+    expect(clampIntoWorld(bounds, { x: 99, y: -50, z: 0 }, ground))
+      .toEqual({ x: 10, y: 5, z: 0 });
+  });
+
+  it("counts a click in a hollow as being in the world", () => {
+    const low = { x: -8, y: -4, z: 0 };
+
+    expect(isInsideWorld(bounds, low)).toBe(false);
+    expect(isInsideWorld(bounds, low, ground)).toBe(true);
+    // Not a licence to click anywhere: a jelly width under the ground is as
+    // far as the rounding and the body itself can account for.
+    expect(isInsideWorld(bounds, { x: -8, y: -6, z: 0 }, ground)).toBe(false);
+  });
+
+  it("leaves a flat floor exactly as strict as it was", () => {
+    expect(isInsideWorld(bounds, { x: 0, y: -0.5, z: 0 })).toBe(false);
+    expect(clampIntoWorld(bounds, { x: 0, y: -0.5, z: 0 })?.y).toBe(0);
+  });
+
+  it("falls back to zero where the ground is not a number", () => {
+    expect(clampIntoWorld(bounds, { x: 1, y: -5, z: 1 }, () => Number.NaN)?.y).toBe(0);
+    expect(isInsideWorld(bounds, { x: 1, y: -0.5, z: 1 }, () => Number.NaN)).toBe(true);
+  });
+});

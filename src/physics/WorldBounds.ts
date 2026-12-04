@@ -297,29 +297,64 @@ export const DEFAULT_SHARED_ROOM_BOUNDS: WorldBounds = createWorldBounds(
 export function clampIntoWorld(
   bounds: WorldBounds,
   point: { x: number; y: number; z: number },
+  groundAt?: (x: number, z: number) => number,
 ): { x: number; y: number; z: number } | null {
   if (![point.x, point.y, point.z].every(Number.isFinite)) return null;
 
   const within = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
+  const x = within(point.x, bounds.halfExtent);
+  const z = within(point.z, bounds.halfExtent);
+  // Where the floor is depends on where you are once the floor is ground.
+  // Worked out at the held point rather than the asked-for one: a pointer
+  // reaching past the wall must not be given the height of somewhere outside
+  // the world, which is nowhere and reads as zero.
+  const ground = groundAt?.(x, z) ?? 0;
 
   return {
-    x: within(point.x, bounds.halfExtent),
-    // The floor is the floor; there is no under it to drag to.
-    y: Math.min(bounds.ceiling, Math.max(0, point.y)),
-    z: within(point.z, bounds.halfExtent),
+    x,
+    // The floor is the floor; there is no under it to drag to. On the Moon
+    // the floor is at the height of the ground underfoot, so a jelly in a
+    // crater can be dragged along its bottom instead of stopping at the
+    // height of the plain above.
+    y: Math.min(bounds.ceiling, Math.max(Number.isFinite(ground) ? ground : 0, point.y)),
+    z,
   };
 }
+
+/**
+ * How far under the ground a point may still count as being in the world.
+ *
+ * A click is a ray cast against what the player can see, and what they can
+ * see is a surface drawn from the same height grid the floor is made of, so
+ * the two agree to within rounding. The slack is for the rounding and for
+ * the body itself: the nearest part of a jelly resting in a crater is a
+ * little below the ground its middle stands on. One jelly width.
+ */
+const UNDERFOOT_SLACK = 1;
 
 /**
  * Whether a point a client sent may be acted on. The point arrives from a
  * browser, so it is not trusted: without this a client could ask for a jelly
  * to be dragged to infinity and take the room down with it.
+ *
+ * `groundAt` is how high the floor is where the point is. Without it the
+ * floor is flat at zero, which is the lab and every test; with it, a click
+ * on the bottom of a mare is inside the world rather than under it.
  */
 export function isInsideWorld(
   bounds: WorldBounds,
   point: { x: number; y: number; z: number },
+  groundAt?: (x: number, z: number) => number,
 ): boolean {
-  return [point.x, point.y, point.z].every(Number.isFinite)
- && Math.abs(point.x) <= bounds.halfExtent && Math.abs(point.z) <= bounds.halfExtent
- && point.y >= 0 && point.y <= bounds.ceiling;
+  if (![point.x, point.y, point.z].every(Number.isFinite)) return false;
+
+  const ground = groundAt?.(point.x, point.z) ?? 0;
+  const floor = Number.isFinite(ground) ? ground : 0;
+  // Only where the floor is ground. On a flat floor zero is exactly the
+  // floor and there is no rounding to forgive, so a point below it stays
+  // what it has always been: not a place in this world.
+  const slack = groundAt ? UNDERFOOT_SLACK : 0;
+
+  return Math.abs(point.x) <= bounds.halfExtent && Math.abs(point.z) <= bounds.halfExtent
+ && point.y >= floor - slack && point.y <= bounds.ceiling;
 }

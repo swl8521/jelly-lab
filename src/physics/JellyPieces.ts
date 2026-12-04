@@ -46,6 +46,15 @@ export interface JellyPiecesOptions {
    */
   density?: number;
   random?: () => number;
+  /**
+   * How high the floor is where a morsel lands.
+   *
+   * A morsel sits *on* the floor, and on the Moon the floor is ground: a
+   * morsel in Mare Imbrium left at height zero would be buried, and one on a
+   * highland would hang in the air. Flat where this is not given, which is
+   * the lab and every test that does not ask otherwise.
+   */
+  floorAt?: (x: number, z: number) => number;
 }
 
 /**
@@ -82,6 +91,7 @@ export class JellyPieces {
   private readonly count: number;
   private readonly extent: number;
   private readonly random: () => number;
+  private readonly floorAt: (x: number, z: number) => number;
   readonly radius: number;
   readonly volumeFraction: number;
 
@@ -109,6 +119,7 @@ export class JellyPieces {
     this.radius = options.radius ?? 0.18;
     this.volumeFraction = options.volumeFraction ?? 0.12;
     this.random = options.random ?? Math.random;
+    this.floorAt = options.floorAt ?? (() => 0);
     this.density = options.density ?? this.count / (2 * this.extent) ** 2;
     this.tiers = options.tiers ?? 1;
 
@@ -138,6 +149,13 @@ export class JellyPieces {
     return this.radius * morselScale(tier);
   }
 
+  /** How high a morsel of this size sits when it is lying on the floor there. */
+  private restingOn(x: number, z: number, tier: number): number {
+    const floor = this.floorAt(x, z);
+
+    return (Number.isFinite(floor) ? floor : 0) + this.radiusOf(tier);
+  }
+
   /** Puts out as many as are missing, at fresh places on the floor. */
   refill(): void {
     while (this.live.length < this.count) {
@@ -147,7 +165,7 @@ export class JellyPieces {
       const z = (this.random() * 2 - 1) * this.extent;
       const tier = this.rollTier();
 
-      this.live.push({ id: this.nextId++, x, y: this.radiusOf(tier), z, tier });
+      this.live.push({ id: this.nextId++, x, y: this.restingOn(x, z, tier), z, tier });
     }
   }
 
@@ -217,7 +235,7 @@ export class JellyPieces {
         const x = region.minX + this.random() * wide;
         const z = region.minZ + this.random() * deep;
         const tier = this.rollTier();
-        this.live.push({ id, x, y: this.radiusOf(tier), z, tier });
+        this.live.push({ id, x, y: this.restingOn(x, z, tier), z, tier });
         this.regionById.set(id, region.key);
       }
     }

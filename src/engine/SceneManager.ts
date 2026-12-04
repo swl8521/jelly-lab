@@ -10,8 +10,7 @@ import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
-import { RoomBoundary } from "../objects/RoomBoundary";
-import { KoreaMap } from "../objects/KoreaMap";
+import { MoonMap } from "../objects/MoonMap";
 import { JellySound } from "../audio/JellySound";
 import { DeformationMeter } from "../audio/DeformationMeter";
 import { readSoundPreference } from "../audio/soundPreference";
@@ -43,8 +42,25 @@ const SPARE_SLOT_HEIGHT = 3;
  */
 const TABLE_COLOUR = 0xf0ecdf;
 
-/** The floor of the shared world, which is everything that is not Korea. */
-const SEA_COLOUR = 0xbfe3f0;
+/**
+ * The floor of the shared world, which is everything that is not the Moon.
+ *
+ * Not black. A floor this dark still catches the rim light and the ground
+ * plane reaches well past where a player can go, so true black read as a
+ * hole in the screen rather than as sky; this is the darkest it can be and
+ * still look like a surface the near side is lying on.
+ */
+const SPACE_COLOUR = 0x15161c;
+
+/**
+ * How far under zero the sheet of space sits in a room.
+ *
+ * Deeper than the near side goes. The deepest ground in the height grid is
+ * 8.7 km below the datum, which is 2.6 units at the lift the floor is drawn
+ * with; four leaves room for a bigger lift without the space showing through
+ * the bottom of a mare. See `src/world/moonHeight.ts`.
+ */
+const SPACE_DEPTH = 4;
 
 export class SceneManager {
   private soundWorld = "";
@@ -62,7 +78,7 @@ export class SceneManager {
     // keep working.
     this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
-    this.showRoomBoundary();
+    this.enterRoom();
     this.showMap();
     this.growth.clear();
     this.pieces.clear();
@@ -233,14 +249,20 @@ export class SceneManager {
    * there - and the arena's own rim is a wall a jelly really cannot cross,
    * which is worth drawing.
    */
-  private roomBoundary: RoomBoundary | null = null;
-  /** How long this room has been open, which is what the boundary beats to. */
-  private roomSeconds = 0;
+  /**
+   * Whether this scene is a room of the shared world rather than the lab.
+   *
+   * The two differ in what their floor means. The lab's arena has a rim a
+   * jelly really cannot cross, worth drawing. A world of rooms has no edge
+   * to show: it grows a room at a time as somebody walks towards the one it
+   * has, so that rim would only ever be seen retreating.
+   */
+  private inARoom = false;
   /**
    * The country under the shared world's floor. The lab is a table, and a
    * table is not anywhere.
    */
-  private koreaMap: KoreaMap | null = null;
+  private floorMap: MoonMap | null = null;
   /** Whether the camera is held on this client's own jelly. */
   private viewLocked = false;
   private pieceVisualizer!: PieceVisualizer;
@@ -792,14 +814,9 @@ export class SceneManager {
       this.controls.update();
       // Walking into the next room is what moves the walls; standing in one
       // costs a key comparison.
-      this.roomBoundary?.draw(this.getViewCentre());
-      if (this.roomBoundary) {
-        this.roomSeconds += deltaTime;
-        this.roomBoundary.pulse(this.roomSeconds);
-      }
       // Walking into the next room is what redraws the map, as with the
       // walls: standing in one costs a key comparison.
-      this.koreaMap?.draw(this.getViewCentre());
+      this.floorMap?.draw(this.getViewCentre());
       const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
       if (this.profiling) this.frameProfile.add({
@@ -825,8 +842,7 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
-    this.roomBoundary?.dispose();
-    this.koreaMap?.dispose();
+    this.floorMap?.dispose();
     this.sound.dispose();
     this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
     window.removeEventListener("keydown", this.onFirstGesture);
@@ -1165,10 +1181,8 @@ export class SceneManager {
     }
     this.walls = [];
 
-    // A world of rooms has no edge to show: it grows a room at a time as
-    // somebody walks towards the one it has, so this rim would only ever be
-    // seen retreating. The boundary painted on the floor divides it instead.
-    if (this.roomBoundary) return;
+    // See `inARoom`: a world of rooms has no edge worth drawing.
+    if (this.inARoom) return;
 
     const limit = this.worldHalfExtent;
     const height = 1.2;
@@ -1223,33 +1237,50 @@ export class SceneManager {
    * there - and a player cannot reach any of it without walking anyway. The
    * nine rooms around them is what they can see.
    */
-  /** The shared world's floor is the sea; the lab's is a table. */
-  private seaUnderTheMap(): void {
-    const material = this.ground?.material;
-    if (material instanceof THREE.MeshStandardMaterial) material.color.setHex(SEA_COLOUR);
+  /**
+   * What is under the map: nothing, past the edge of the near side.
+   *
+   * The lab's floor is a table. The shared world's used to be the sea a
+   * country sits in, which is wrong for the Moon - there is no sea, the
+   * ground simply stops - so past the near side the floor is space.
+   */
+  private spaceUnderTheMap(): void {
+    if (!this.ground) return;
+
+    const material = this.ground.material;
+    if (material instanceof THREE.MeshStandardMaterial) material.color.setHex(SPACE_COLOUR);
+    // Dropped under the deepest ground. The Moon's floor is not a plane any
+    // more: it dips about two and a half units into the maria at the lift it
+    // is drawn with, and a sheet of space left at zero would cut across
+    // every basin and cover the floor the jellies are standing on.
+    this.ground.position.y = -SPACE_DEPTH;
   }
 
   private showMap(): void {
-    if (!this.koreaMap) {
+    if (!this.floorMap) {
       // The names lie flat and the camera looks across them, so they want
       // every texture sample this machine will give.
-      this.koreaMap = new KoreaMap(1, this.renderer.capabilities.getMaxAnisotropy());
-      this.scene.add(this.koreaMap.group);
+      this.floorMap = new MoonMap(1, this.renderer.capabilities.getMaxAnisotropy());
+      this.scene.add(this.floorMap.group);
     }
 
-    this.koreaMap.draw(this.getViewCentre());
+    this.floorMap.draw(this.getViewCentre());
   }
 
-  private showRoomBoundary(): void {
-    this.seaUnderTheMap();
-
-    if (!this.roomBoundary) {
-      this.roomBoundary = new RoomBoundary();
-      this.scene.add(this.roomBoundary.group);
-    }
-
-    this.roomSeconds = 0;
-    this.roomBoundary.draw(this.getViewCentre());
+  /**
+   * Turns this scene into a room of the shared world.
+   *
+   * There used to be a square painted on the floor here, breathing, round
+   * the room the viewer was standing in. The reason was real - a room is
+   * sent on its own, so the floor past its boundary is empty whatever is
+   * out there, and somebody who crosses one watches the jellies around them
+   * vanish - but on the Moon's ground it was a bright pink rectangle over a
+   * crater field, and it said less about the place than the place did.
+   * `git log` has it if the vanishing ever needs explaining again.
+   */
+  private enterRoom(): void {
+    this.inARoom = true;
+    this.spaceUnderTheMap();
     this.setupWalls();
   }
 

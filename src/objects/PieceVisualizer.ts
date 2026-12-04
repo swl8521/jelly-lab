@@ -11,11 +11,23 @@ import { MORSEL_TIERS } from "../shared/Rooms";
  *
  * Size carries most of it: the width is the cube root of the worth, so a
  * fourfold morsel really is four times the volume rather than four times as
- * wide. That alone is a subtle difference at a distance, so the colour warms
- * and brightens with it as well.
+ * wide. That alone is a subtle difference at a distance, so the colour runs
+ * from cool to hot with it as well.
+ *
+ * **Colour, not brightness.** These used to be cream to amber - pale, barely
+ * coloured things that read well on a green floor and **disappeared** on the
+ * Moon's. The reason is measurable: the floor is grey and runs from `#939393`
+ * to `#c9cac9`, which covers the middle of the brightness range, so no
+ * morsel can out-contrast all of it. The smallest one came to `#e0dfd8` with
+ * 8 levels between its channels - the floor's own colour, give or take.
+ *
+ * What a grey floor cannot match is **chroma**. Each of these reaches the
+ * screen with about 200 levels between its highest and lowest channel
+ * against the floor's 1, which is a difference that does not depend on how
+ * light the ground under it happens to be.
  */
 export function morselLook(tier: number): { scale: number; color: number } {
-  const steps = [0xdcd8c6, 0xeee6b4, 0xffd98a, 0xffc24d];
+  const steps = [0x16b6d8, 0x1fc46b, 0xe3d216, 0xe8471f];
   const whole = Number.isFinite(tier) ? Math.round(tier) : 1;
   const safe = Math.min(MORSEL_TIERS, Math.max(1, whole));
 
@@ -45,8 +57,11 @@ export class PieceVisualizer {
       color: 0xffffff,
       roughness: 0.45,
       metalness: 0,
-      emissive: 0x6a7a90,
-      emissiveIntensity: 0.12,
+      // Neutral, and only enough to keep a morsel in shadow from going
+      // black. It used to be a blue-grey, which tinted every instance's own
+      // colour towards the blue - the thing the colours are now carrying.
+      emissive: 0x6b6b6b,
+      emissiveIntensity: 0.1,
     });
 
     this.mesh = new THREE.InstancedMesh(geometry, material, capacity);

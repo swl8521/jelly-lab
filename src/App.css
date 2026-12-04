@@ -288,19 +288,104 @@
   white-space: nowrap;
 }
 
-.connection-badge {
+/* The room's name is what the middle of the top is for. */
+.room-badge {
   left: 50%;
   transform: translateX(-50%);
+  font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
-/* The room on the left, the purse on the right, the connection between. */
+/* Not along the top at all: a connection is something to glance at when
+   something looks wrong, and it was taking the one place on the screen that
+   says where you are. Above the map's credit line, out of the way of the
+   buy bar in the middle. */
+.connection-badge {
+  top: auto;
+  bottom: 30px;
+  right: 12px;
+  font-size: 11px;
+  height: 28px;
+}
+
+/* Give the top readouts one box and one font, including Korean text and numerals. */
+.room-badge,
+.count-badge,
+.coin-badge {
+  height: 34px;
+  padding: 0 14px;
+  line-height: 1.2;
+  font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+}
+
+/* The count on the left, the purse on the right, the room's name between. */
 .count-badge {
   left: 12px;
+}
+
+/* The world's count is the quieter of the two: a player stands in one room,
+   and that is the number they act on. */
+.count-all {
+  padding-left: 0.5rem;
+  border-left: 1px solid rgba(104, 120, 140, 0.3);
+  color: #6b788c;
+}
+
+/* The way into the log, under the purse it is paid out of. */
+.history-toggle {
+  position: fixed;
+  z-index: 13;
+  top: 54px;
+  right: 12px;
+}
+
+/* An alarm, where an alarm can be read: over the thumb stick and the buy
+   bar rather than inside a panel that no longer exists. */
+.error-badge {
+  top: auto;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 420px);
+  border-color: rgba(168, 76, 102, 0.35);
+  background: rgba(255, 246, 249, 0.96);
+  color: #8d3250;
+  white-space: normal;
+  text-align: center;
+}
+
+/* Said once, to somebody who has just been given a jelly. */
+.first-notice {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  max-width: min(92vw, 380px);
+  padding: 18px 20px;
+  border-radius: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.first-notice p {
+  margin: 0;
+}
+
+.first-notice .lab-actions {
+  justify-content: center;
 }
 
 .coin-badge {
   right: 12px;
   font-weight: 600;
+}
+
+.coin-badge .coin-mark {
+  width: 16px;
+  height: 16px;
 }
 
 /* What the coins are for, under the thumbs. Centred, so it clears the panel
@@ -402,10 +487,12 @@
   outline-offset: 3px;
 }
 
-/* Above the handle the put-away panel leaves on screen. */
+/* Clear of the connection badge and the map's credit, which share the
+   bottom of a narrow screen with it. The put-away panel that used to be
+   down here is gone. */
 @media (max-width: 600px), (max-height: 500px) {
   .buy-bar {
-    bottom: 42px;
+    bottom: 56px;
   }
 }
 
@@ -560,8 +647,10 @@
   gap: 10px;
 }
 
+/* Always there now: the icon that opens the log is at the top of the
+   screen, and on a narrow one the sheet covers it. */
 .visited-close {
-  display: none;
+  display: block;
   padding: 3px 9px;
   border: 1px solid #e6dfe4;
   border-radius: 999px;
@@ -577,19 +666,19 @@
 .visited-panel.is-open { display: flex; }
 
 /* On a narrow screen it is a sheet over the room, not a card beside it:
-   there is no beside. It sits above the panel so the button that opened it
-   is not what gets tapped next. */
+   there is no beside. The whole width, less a little air either side, so
+   the codes and the times are not squeezed into a column. */
 @media (max-width: 950px), (max-height: 500px) {
   .visited-panel.is-open {
     top: 56px;
-    right: 8px;
-    left: 8px;
+    right: 10px;
+    left: 10px;
     width: auto;
+    max-width: none;
+    box-sizing: border-box;
     max-height: 60%;
-    z-index: 3;
+    z-index: 14;
   }
-
-  .visited-close { display: block; }
 }
 
 .connection-dot {
