@@ -30,12 +30,23 @@ import { type Heights, loadHeights, radiusAt } from "../world/moonHeight";
  * room needs doing properly, not something to do halfway here.
  */
 
-/** How far across the fine ground patch reaches, in units. */
-const PATCH_HALF = 14;
-/** How far apart its samples are. The flat floor's spacing. */
-const PATCH_STEP = 0.25;
+/**
+ * How far the ground patch reaches, in units.
+ *
+ * Past the horizon, which from a camera three units up on a ball of 173.74 is
+ * 32 units away. That is what lets the coarse shell be sunk out of the way:
+ * if the patch stopped short of the horizon the shell would have to meet it
+ * where the player can see, and a shell cannot be both coarse and flush.
+ *
+ * Fifty-six rather than thirty-two because the camera stands six units behind
+ * the jelly and the patch is only rebuilt once the jelly is `PATCH_SLACK`
+ * from where it was centred.
+ */
+const PATCH_HALF = 56;
+/** How many samples across. See `PATCH_NEARNESS`: they bunch in the middle. */
+const PATCH_ACROSS = 151;
 /** How far the player may walk before the patch is rebuilt around them. */
-const PATCH_SLACK = 4;
+const PATCH_SLACK = 6;
 /** How many steps of longitude the coarse ball is drawn with. */
 const SHELL_SEGMENTS = 192;
 /** How far over the ground a name floats, in units. */
@@ -144,7 +155,7 @@ export default function GlobeViewer() {
 
     const rebuildGround = (at: { x: number; y: number; z: number }) => {
       ground.geometry.dispose();
-      ground.geometry = meshOf(groundPatch(at, PATCH_HALF, PATCH_STEP, heights));
+      ground.geometry = meshOf(groundPatch(at, PATCH_HALF, PATCH_ACROSS, heights));
       drawnAt = at;
     };
     const rebuildShell = () => {

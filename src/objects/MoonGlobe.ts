@@ -39,8 +39,56 @@ interface Vector {
   readonly z: number;
 }
 
-/** How far inside the true radius the coarse shell sits, in units. */
-export const SHELL_SINK = 0.08;
+/**
+ * How far inside the true radius the coarse shell sits, in units.
+ *
+ * Six, not a hundredth. The shell's cells are 5.7 units across at 192
+ * segments, and it crosses each one in a straight line; over that distance
+ * the ground can swing the whole range the relief is drawn in - about 5.7
+ * units from the deepest basin to the highest rim - so a shell laid a
+ * hundredth of a unit under the true surface **comes up through the fine
+ * ground**, and with it through anything standing there. That is what buried
+ * the first globe's jelly to its shoulders and cut the bottoms off its
+ * names: the pale ground in front of them was the shell.
+ *
+ * It can be sunk this far because it is no longer load-bearing. The fine
+ * patch now reaches past the horizon, so the shell is only a backdrop
+ * against which nothing is ever seen - a floor under the floor, there so
+ * that a gap would show as ground rather than as space.
+ */
+export const SHELL_SINK = 6;
+
+/**
+ * How much of a patch's reach is spent on samples near the middle.
+ *
+ * The ground wanted underfoot and the ground wanted at the horizon are not
+ * the same ground. Underfoot it has to be as fine as the physics - a quarter
+ * of a unit, the flat floor's spacing - and at thirty units away a quarter of
+ * a unit is far below one screen pixel. A patch fine enough underfoot and
+ * wide enough to reach the horizon would be a hundred and thirty thousand
+ * corners.
+ *
+ * So the samples are not evenly spread: their distance from the middle goes
+ * as a blend of `t` and `t` cubed, which is dense in the middle and open at
+ * the rim. At a third the patch is a quarter of a unit underfoot, about one
+ * unit at twenty, and under two at the edge, for twenty-three thousand
+ * corners - fewer than one room of the flat floor.
+ *
+ * One mesh, which is the other reason for doing it this way: rings of
+ * different fineness meet along a seam that has to be stitched, and a seam
+ * that is not stitched is a crack with space showing through it.
+ */
+export const PATCH_NEARNESS = 1 / 3;
+
+/** Where a sample at `t`, from -1 to 1, lies across the patch. */
+function spread(t: number): number {
+  return PATCH_NEARNESS * t + (1 - PATCH_NEARNESS) * t * t * t;
+}
+
+/** How far apart the samples are at the middle of a patch, in units. */
+export function patchSpacing(halfSize: number, across: number): number {
+  return (halfSize * PATCH_NEARNESS * 2) / Math.max(1, across - 1);
+}
 
 /** sRGB to linear, for the one grey channel the ground is shaded with. */
 const LINEAR_GREY = Array.from({ length: 256 }, (_, step) => {
@@ -128,26 +176,27 @@ function knit(columns: number, rows: number): Uint32Array {
 export function groundPatch(
   centre: Vector,
   halfSize: number,
-  step: number,
+  /** How many samples across. Odd, so one of them is underfoot. */
+  across: number,
   heights: Heights | null,
   grid?: HeightGrid,
 ): GlobeMesh {
   const { up, east, north } = basisAt(centre.x, centre.y, centre.z);
-  const across = Math.max(2, Math.round((halfSize * 2) / step) + 1);
-  const spacing = (halfSize * 2) / (across - 1);
+  const wide = Math.max(2, Math.round(across));
+  const last = wide - 1;
 
-  const positions = new Float32Array(across * across * 3);
-  const colours = new Float32Array(across * across * 3);
+  const positions = new Float32Array(wide * wide * 3);
+  const colours = new Float32Array(wide * wide * 3);
 
-  for (let row = 0, at = 0; row < across; row++) {
+  for (let row = 0, at = 0; row < wide; row++) {
     // North first, going south as the row number grows. The same way round as
     // the flat floor's rows and the shell's, so one winding serves all three:
     // across a row is east, down the rows is south, and east cross south is
     // out of the ground.
-    const b = halfSize - row * spacing;
+    const b = -halfSize * spread((row / last) * 2 - 1);
 
-    for (let column = 0; column < across; column++, at += 3) {
-      const a = -halfSize + column * spacing;
+    for (let column = 0; column < wide; column++, at += 3) {
+      const a = halfSize * spread((column / last) * 2 - 1);
       const out = unit(
         up.x * MOON_SPHERE_RADIUS + east.x * a + north.x * b,
         up.y * MOON_SPHERE_RADIUS + east.y * a + north.y * b,
@@ -167,7 +216,7 @@ export function groundPatch(
     }
   }
 
-  return { positions, colours, indices: knit(across, across), columns: across, rows: across };
+  return { positions, colours, indices: knit(wide, wide), columns: wide, rows: wide };
 }
 
 /**

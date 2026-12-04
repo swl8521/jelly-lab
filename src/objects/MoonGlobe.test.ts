@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  basisAt, drapedOnGlobe, globeShell, groundPatch, SHELL_SINK,
+  basisAt, drapedOnGlobe, globeShell, groundPatch, patchSpacing,
+  PATCH_NEARNESS, SHELL_SINK,
 } from "./MoonGlobe";
 import { NAME_SIZE } from "./floorNames";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
@@ -96,7 +97,7 @@ describe("the frame at a place on the ball", () => {
 
 describe("the fine ground under the player", () => {
   it("puts every corner on the ground, not on the sphere it was laid out on", () => {
-    const patch = groundPatch(towards(12, 34), 8, 1, EVEN, GRID);
+    const patch = groundPatch(towards(12, 34), 8, 17, EVEN, GRID);
 
     for (const [x, y, z] of cornersOf(patch)) {
       expect(Math.hypot(x, y, z)).toBeCloseTo(EVEN_RADIUS, 4);
@@ -105,7 +106,7 @@ describe("the fine ground under the player", () => {
 
   it("is a flat ball's radius where there are no heights yet", () => {
     // The room has to be standable before two megabytes has arrived.
-    const patch = groundPatch(towards(0, 0), 4, 1, null);
+    const patch = groundPatch(towards(0, 0), 4, 17, null);
 
     for (const [x, y, z] of cornersOf(patch)) {
       expect(Math.hypot(x, y, z)).toBeCloseTo(MOON_SPHERE_RADIUS, 4);
@@ -116,7 +117,7 @@ describe("the fine ground under the player", () => {
     // Same patch at the equator and at the pole: a square of ground is a
     // square of ground wherever it is cut.
     for (const centre of [towards(0, 0), towards(90, 0), towards(-48, 163)]) {
-      const patch = groundPatch(centre, 10, 2, null);
+      const patch = groundPatch(centre, 10, 11, null);
       const corners = cornersOf(patch);
       const middle = corners[(patch.rows * patch.columns - 1) / 2];
       const edge = corners[Math.floor(patch.rows / 2) * patch.columns];
@@ -134,7 +135,7 @@ describe("the fine ground under the player", () => {
   });
 
   it("is square, and has two triangles for every cell", () => {
-    const patch = groundPatch(towards(0, 0), 6, 1.5, null);
+    const patch = groundPatch(towards(0, 0), 6, 9, null);
 
     expect(patch.columns).toBe(9);
     expect(patch.rows).toBe(9);
@@ -143,8 +144,61 @@ describe("the fine ground under the player", () => {
     expect(patch.colours.length).toBe(9 * 9 * 3);
   });
 
+  it("is fine underfoot and open at the rim", () => {
+    // One mesh that is both, rather than rings of different fineness meeting
+    // along a seam that would show as a crack.
+    const halfSize = 56;
+    const across = 151;
+    const patch = groundPatch(towards(0, 0), halfSize, across, null);
+    const middle = Math.floor(across / 2);
+    const row = middle * across;
+    const alongEast = (column: number) => {
+      const at = (row + column) * 3;
+      return Math.hypot(
+        patch.positions[at], patch.positions[at + 1], patch.positions[at + 2] - 0,
+      );
+    };
+    const apart = (column: number) => {
+      const a = (row + column) * 3;
+      const b = (row + column + 1) * 3;
+      return Math.hypot(
+        patch.positions[b] - patch.positions[a],
+        patch.positions[b + 1] - patch.positions[a + 1],
+        patch.positions[b + 2] - patch.positions[a + 2],
+      );
+    };
+
+    expect(alongEast(middle)).toBeGreaterThan(0);
+    // As fine as the flat floor where the player stands.
+    expect(apart(middle)).toBeCloseTo(patchSpacing(halfSize, across), 2);
+    expect(apart(middle)).toBeCloseTo(0.25, 2);
+    // And wider out at the rim, but not so wide the horizon goes blocky.
+    expect(apart(1)).toBeGreaterThan(apart(middle) * 4);
+    expect(apart(1)).toBeLessThan(2);
+  });
+
+  it("reaches exactly as far as it was asked to, graded or not", () => {
+    const patch = groundPatch(towards(0, 0), 20, 21, null);
+    const middle = Math.floor(21 / 2) * 21;
+    const corner = (column: number) => {
+      const at = (middle + column) * 3;
+      return [patch.positions[at], patch.positions[at + 1], patch.positions[at + 2]];
+    };
+    const centre = corner(10);
+    const [x, y, z] = corner(20);
+    const chord = Math.hypot(x - centre[0], y - centre[1], z - centre[2]);
+
+    expect(chord).toBeGreaterThan(19.8);
+    expect(chord).toBeLessThan(20.02);
+  });
+
+  it("spends a third of its reach on the samples near the middle", () => {
+    expect(PATCH_NEARNESS).toBeCloseTo(1 / 3, 9);
+    expect(patchSpacing(56, 151)).toBeCloseTo(0.249, 3);
+  });
+
   it("faces away from the centre, so the Moon is not lit from inside", () => {
-    const patch = groundPatch(towards(-25, 71), 8, 2, EVEN, GRID);
+    const patch = groundPatch(towards(-25, 71), 8, 9, EVEN, GRID);
 
     for (let triangle = 0; triangle < patch.indices.length / 3; triangle++) {
       expect(facesOut(patch, triangle), `triangle ${triangle}`).toBeGreaterThan(0);
@@ -154,7 +208,7 @@ describe("the fine ground under the player", () => {
   it("shades the ground from what it is made of, not from how high it is drawn", () => {
     // The lift makes the relief three times deeper; the maria are dark because
     // of the basalt, so the brightness is read back at life size.
-    const patch = groundPatch(towards(0, 0), 2, 2, EVEN, GRID);
+    const patch = groundPatch(towards(0, 0), 2, 5, EVEN, GRID);
 
     expect(patch.colours[0]).toBeGreaterThan(0);
     expect(patch.colours[0]).toBeLessThanOrEqual(1);
@@ -307,5 +361,36 @@ describe("a name draped over the round ground", () => {
     for (let at = 0; at < draped.positions.length; at++) {
       expect(Number.isFinite(draped.positions[at])).toBe(true);
     }
+  });
+});
+
+describe("the coarse shell against the fine ground", () => {
+  it("is sunk deeper than the ground can swing across one of its cells", () => {
+    // The bug this is here for: at a sink of a hundredth of a unit the shell
+    // came up through the fine ground and buried the jelly standing on it.
+    // A shell cell is 5.7 units across and it crosses each one in a straight
+    // line, so the most it can sit above the true surface is the range the
+    // relief is drawn in - about 5.7 units deepest to highest.
+    const SEGMENTS = 192;
+    const cell = (2 * Math.PI * MOON_SPHERE_RADIUS) / SEGMENTS;
+    // The band the Moon's relief is drawn in, lifted: see MOON_HEIGHT_BAND.
+    const swing = ((4918 + 4843) / METRES_PER_UNIT) * HEIGHT_LIFT;
+
+    expect(cell).toBeGreaterThan(5);
+    expect(SHELL_SINK).toBeGreaterThanOrEqual(swing);
+  });
+
+  it("never rises above a fine patch of the same ground", () => {
+    // Checked rather than argued. A hill that one shell cell steps straight
+    // over is exactly the case that failed.
+    const hill = Int16Array.from([4000, -4000, 4000, -4000, -4000, 4000, -4000, 4000]);
+    const shell = globeShell(16, hill, GRID);
+    const centre = towards(0, 0);
+    const patch = groundPatch(centre, 20, 41, hill, GRID);
+
+    const highestShell = Math.max(...cornersOf(shell).map(([x, y, z]) => Math.hypot(x, y, z)));
+    const lowestPatch = Math.min(...cornersOf(patch).map(([x, y, z]) => Math.hypot(x, y, z)));
+
+    expect(highestShell).toBeLessThan(lowestPatch);
   });
 });
