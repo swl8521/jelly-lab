@@ -44,7 +44,7 @@ export class PhysicsWorld {
   /**
    * The floor's height at a place, where the floor is ground rather than a table.
    *
-   * The shared world's floor is the near side of the Moon, and a crater is
+   * The shared world's floor is the Moon unrolled, and a crater is
    * only something a jelly can roll into if the physics agrees it is a
    * hollow. This is how it finds out. Null leaves `floorHeight` flat, which
    * is what the lab and every test that does not ask otherwise want - a

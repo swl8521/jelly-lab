@@ -48,14 +48,14 @@ const TABLE_COLOUR = 0xf0ecdf;
  * Not black. A floor this dark still catches the rim light and the ground
  * plane reaches well past where a player can go, so true black read as a
  * hole in the screen rather than as sky; this is the darkest it can be and
- * still look like a surface the near side is lying on.
+ * still look like a surface the Moon is lying on.
  */
 const SPACE_COLOUR = 0x15161c;
 
 /**
  * How far under zero the sheet of space sits in a room.
  *
- * Deeper than the near side goes. The deepest ground in the height grid is
+ * Deeper than the Moon goes. The deepest ground in the height grid is
  * 8.7 km below the datum, which is 2.6 units at the lift the floor is drawn
  * with; four leaves room for a bigger lift without the space showing through
  * the bottom of a mare. See `src/world/moonHeight.ts`.
@@ -1238,11 +1238,11 @@ export class SceneManager {
    * nine rooms around them is what they can see.
    */
   /**
-   * What is under the map: nothing, past the edge of the near side.
+   * What is under the map: nothing, past the edge of the map.
    *
    * The lab's floor is a table. The shared world's used to be the sea a
    * country sits in, which is wrong for the Moon - there is no sea, the
-   * ground simply stops - so past the near side the floor is space.
+   * ground simply stops - so past the seam and the poles the floor is space.
    */
   private spaceUnderTheMap(): void {
     if (!this.ground) return;

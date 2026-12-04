@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MOON_PLACES, MOON_REACH, METRES_PER_UNIT, NEAR_SIDE_LONGITUDE, RADIUS,
+  MAP_LATITUDE, MAP_LONGITUDE, MOON_EAST, MOON_NORTH, MOON_PLACES, METRES_PER_UNIT, RADIUS,
   namesIn, placeOf, radiusOf,
 } from "./moon";
 import { boxAround } from "./mapClip";
@@ -16,19 +16,27 @@ describe("where the Moon is", () => {
     expect(placeOf(0, 10).x).toBeGreaterThan(0);
   });
 
-  it("reaches the edge of the near side and no further", () => {
-    expect(placeOf(0, NEAR_SIDE_LONGITUDE).x).toBeCloseTo(MOON_REACH, 6);
-    // The whole Moon would be twice this and past what the coordinates
-    // allow; the near side fits with room to spare. See MAX_WORLD_HALF_EXTENT.
-    expect(MOON_REACH).toBeGreaterThan(200);
-    expect(MOON_REACH).toBeLessThan(300);
+  it("reaches the seam at 180 degrees and the poles, and no further", () => {
+    expect(placeOf(0, MAP_LONGITUDE).x).toBeCloseTo(MOON_EAST, 6);
+    expect(placeOf(-MAP_LATITUDE, 0).z).toBeCloseTo(MOON_NORTH, 6);
+  });
+
+  it("is twice as wide as it is tall, because the sphere is", () => {
+    // Longitude runs twice as far as latitude. A floor clipped to a square
+    // would be throwing away a quarter of the Moon.
+    expect(MOON_EAST).toBeCloseTo(MOON_NORTH * 2, 6);
   });
 
   it("is the size the Moon is, at ten kilometres to the unit", () => {
-    // A quarter of the way round the Moon, in units.
-    const quarter = (Math.PI * RADIUS * 1000) / 2 / METRES_PER_UNIT;
+    // Half the way round the Moon, in units, and a quarter of the way for
+    // the poles.
+    const half = (Math.PI * RADIUS * 1000) / METRES_PER_UNIT;
 
-    expect(MOON_REACH).toBeCloseTo(quarter, 6);
+    expect(MOON_EAST).toBeCloseTo(half, 6);
+    // Well inside what the coordinates allow: this is the arithmetic the
+    // near-side-only map got wrong by a factor of ten. See
+    // MAX_WORLD_HALF_EXTENT, which is 2,000.
+    expect(MOON_EAST).toBeLessThan(600);
   });
 });
 
@@ -85,9 +93,21 @@ describe("the names in a room", () => {
 });
 
 describe("the gazetteer this was built from", () => {
-  it("holds only the near side", () => {
+  it("holds the whole sphere and nothing off it", () => {
     for (const place of MOON_PLACES) {
-      expect(Math.abs(place.x)).toBeLessThanOrEqual(MOON_REACH + 1e-6);
+      expect(Math.abs(place.x)).toBeLessThanOrEqual(MOON_EAST + 1e-6);
+      expect(Math.abs(place.z)).toBeLessThanOrEqual(MOON_NORTH + 1e-6);
+    }
+  });
+
+  it("holds the far side too", () => {
+    // Named for the people whose instruments first saw this side, which is
+    // the point of having it: nobody has ever looked at it from here.
+    for (const name of ["Mare Moscoviense", "Tsiolkovskiy", "Apollo"]) {
+      const place = MOON_PLACES.find((one) => one.name === name);
+
+      expect(place, name).toBeDefined();
+      expect(Math.abs(place?.x ?? 0)).toBeGreaterThan(MOON_NORTH);
     }
   });
 

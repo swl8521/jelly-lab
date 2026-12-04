@@ -35,7 +35,7 @@ describe("how high the ground is", () => {
   });
 
   it("holds the edge rather than falling off it", () => {
-    // Half a cell past the last sample is still inside the near side, and a
+    // Half a cell past the last sample is still inside the map, and a
     // seam of zero at the rim of the map would be a cliff.
     expect(heightAt(hilly(), 3.4, 2.5, grid)).toBeGreaterThan(0);
   });

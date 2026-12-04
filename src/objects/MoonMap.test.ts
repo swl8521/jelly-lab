@@ -5,7 +5,7 @@ import {
 } from "./MoonMap";
 import type { MoonPlace } from "../world/moonPlaces";
 import { boxAround } from "../world/mapClip";
-import { MOON_REACH } from "../world/moon";
+import { MOON_EAST } from "../world/moon";
 import { FLOOR_LIGHT, litPreview } from "./colorPreview";
 
 /** How light a colour is to the eye, for a contrast ratio. */
@@ -134,16 +134,16 @@ describe("the square of ground drawn", () => {
     for (let i = 0; i < normals.count; i++) expect(normals.getY(i)).toBeGreaterThan(0);
   });
 
-  it("stops at the edge of the near side", () => {
-    const quad = groundQuad(boxAround({ x: MOON_REACH - 1, z: 0 }));
+  it("stops at the seam, where the map ends", () => {
+    const quad = groundQuad(boxAround({ x: MOON_EAST - 1, z: 0 }));
 
-    expect(quad?.maxX).toBeCloseTo(MOON_REACH, 6);
-    expect(quad?.minX).toBeLessThan(MOON_REACH);
+    expect(quad?.maxX).toBeCloseTo(MOON_EAST, 6);
+    expect(quad?.minX).toBeLessThan(MOON_EAST);
   });
 
-  it("is nothing at all past the near side, rather than a floor over space", () => {
-    expect(groundQuad(boxAround({ x: MOON_REACH + 100, z: 0 }))).toBeNull();
-    expect(groundGrid(boxAround({ x: MOON_REACH + 100, z: 0 }), null)).toBeNull();
+  it("is nothing at all past the map, rather than a floor over space", () => {
+    expect(groundQuad(boxAround({ x: MOON_EAST + 100, z: 0 }))).toBeNull();
+    expect(groundGrid(boxAround({ x: MOON_EAST + 100, z: 0 }), null)).toBeNull();
   });
 });
 

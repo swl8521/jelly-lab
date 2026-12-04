@@ -10,12 +10,12 @@ describe("the height asset the room stands on", () => {
     expect(bytes.length).toBe(MOON_HEIGHT_GRID.width * MOON_HEIGHT_GRID.height * 2);
   });
 
-  it("is the near side and not a flat field", async () => {
+  it("is the Moon and not a flat field", async () => {
     const bytes = await readFile(new URL("../public/maps/moon-height.bin", import.meta.url));
     const ground = groundFrom(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
     // Walked rather than spread: a million samples through Math.min costs a
-    // stack. A few units either way is what the near side comes to at this
+    // stack. A few units either way is what the Moon comes to at this
     // lift - a wall or a plain would both mean the asset is wrong.
     let low = Infinity;
     let high = -Infinity;

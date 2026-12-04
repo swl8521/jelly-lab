@@ -71,7 +71,7 @@ export type Heights = Int16Array;
  * Read between the samples rather than from the nearest one. Nearest would
  * make the floor a staircase of five-kilometre steps, which a jelly would
  * trip over and the mesh would show as facets; between them the ground is a
- * surface. Outside the grid it is flat - there is no near side out there.
+ * surface. Outside the grid it is flat - there is no Moon out there.
  */
 export function heightAt(
   heights: Heights,

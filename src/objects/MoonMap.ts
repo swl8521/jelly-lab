@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { boxAround, type MapBox } from "../world/mapClip";
-import { METRES_PER_UNIT, MOON_REACH, namesIn } from "../world/moon";
+import { METRES_PER_UNIT, MOON_EAST, MOON_NORTH, namesIn } from "../world/moon";
 import {
   albedoAt, heightAt, HEIGHT_LIFT, type Heights, loadHeights, type HeightGrid,
 } from "../world/moonHeight";
@@ -8,7 +8,7 @@ import { disposeLabel, floorLabel, type FloorLabel, NAME_SIZE, nameWidth } from 
 import type { MoonPlace } from "../world/moonPlaces";
 
 /**
- * The near side of the Moon, drawn on the floor of the shared world.
+ * The Moon, unrolled onto the floor of the shared world.
  *
  * See `src/world/moon.ts` for where the world is and at what scale.
  *
@@ -49,7 +49,7 @@ export const GROUND_HEIGHT = 0.01;
  * quarter-unit pieces and the ground between two of its corners can bow up
  * by more than that on a crater rim, which showed as letters half sunk into
  * the hillside. An eighth of a unit is still nothing to look at - a jelly is
- * eight times taller - and clears the steepest ground on the near side.
+ * eight times taller - and clears the steepest ground on the Moon.
  */
 const NAME_HEIGHT = 0.125;
 
@@ -93,17 +93,22 @@ export const GROUND_COLOUR = 0xe4f2e5;
 const NAME_COLOUR = "#1a1d22";
 
 /**
- * The square of ground to draw: the box, with nothing past the near side.
+ * The square of ground to draw: the box, with nothing past the map.
  *
  * Null rather than an empty square where the two do not meet. Past the edge
- * of the near side there is no map, and a square of lunar grey over space
+ * of the map - past the seam at 180 degrees, or past a pole - there is no
+ * ground, and a square of lunar grey over space
  * would be a claim about ground nobody has surveyed.
  */
-export function groundQuad(box: MapBox, reach: number = MOON_REACH): MapBox | null {
-  const minX = Math.max(box.minX, -reach);
-  const maxX = Math.min(box.maxX, reach);
-  const minZ = Math.max(box.minZ, -reach);
-  const maxZ = Math.min(box.maxZ, reach);
+export function groundQuad(
+  box: MapBox,
+  east: number = MOON_EAST,
+  north: number = MOON_NORTH,
+): MapBox | null {
+  const minX = Math.max(box.minX, -east);
+  const maxX = Math.min(box.maxX, east);
+  const minZ = Math.max(box.minZ, -north);
+  const maxZ = Math.min(box.maxZ, north);
   if (minX >= maxX || minZ >= maxZ) return null;
 
   return { minX, maxX, minZ, maxZ };
@@ -138,7 +143,7 @@ export interface GroundGrid {
 /**
  * The square of ground as a lattice, lifted to the height of the land.
  *
- * Null past the near side, where there is no ground. Flat where the height
+ * Null past the edge of the map, where there is no ground. Flat where the height
  * grid has not arrived: the room is playable before 2 MB has been fetched,
  * and the lattice is rebuilt once it has.
  *

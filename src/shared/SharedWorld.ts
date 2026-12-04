@@ -345,7 +345,7 @@ export class SharedWorld {
     /**
      * How high the ground is at a point, in world units.
      *
-     * The floor of the shared room is the near side of the Moon, so the
+     * The floor of the shared room is the Moon unrolled, so the
      * floor jellies stand on, the height morsels rest at and the places
      * newcomers are put down all follow it. Flat where this is not given,
      * which is the lab and every test that does not ask otherwise - and a

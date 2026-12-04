@@ -33,10 +33,22 @@ import { MOON_PLACES, type MoonPlace } from "./moonPlaces";
  * dozen named craters and a piece of a mare. Copernicus comes to ten jelly
  * widths, Mare Imbrium to seven rooms.
  *
- * **Only the near side.** The far side is a map of a place nobody has ever
- * looked at, and it is where the world would have had to grow: the whole
- * Moon spans 5,458 units of longitude and the coordinates stop at 2,000,
- * while the near side reaches 273 and fits with room to spare.
+ * **The whole sphere, unrolled.** It was the near side alone for a while,
+ * and the reason given for stopping there was arithmetic that was wrong by
+ * a factor of ten: the whole Moon is 5,458 *kilometres* of longitude either
+ * way, which at ten kilometres to the unit is 546 units, not 5,458. The
+ * coordinates stop at 2,000. It fits, and it costs twice the height grid
+ * and nothing else.
+ *
+ * So the floor is 1,092 units across and 546 deep, and it is a rectangle
+ * rather than a square because longitude runs twice as far as latitude.
+ *
+ * **The two edges are the same meridian.** East and west meet at 180
+ * degrees, and this floor does not: a player walking west off one edge does
+ * not come out at the other, they walk onto empty space and then into the
+ * wall the world grows. Joining them is a change to how the world is cut
+ * into rooms - every cell key, every interest test, every wall - not to the
+ * map. The poles are edges for real: there is no further north.
  */
 
 /**
@@ -58,8 +70,10 @@ export const METRES_PER_UNIT = 10_000;
 /** Kilometres in a degree, the same both ways round on a sphere. */
 const KM_PER_DEGREE = (Math.PI * RADIUS) / 180;
 
-/** How far from the prime meridian the near side runs, in degrees. */
-export const NEAR_SIDE_LONGITUDE = 90;
+/** How far from the prime meridian the map runs, in degrees. All the way. */
+export const MAP_LONGITUDE = 180;
+/** And how far from the equator: pole to pole. */
+export const MAP_LATITUDE = 90;
 
 /**
  * Where a place on the Moon is on the floor.
@@ -76,8 +90,16 @@ export function placeOf(lat: number, lon: number): { x: number; z: number } {
   };
 }
 
-/** How far the near side reaches from the origin, in units. */
-export const MOON_REACH = (NEAR_SIDE_LONGITUDE * KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
+/**
+ * How far the floor reaches from the origin, in units.
+ *
+ * Two numbers, not one: east and west go twice as far as north and south,
+ * because 180 degrees of longitude is twice 90 of latitude. Code that
+ * clipped to a single reach was clipping the map to a square and losing the
+ * poles - or, read the other way, claiming ground past the seam.
+ */
+export const MOON_EAST = (MAP_LONGITUDE * KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
+export const MOON_NORTH = (MAP_LATITUDE * KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
 
 /** A feature's radius on the floor, from the diameter the gazetteer gives in km. */
 export const radiusOf = (place: MoonPlace): number =>
