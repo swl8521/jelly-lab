@@ -32,6 +32,29 @@ function orient(
     + abz * (acx * ady - acy * adx);
 }
 
+/**
+ * A world that is a ball rather than a table.
+ *
+ * Everything falls toward `centre`, and the ground is at `radiusAt` out along
+ * each direction instead of at a height over each (x, z). A jelly that walks
+ * far enough in one direction comes back to where it started, which a floor
+ * laid out flat can never do however wide it is made.
+ *
+ * Null - the default - leaves the flat floor exactly as it was: the lab is a
+ * table and so is every test that does not ask for a ball.
+ */
+export interface RoundWorld {
+  /** The point everything is pulled toward. */
+  readonly centre: Vector3;
+  /**
+   * How far the ground lies from the centre, out along a direction.
+   *
+   * The direction is not promised to be a unit vector; normalise it if the
+   * answer depends on its length.
+   */
+  radiusAt(x: number, y: number, z: number): number;
+}
+
 export class PhysicsWorld {
   public readonly gravity: Vector3;
   /**
@@ -55,11 +78,33 @@ export class PhysicsWorld {
    * not cancel. That correction was tuned on a flat floor.
    */
   public floorField: ((x: number, z: number) => number) | null = null;
+  /**
+   * The ball this world is, if it is one. See `RoundWorld`.
+   *
+   * Set this and `floorField` is not read: a round world's ground is its
+   * radius, not a height. `floorCollisionEnabled` still governs whether the
+   * ground is solid at all.
+   */
+  public roundWorld: RoundWorld | null = null;
   public floorCollisionEnabled: boolean = false;
   public angularMomentumCorrectionEnabled: boolean = false;
 
   private readonly particles: Particle[] = [];
   private readonly tempVector = new Vector3();
+  /** Reused so the round-world maths allocates nothing per step. */
+  private readonly roundVector = new Vector3();
+  private readonly roundNormal = new Vector3();
+  /**
+   * Which way is down for each body this step, on a round world.
+   *
+   * One direction per body, taken at its centre of mass, not one per particle.
+   * The difference across a jelly is a third of a degree, and giving each
+   * particle its own would be a tidal torque - a real one, but one that the
+   * angular-momentum correction and the resting test both assume is not there,
+   * because they were built for a gravity field that is the same everywhere in
+   * a body. Keeping gravity constant within a body keeps that assumption true.
+   */
+  private readonly roundDown = new Map<Particle, Vector3>();
 
   /** Particles grouped by body, in the order the bodies were first seen. */
   private readonly bodies = new Map<string, Particle[]>();
@@ -80,6 +125,14 @@ export class PhysicsWorld {
   /** Reused every step: the components corrected this step and their targets. */
   private readonly correctedGroups: Particle[][] = [];
   private readonly correctedComponents: string[] = [];
+  /**
+   * The axis each component is corrected about, captured with its target.
+   *
+   * Flat worlds correct about +y everywhere. On a ball the axis is the
+   * component's own up, so it differs from one place to another, and the
+   * target must be measured about the same axis it is later restored about.
+   */
+  private readonly angularAxes: Vector3[] = [];
   private readonly angularTargetsY: number[] = [];
 
   /** Bonds stick touching bodies together. Requires body collision. */
@@ -620,6 +673,7 @@ export class PhysicsWorld {
       }
     }
 
+    this.refreshRoundGravity();
     this.predictPositions(deltaTime);
     for (const constraint of this.constraints) constraint.beginStep();
     for (const bond of this.bonds) bond.beginStep();
@@ -649,10 +703,17 @@ export class PhysicsWorld {
       // it cannot be the thing this correction erases. A slope does turn a
       // body - through friction, which is tangential, and which is applied
       // after this on purpose.
+      //
+      // The same argument holds on a round world, with "up" read as "out from
+      // the centre": the ground pushes a particle straight outward, and an
+      // outward change of velocity has no moment about the outward axis, which
+      // is the axis being corrected about. Friction is still what a slope
+      // turns a jelly with, and is still applied after this.
       if (this.contactedComponents.has(this.correctedComponents[i])) continue;
 
-      AngularMomentumCorrector.correctY(
+      AngularMomentumCorrector.correctAbout(
         this.correctedGroups[i],
+        this.angularAxes[i],
         this.angularTargetsY[i],
       );
     }
@@ -794,6 +855,7 @@ export class PhysicsWorld {
     this.correctedGroups.length = 0;
     this.correctedComponents.length = 0;
     this.angularTargetsY.length = 0;
+    this.angularAxes.length = 0;
     this.componentIndex.clear();
     this.disabledComponents.clear();
 
@@ -820,14 +882,30 @@ export class PhysicsWorld {
         this.correctedGroups.push([]);
         this.correctedComponents.push(root);
         this.angularTargetsY.push(0);
+        this.angularAxes.push(new Vector3(0, 1, 0));
       }
 
       for (const particle of group) this.correctedGroups[index].push(particle);
     }
 
     for (let i = 0; i < this.correctedGroups.length; i++) {
-      this.angularTargetsY[i] =
-        PhysicsDiagnostics.calculateAngularMomentum(this.correctedGroups[i]).y;
+      const group = this.correctedGroups[i];
+      const momentum = PhysicsDiagnostics.calculateAngularMomentum(group);
+
+      if (!this.roundWorld) {
+        this.angularAxes[i].set(0, 1, 0);
+        this.angularTargetsY[i] = momentum.y;
+        continue;
+      }
+
+      // The component's own up. Measured once here and reused when the
+      // correction is applied: a target taken about one axis cannot be
+      // restored about another. The axis turns by about 0.0004 radians over a
+      // step at walking pace, which is far below what the correction resolves.
+      const centre = PhysicsDiagnostics.calculateCenterOfMass(group);
+
+      this.downAt(centre, this.angularAxes[i]).multiplyScalar(-1);
+      this.angularTargetsY[i] = momentum.dot(this.angularAxes[i]);
     }
   }
 
@@ -890,6 +968,58 @@ export class PhysicsWorld {
     this.bondPartners.delete(particle);
   }
 
+  /**
+   * Which way is down at a point, on whatever shape of world this is.
+   *
+   * Written into `into` and returned, as a unit vector.
+   */
+  private downAt(point: Vector3, into: Vector3): Vector3 {
+    const round = this.roundWorld;
+
+    if (!round) return into.set(0, -1, 0);
+
+    into.copy(point).sub(round.centre);
+
+    // Dead on the centre there is no direction to fall in. Nothing can stand
+    // there anyway, so pick one rather than returning a zero vector that
+    // would turn into NaN downstream.
+    if (into.lengthSquared() <= 0) return into.set(0, -1, 0);
+
+    return into.normalize().multiplyScalar(-1);
+  }
+
+  /** Fills `roundDown` with one down direction per body, for this step. */
+  private refreshRoundGravity(): void {
+    this.roundDown.clear();
+    if (!this.roundWorld) return;
+
+    for (const [, group] of this.bodies) {
+      if (group.length === 0) continue;
+
+      const centre = PhysicsDiagnostics.calculateCenterOfMass(group);
+      const down = this.downAt(centre, new Vector3());
+
+      // The same vector for every particle of the body, on purpose.
+      for (const particle of group) this.roundDown.set(particle, down);
+    }
+  }
+
+  /** How far the ground is from the centre, out along a point's direction. */
+  private surfaceRadiusTowards(point: Vector3): number {
+    const round = this.roundWorld;
+    if (!round) return 0;
+
+    this.roundVector.copy(point).sub(round.centre);
+
+    const found = round.radiusAt(
+      this.roundVector.x,
+      this.roundVector.y,
+      this.roundVector.z,
+    );
+
+    return Number.isFinite(found) ? found : 0;
+  }
+
   /** How high the floor is under a point. */
   floorAt(x: number, z: number): number {
     if (!this.floorField) return this.floorHeight;
@@ -902,8 +1032,43 @@ export class PhysicsWorld {
   private applyFloorFriction(deltaTime: number): void {
     if (!this.floorCollisionEnabled || this.floorFriction === 0) return;
     for (const [particle, normalCorrection] of this.floorNormalCorrections) {
+      if (particle.isFixed) continue;
+
+      if (this.roundWorld) {
+        // Tangential is "across the ground" here, which is everything except
+        // the part along the outward direction.
+        const out = this.roundNormal
+          .copy(particle.position)
+          .sub(this.roundWorld.centre);
+        const distance = out.length();
+
+        if (distance <= 0) continue;
+        out.multiplyScalar(1 / distance);
+
+        if (distance > this.surfaceRadiusTowards(particle.position) + 1e-8) continue;
+
+        const along = particle.velocity.dot(out);
+        const tangentX = particle.velocity.x - along * out.x;
+        const tangentY = particle.velocity.y - along * out.y;
+        const tangentZ = particle.velocity.z - along * out.z;
+        const speed = Math.hypot(tangentX, tangentY, tangentZ);
+
+        if (speed === 0) continue;
+
+        // The same Coulomb impulse as the flat floor, bounded the same way.
+        const reduction = Math.min(
+          1,
+          this.floorFriction * normalCorrection / (deltaTime * speed),
+        );
+
+        particle.velocity.x -= tangentX * reduction;
+        particle.velocity.y -= tangentY * reduction;
+        particle.velocity.z -= tangentZ * reduction;
+        continue;
+      }
+
       const floor = this.floorAt(particle.position.x, particle.position.z);
-      if (particle.isFixed || particle.position.y > floor + 1e-8) continue;
+      if (particle.position.y > floor + 1e-8) continue;
       const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
       if (speed === 0) continue;
       // Coulomb velocity impulse, bounded by the normal contact correction / dt.
@@ -1444,11 +1609,24 @@ export class PhysicsWorld {
       }
 
       // 중력 적용
-      particle.velocity.add(
-        this.tempVector
-          .copy(this.gravity)
-          .multiplyScalar(deltaTime),
-      );
+      if (this.roundWorld) {
+        // Toward the centre, at the strength the flat world's gravity has.
+        // A body falls as one: see `roundDown`.
+        const down = this.roundDown.get(particle)
+          ?? this.downAt(particle.position, this.roundNormal);
+
+        particle.velocity.add(
+          this.tempVector
+            .copy(down)
+            .multiplyScalar(this.gravity.length() * deltaTime),
+        );
+      } else {
+        particle.velocity.add(
+          this.tempVector
+            .copy(this.gravity)
+            .multiplyScalar(deltaTime),
+        );
+      }
 
       // 다음 위치 예측
       particle.predictedPosition
@@ -1507,6 +1685,39 @@ export class PhysicsWorld {
 
     for (const particle of this.particles) {
       if (particle.isFixed) {
+        continue;
+      }
+
+      if (this.roundWorld) {
+        // The same contact as the flat one, measured outward from the centre
+        // instead of upward: the ground is a radius here, not a height.
+        const centre = this.roundWorld.centre;
+        const out = this.roundVector
+          .copy(particle.predictedPosition)
+          .sub(centre);
+        const distance = out.length();
+
+        if (distance <= 0) continue;
+
+        const ground = this.surfaceRadiusTowards(particle.predictedPosition);
+
+        if (distance < ground) {
+          if (this.floorFriction > 0) {
+            const correction = ground - distance;
+            this.floorNormalCorrections.set(
+              particle,
+              (this.floorNormalCorrections.get(particle) ?? 0) + correction,
+            );
+          }
+
+          // Straight out to the surface, which is the shortest way out and
+          // the reason the angular-momentum correction needs no exception.
+          particle.predictedPosition
+            .copy(out)
+            .multiplyScalar(ground / distance)
+            .add(centre);
+        }
+
         continue;
       }
 

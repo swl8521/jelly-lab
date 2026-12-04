@@ -1,0 +1,226 @@
+import { describe, expect, it } from "vitest";
+import { basisAt, globeShell, groundPatch, SHELL_SINK } from "./MoonGlobe";
+import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
+import { HEIGHT_LIFT, type HeightGrid } from "../world/moonHeight";
+import { METRES_PER_UNIT, MOON_EAST, MOON_NORTH } from "../world/moon";
+
+/** Four columns by two rows, matching the real grid's two-to-one shape. */
+const GRID: HeightGrid = {
+  minX: -MOON_EAST, minZ: -MOON_NORTH, step: (MOON_EAST * 2) / 4,
+  width: 4, height: 2,
+};
+
+/** 300 m of ground everywhere, so a radius is checkable by hand. */
+const EVEN = Int16Array.from([300, 300, 300, 300, 300, 300, 300, 300]);
+const EVEN_RADIUS = MOON_SPHERE_RADIUS + (300 / METRES_PER_UNIT) * HEIGHT_LIFT;
+
+function cornersOf(mesh: { positions: Float32Array }): number[][] {
+  const out: number[][] = [];
+  for (let at = 0; at < mesh.positions.length; at += 3) {
+    out.push([mesh.positions[at], mesh.positions[at + 1], mesh.positions[at + 2]]);
+  }
+  return out;
+}
+
+/**
+ * How much a triangle's front faces away from the centre of the ball.
+ *
+ * Positive is outward. A triangle with two corners on the same pole has no
+ * area and so no direction: it comes out at zero rather than either way.
+ */
+function facesOut(mesh: { positions: Float32Array; indices: Uint32Array }, triangle: number): number {
+  const at = (slot: number) => {
+    const i = mesh.indices[triangle * 3 + slot] * 3;
+    return [mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]];
+  };
+  const [a, b, c] = [at(0), at(1), at(2)];
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const normal = [
+    u[1] * v[2] - u[2] * v[1],
+    u[2] * v[0] - u[0] * v[2],
+    u[0] * v[1] - u[1] * v[0],
+  ];
+
+  return normal[0] * a[0] + normal[1] * a[1] + normal[2] * a[2];
+}
+
+describe("the frame at a place on the ball", () => {
+  it("points up away from the centre and east across the axis", () => {
+    const { up, east, north } = basisAt(0, 0, 10);
+
+    expect([up.x, up.y, up.z].map((n) => Math.round(n * 1e9) / 1e9)).toEqual([0, 0, 1]);
+    // Facing the Earth, east is +x, as the flat map had it.
+    expect(east.x).toBeCloseTo(1, 9);
+    expect(east.y).toBeCloseTo(0, 9);
+    // North is toward the north pole, which is +y.
+    expect(north.y).toBeCloseTo(1, 9);
+  });
+
+  it("gives three unit vectors at right angles, anywhere", () => {
+    for (const [lat, lon] of [
+      [0, 0], [37, 127], [-62, -14], [89.9, 45], [90, 0], [-90, 0],
+    ]) {
+      const d = towards(lat, lon);
+      const { up, east, north } = basisAt(d.x, d.y, d.z);
+
+      for (const [name, v] of [["up", up], ["east", east], ["north", north]] as const) {
+        expect(Math.hypot(v.x, v.y, v.z), `${name} at ${lat},${lon}`).toBeCloseTo(1, 9);
+      }
+
+      const dot = (a: typeof up, b: typeof up) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+      expect(dot(up, east), `up.east at ${lat},${lon}`).toBeCloseTo(0, 9);
+      expect(dot(up, north), `up.north at ${lat},${lon}`).toBeCloseTo(0, 9);
+      expect(dot(east, north), `east.north at ${lat},${lon}`).toBeCloseTo(0, 9);
+    }
+  });
+
+  it("still gives a frame at the pole, where there is no east", () => {
+    // On the axis every direction is east. A zero vector here would turn the
+    // whole patch into NaN, so a fixed direction is picked instead.
+    const { east, north } = basisAt(0, 5, 0);
+
+    expect(Math.hypot(east.x, east.y, east.z)).toBeCloseTo(1, 9);
+    expect(Math.hypot(north.x, north.y, north.z)).toBeCloseTo(1, 9);
+  });
+
+  it("does not mind being given the centre", () => {
+    const { up } = basisAt(0, 0, 0);
+    expect(Math.hypot(up.x, up.y, up.z)).toBeCloseTo(1, 9);
+  });
+});
+
+describe("the fine ground under the player", () => {
+  it("puts every corner on the ground, not on the sphere it was laid out on", () => {
+    const patch = groundPatch(towards(12, 34), 8, 1, EVEN, GRID);
+
+    for (const [x, y, z] of cornersOf(patch)) {
+      expect(Math.hypot(x, y, z)).toBeCloseTo(EVEN_RADIUS, 4);
+    }
+  });
+
+  it("is a flat ball's radius where there are no heights yet", () => {
+    // The room has to be standable before two megabytes has arrived.
+    const patch = groundPatch(towards(0, 0), 4, 1, null);
+
+    for (const [x, y, z] of cornersOf(patch)) {
+      expect(Math.hypot(x, y, z)).toBeCloseTo(MOON_SPHERE_RADIUS, 4);
+    }
+  });
+
+  it("is the size it was asked for, measured along the ground", () => {
+    // Same patch at the equator and at the pole: a square of ground is a
+    // square of ground wherever it is cut.
+    for (const centre of [towards(0, 0), towards(90, 0), towards(-48, 163)]) {
+      const patch = groundPatch(centre, 10, 2, null);
+      const corners = cornersOf(patch);
+      const middle = corners[(patch.rows * patch.columns - 1) / 2];
+      const edge = corners[Math.floor(patch.rows / 2) * patch.columns];
+
+      // The straight line from the middle to the edge of a 10-unit patch on a
+      // ball of 173.74 is a chord, a touch shorter than the 10 along the
+      // ground.
+      const chord = Math.hypot(
+        edge[0] - middle[0], edge[1] - middle[1], edge[2] - middle[2],
+      );
+
+      expect(chord).toBeGreaterThan(9.9);
+      expect(chord).toBeLessThan(10.01);
+    }
+  });
+
+  it("is square, and has two triangles for every cell", () => {
+    const patch = groundPatch(towards(0, 0), 6, 1.5, null);
+
+    expect(patch.columns).toBe(9);
+    expect(patch.rows).toBe(9);
+    expect(patch.indices.length).toBe(8 * 8 * 6);
+    expect(patch.positions.length).toBe(9 * 9 * 3);
+    expect(patch.colours.length).toBe(9 * 9 * 3);
+  });
+
+  it("faces away from the centre, so the Moon is not lit from inside", () => {
+    const patch = groundPatch(towards(-25, 71), 8, 2, EVEN, GRID);
+
+    for (let triangle = 0; triangle < patch.indices.length / 3; triangle++) {
+      expect(facesOut(patch, triangle), `triangle ${triangle}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("shades the ground from what it is made of, not from how high it is drawn", () => {
+    // The lift makes the relief three times deeper; the maria are dark because
+    // of the basalt, so the brightness is read back at life size.
+    const patch = groundPatch(towards(0, 0), 2, 2, EVEN, GRID);
+
+    expect(patch.colours[0]).toBeGreaterThan(0);
+    expect(patch.colours[0]).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("the whole ball, coarsely", () => {
+  it("covers pole to pole and right round", () => {
+    const shell = globeShell(8, null);
+    const corners = cornersOf(shell);
+
+    const highest = Math.max(...corners.map(([, y]) => y));
+    const lowest = Math.min(...corners.map(([, y]) => y));
+
+    expect(highest).toBeCloseTo(MOON_SPHERE_RADIUS - SHELL_SINK, 4);
+    expect(lowest).toBeCloseTo(-(MOON_SPHERE_RADIUS - SHELL_SINK), 4);
+  });
+
+  it("joins up at the antimeridian", () => {
+    // The two end columns are the same meridian. On the flat map they were the
+    // two opposite edges of the floor with nothing between them.
+    const shell = globeShell(12, EVEN, GRID);
+    const corners = cornersOf(shell);
+
+    for (let row = 0; row < shell.rows; row++) {
+      const west = corners[row * shell.columns];
+      const east = corners[row * shell.columns + shell.columns - 1];
+
+      for (let axis = 0; axis < 3; axis++) {
+        expect(east[axis], `row ${row} axis ${axis}`).toBeCloseTo(west[axis], 4);
+      }
+    }
+  });
+
+  it("sits just inside the fine ground, so the two do not fight", () => {
+    const shell = globeShell(8, EVEN, GRID);
+
+    for (const [x, y, z] of cornersOf(shell)) {
+      expect(Math.hypot(x, y, z)).toBeCloseTo(EVEN_RADIUS - SHELL_SINK, 4);
+    }
+  });
+
+  it("keeps its cells roughly square: twice as many along as down", () => {
+    const shell = globeShell(64, null);
+
+    expect(shell.columns).toBe(65);
+    expect(shell.rows).toBe(33);
+  });
+
+  it("faces away from the centre too", () => {
+    const shell = globeShell(16, EVEN, GRID);
+
+    const perRow = (shell.columns - 1) * 2;
+    const lastRow = shell.rows - 2;
+
+    for (let triangle = 0; triangle < shell.indices.length / 3; triangle++) {
+      const row = Math.floor(triangle / perRow);
+      // The cells that end on a pole have corners that coincide there, so
+      // some of their triangles are slivers with no direction at all. They
+      // must not face inward; they are allowed to face nowhere.
+      const atPole = row === 0 || row === lastRow;
+
+      if (atPole) {
+        expect(facesOut(shell, triangle), `pole triangle ${triangle}`)
+          .toBeGreaterThanOrEqual(0);
+        continue;
+      }
+
+      expect(facesOut(shell, triangle), `triangle ${triangle}`).toBeGreaterThan(0);
+    }
+  });
+});

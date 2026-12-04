@@ -98,8 +98,91 @@ export function placeOf(lat: number, lon: number): { x: number; z: number } {
  * clipped to a single reach was clipping the map to a square and losing the
  * poles - or, read the other way, claiming ground past the seam.
  */
+/**
+ * The Moon as a ball, in units: 1737.4 km at ten kilometres to the unit.
+ *
+ * No new measurement - the same `RADIUS` the flat map is cut from. Note that
+ * `MOON_EAST` is exactly pi times this, because half way round the equator is
+ * what the flat map's eastern edge was: the two are the same Moon at the same
+ * scale, laid out differently.
+ */
+export const MOON_SPHERE_RADIUS = (RADIUS * 1000) / METRES_PER_UNIT;
+
+/**
+ * Where a direction out from the Moon's centre points, in degrees.
+ *
+ * The inverse of `towards`. Latitude and longitude zero is +z, so it faces
+ * the same way the flat map's origin did, and north is +y, so the poles are
+ * on the axis the camera already calls up.
+ */
+export function latLonOf(x: number, y: number, z: number): { lat: number; lon: number } {
+  const length = Math.hypot(x, y, z);
+
+  if (length === 0) return { lat: 0, lon: 0 };
+
+  return {
+    lat: (Math.asin(y / length) * 180) / Math.PI,
+    lon: (Math.atan2(x, z) * 180) / Math.PI,
+  };
+}
+
+/** A unit direction out from the centre, at a latitude and longitude. */
+export function towards(lat: number, lon: number): { x: number; y: number; z: number } {
+  const phi = (lat * Math.PI) / 180;
+  const theta = (lon * Math.PI) / 180;
+  const ring = Math.cos(phi);
+
+  return {
+    x: ring * Math.sin(theta),
+    y: Math.sin(phi),
+    z: ring * Math.cos(theta),
+  };
+}
+
 export const MOON_EAST = (MAP_LONGITUDE * KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
 export const MOON_NORTH = (MAP_LATITUDE * KM_PER_DEGREE * 1000) / METRES_PER_UNIT;
+
+/**
+ * A latitude written the way a map writes it: 12.34 degrees north.
+ *
+ * The equator is neither north nor south, and a pole is north or south of
+ * nothing, so both are written without a letter. Rounding is done before the
+ * letter is chosen, so a latitude that rounds to zero does not come out as
+ * "0.00 degrees south".
+ */
+export function northSouth(lat: number, digits = 2): string {
+  if (!Number.isFinite(lat)) return "-";
+
+  const rounded = Number(lat.toFixed(digits));
+  const size = Math.abs(rounded).toFixed(digits);
+
+  if (rounded === 0) return `${size}°`;
+
+  return `${size}°${rounded > 0 ? "N" : "S"}`;
+}
+
+/**
+ * A longitude written the way a map writes it: 45.67 degrees east.
+ *
+ * East is positive, as the gazetteer has it. The prime meridian and the
+ * antimeridian are the two places that are neither east nor west - 180 east
+ * and 180 west are the same line - so they get no letter.
+ *
+ * This is why walking east past the antimeridian used to read as a jump from
+ * 180 to -180: the number has to break somewhere, even though the ground does
+ * not. Written this way it reads as east turning into west, which is what is
+ * happening.
+ */
+export function eastWest(lon: number, digits = 2): string {
+  if (!Number.isFinite(lon)) return "-";
+
+  const rounded = Number(lon.toFixed(digits));
+  const size = Math.abs(rounded).toFixed(digits);
+
+  if (rounded === 0 || Math.abs(rounded) === MAP_LONGITUDE) return `${size}°`;
+
+  return `${size}°${rounded > 0 ? "E" : "W"}`;
+}
 
 /** A feature's radius on the floor, from the diameter the gazetteer gives in km. */
 export const radiusOf = (place: MoonPlace): number =>

@@ -364,3 +364,151 @@ describe("AngularMomentumCorrector", () => {
     });
   });
 });
+
+describe("correcting about an axis that is not +y", () => {
+  // A sphere's "up" is the direction out from its centre, so a body standing
+  // somewhere other than the north pole is corrected about a tilted axis.
+  function tiltedBody(): Particle[] {
+    return [
+      new Particle(new Vector3(-1, 0.5, 0.25)),
+      new Particle(new Vector3(1, -0.5, -0.25)),
+      new Particle(new Vector3(0.25, 1, -0.5)),
+      new Particle(new Vector3(-0.25, -1, 0.5)),
+    ];
+  }
+
+  it("is the flat correction when the axis is +y", () => {
+    const byAxis = tiltedBody();
+    const byY = tiltedBody();
+
+    for (const set of [byAxis, byY]) {
+      set[0].velocity.set(0, 0, 1);
+      set[1].velocity.set(0, 0, -1);
+      set[2].velocity.set(0.3, 0.2, -0.4);
+      set[3].velocity.set(-0.3, -0.2, 0.4);
+    }
+
+    AngularMomentumCorrector.correctAbout(byAxis, new Vector3(0, 1, 0), 0);
+    AngularMomentumCorrector.correctY(byY, 0);
+
+    for (let i = 0; i < byAxis.length; i++) {
+      expect(byAxis[i].velocity.x).toBeCloseTo(byY[i].velocity.x, 12);
+      expect(byAxis[i].velocity.y).toBeCloseTo(byY[i].velocity.y, 12);
+      expect(byAxis[i].velocity.z).toBeCloseTo(byY[i].velocity.z, 12);
+    }
+  });
+
+  it("reaches the target about the tilted axis", () => {
+    const particles = tiltedBody();
+    const axis = new Vector3(0.3, 0.9, -0.4);
+
+    particles[0].velocity.set(0.7, -0.2, 1.1);
+    particles[1].velocity.set(-0.5, 0.4, -0.9);
+    particles[2].velocity.set(0.2, 0.6, -0.3);
+    particles[3].velocity.set(-0.1, -0.8, 0.2);
+
+    AngularMomentumCorrector.correctAbout(particles, axis, 0.5);
+
+    const after = PhysicsDiagnostics.calculateAngularMomentum(particles);
+    const unit = axis.clone().normalize();
+
+    expect(after.dot(unit)).toBeCloseTo(0.5, 10);
+  });
+
+  it("adds a rigid rotation and nothing else", () => {
+    // What the correction is allowed to do is spin the body about the axis.
+    // It must not push the body anywhere, and it must not squeeze it: every
+    // particle's velocity changes by the same rigid rotation.
+    //
+    // Note what is NOT claimed: that momentum across the axis is untouched.
+    // A rigid rotation about n carries momentum perpendicular to n unless n is
+    // a principal axis of the body, because L is not parallel to the angular
+    // velocity for a shape that is not symmetric about it. The flat +y
+    // correction has always worked this way; naming the axis does not change
+    // it.
+    const particles = tiltedBody();
+    const axis = new Vector3(-0.2, 0.8, 0.55);
+    const unit = axis.clone().normalize();
+
+    particles[0].velocity.set(0.4, 0.9, -0.3);
+    particles[1].velocity.set(-0.6, -0.1, 0.8);
+    particles[2].velocity.set(0.15, -0.7, 0.45);
+    particles[3].velocity.set(-0.35, 0.2, -0.25);
+
+    const centre = PhysicsDiagnostics.calculateCenterOfMass(particles);
+    const before = particles.map((one) => one.velocity.clone());
+    const linearBefore = before.reduce(
+      (sum, velocity) => sum.add(velocity.clone()),
+      new Vector3(0, 0, 0),
+    );
+
+    AngularMomentumCorrector.correctAbout(particles, axis, 0);
+
+    const linearAfter = particles.reduce(
+      (sum, one) => sum.add(one.velocity.clone()),
+      new Vector3(0, 0, 0),
+    );
+
+    // Equal masses here, so the sum of velocities stands in for momentum.
+    expect(linearAfter.x).toBeCloseTo(linearBefore.x, 10);
+    expect(linearAfter.y).toBeCloseTo(linearBefore.y, 10);
+    expect(linearAfter.z).toBeCloseTo(linearBefore.z, 10);
+
+    // Read the rotation rate off the first particle, then hold every other
+    // particle to it.
+    const armOf = (index: number) => {
+      const r = particles[index].position.clone().sub(centre);
+      return unit.clone().cross(r);
+    };
+    const deltaOf = (index: number) =>
+      particles[index].velocity.clone().sub(before[index]);
+
+    const arm = armOf(0);
+    const rate = deltaOf(0).dot(arm) / arm.lengthSquared();
+
+    expect(Math.abs(rate)).toBeGreaterThan(1e-6);
+
+    for (let i = 0; i < particles.length; i++) {
+      const expected = armOf(i).multiplyScalar(rate);
+      const delta = deltaOf(i);
+
+      expect(delta.x).toBeCloseTo(expected.x, 10);
+      expect(delta.y).toBeCloseTo(expected.y, 10);
+      expect(delta.z).toBeCloseTo(expected.z, 10);
+    }
+  });
+
+  it("does nothing when the axis has no direction", () => {
+    const particles = tiltedBody();
+    particles[0].velocity.set(0, 0, 1);
+    particles[1].velocity.set(0, 0, -1);
+
+    AngularMomentumCorrector.correctAbout(particles, new Vector3(0, 0, 0), 9);
+
+    expect(particles[0].velocity.z).toBe(1);
+    expect(particles[1].velocity.z).toBe(-1);
+  });
+
+  it("measures inertia from the axis, not from the centre", () => {
+    // Two particles on the axis itself cannot turn about it at all.
+    const onAxis = [
+      new Particle(new Vector3(0, 1, 0)),
+      new Particle(new Vector3(0, -1, 0)),
+    ];
+
+    expect(
+      AngularMomentumCorrector.calculateMomentOfInertiaAbout(
+        onAxis,
+        new Vector3(0, 1, 0),
+      ),
+    ).toBeCloseTo(0, 12);
+
+    // The same pair about a perpendicular axis is a dumbbell of radius 1.
+    expect(
+      AngularMomentumCorrector.calculateMomentOfInertiaAbout(
+        onAxis,
+        new Vector3(1, 0, 0),
+      ),
+    ).toBeCloseTo(2, 12);
+  });
+});

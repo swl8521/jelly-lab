@@ -1,4 +1,5 @@
 import { MOON_HEIGHT_BAND, MOON_HEIGHT_GRID, MOON_HEIGHT_URL } from "./moonHeightGrid";
+import { MOON_SPHERE_RADIUS, latLonOf, placeOf } from "./moon";
 
 /**
  * How high the ground is, for the floor the jellies stand on and the mesh
@@ -174,6 +175,47 @@ export function groundFrom(
   if (!heights) return null;
 
   return (x, z) => heightAt(heights, x, z);
+}
+
+/**
+ * How far the ground is from the Moon's centre, out along a direction.
+ *
+ * The round world's answer to `heightAt`, and it reads the same grid through
+ * the same function. That is not a convenience: the grid was built by walking
+ * longitude and latitude in the first place, so a direction is closer to how
+ * the samples were taken than the flat map's (x, z) ever was. Nothing new is
+ * generated, and the lift is applied once, where it always was.
+ */
+export function radiusAt(
+  heights: Heights,
+  x: number,
+  y: number,
+  z: number,
+  grid: HeightGrid = MOON_HEIGHT_GRID,
+  lift = HEIGHT_LIFT,
+): number {
+  const { lat, lon } = latLonOf(x, y, z);
+  const at = placeOf(lat, lon);
+
+  return MOON_SPHERE_RADIUS + heightAt(heights, at.x, at.z, grid, lift);
+}
+
+/**
+ * The round ground as one function, or null, for `PhysicsWorld.roundWorld`.
+ *
+ * The same contract `groundFrom` keeps for the flat floor: null where the
+ * bytes are not the grid, so a server with a missing asset runs a smooth ball
+ * rather than a wrong one.
+ */
+export function roundGroundFrom(
+  buffer: ArrayBuffer,
+  byteOffset?: number,
+  byteLength?: number,
+): ((x: number, y: number, z: number) => number) | null {
+  const heights = readHeights(buffer, byteOffset, byteLength);
+  if (!heights) return null;
+
+  return (x, y, z) => radiusAt(heights, x, y, z);
 }
 
 export { MOON_HEIGHT_BAND, MOON_HEIGHT_GRID, MOON_HEIGHT_URL };
