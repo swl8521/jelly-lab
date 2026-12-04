@@ -6,6 +6,8 @@
 
 React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔버로 격자 입자의 거리와 체적을 계산하고,
 격자 바인딩으로 표면 메시를 변형합니다.
+바닥의 한국 지도에 OSM 강 수계와 SRTM 고도 음영을 추가했습니다.
+[지도 데이터·재생성·확인 방법](docs/MAP_RIVERS_RELIEF.md).
 
 다른 세션에서 이어서 작업하려면 먼저 [개발 현황과 인수인계](docs/DEVELOPMENT_STATUS.md)를 확인하세요.
 공통 작업 안내는 루트 [AGENTS.md](AGENTS.md)에 있습니다.

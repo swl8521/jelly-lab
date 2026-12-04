@@ -2,6 +2,7 @@ import { AOI_CELL_SIZE, cellKeyOf, cellOf } from "../shared/aoi";
 import { KOREA_COAST } from "./korea";
 import { KOREA_PLACES, type KoreaPlace } from "./koreaPlaces";
 import { KOREA_ROADS } from "./koreaRoads";
+import { KOREA_RIVERS } from "./koreaRivers";
 
 /**
  * As much of the country as a player can see from where they stand.
@@ -187,6 +188,7 @@ export function landIn(
  * pays for it.
  */
 let roadsByRoom: Map<string, number[][]> | null = null;
+const riversByRoom=new Map<number,Map<string,number[][]>>();
 
 function fileRoads(roads: readonly (readonly number[])[], cellSize: number): Map<string, number[][]> {
   const filed = new Map<string, number[][]>();
@@ -213,6 +215,21 @@ function fileRoads(roads: readonly (readonly number[])[], cellSize: number): Map
   }
 
   return filed;
+}
+
+/** Open river paths, indexed independently from the OSM road database. */
+export function riversIn(box:MapBox,rivers:readonly (readonly number[])[]=KOREA_RIVERS,cellSize=AOI_CELL_SIZE):number[] {
+  if(rivers!==KOREA_RIVERS) return rivers.flatMap(path=>clipCoast(path,box));
+  let filed=riversByRoom.get(cellSize);
+  if(!filed) {filed=fileRoads(rivers,cellSize);riversByRoom.set(cellSize,filed);}
+  const out:number[]=[],seen=new Set<number[]>();
+  for(let x=box.minX;x<box.maxX;x+=cellSize) for(let z=box.minZ;z<box.maxZ;z+=cellSize) {
+    for(const step of filed.get(cellKeyOf(x,z,cellSize)) ?? []) {
+      if(seen.has(step)) continue;
+      seen.add(step);out.push(...clipCoast(step,box));
+    }
+  }
+  return out;
 }
 
 /** The roads in the box, as pairs of points. */

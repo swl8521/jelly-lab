@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it,vi } from "vitest";
 import * as THREE from "three";
 import {
   COAST_ON_SCREEN, FLOOR_LIGHT, KoreaMap, LAND_COLOUR, ROAD_ON_SCREEN,
@@ -190,5 +190,29 @@ describe("the colour of the land", () => {
 
   it("keeps the names readable on it", () => {
     expect(contrast("#1e2a22", land)).toBeGreaterThan(6);
+  });
+});
+
+describe("rivers and relief integration",()=>{
+  it("draws rivers while keeping land flat, reflective and the same base colour",()=>{
+    const map=new KoreaMap();map.draw({x:0,z:0});
+    const land=map.group.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+    expect(points(map.group.children[4])).toBeGreaterThan(0);
+    expect(land.material.color.getHex()).toBe(LAND_COLOUR);
+    expect(land.material.emissive.getHex()).toBe(0);
+    expect(land.receiveShadow).toBe(true);
+    const position=land.geometry.getAttribute("position"),uv=land.geometry.getAttribute("uv");
+    expect(uv.count).toBe(position.count);
+    for(let i=0;i<position.count;i++) expect(position.getY(i)).toBeCloseTo(.01);
+    map.dispose();
+  });
+  it("disposes the land texture and the river geometry",()=>{
+    const map=new KoreaMap();
+    const land=map.group.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+    land.material.map=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+    const disposeTexture=vi.spyOn(land.material.map,"dispose");
+    const disposeRiver=vi.spyOn((map.group.children[4] as THREE.LineSegments).geometry,"dispose");
+    map.dispose();
+    expect(disposeTexture).toHaveBeenCalledOnce();expect(disposeRiver).toHaveBeenCalledOnce();
   });
 });

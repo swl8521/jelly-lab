@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { boxAround, coastIn, landIn, placesIn, roadsIn } from "../world/koreaClip";
+import { boxAround, coastIn, landIn, placesIn, roadsIn, riversIn } from "../world/koreaClip";
+import { loadKoreaRelief,reliefTexture,reliefUVs } from "../world/koreaRelief";
 import { inverseToneMapped } from "./colorPreview";
 import type { KoreaPlace } from "../world/koreaPlaces";
 
@@ -24,6 +25,7 @@ const LAND_HEIGHT = 0.01;
 const COAST_HEIGHT = 0.02;
 /** And the roads above the coast, which they cross. */
 const ROAD_HEIGHT = 0.03;
+const RIVER_HEIGHT = 0.025;
 /** And a name above all of them, printed on the floor like the rest. */
 const NAME_HEIGHT = 0.04;
 
@@ -66,6 +68,7 @@ export const LAND_COLOUR = 0xb4f58c;
  */
 export const ROAD_ON_SCREEN = 0x9c552b;
 export const COAST_ON_SCREEN = 0x3f6b55;
+export const RIVER_ON_SCREEN = 0x347f9f;
 
 const ROAD_COLOUR = inverseToneMapped(ROAD_ON_SCREEN);
 const COAST_COLOUR = inverseToneMapped(COAST_ON_SCREEN);
@@ -196,9 +199,11 @@ function nameTexture(name: string, sharpness: number): THREE.CanvasTexture | nul
 export class KoreaMap {
   readonly group = new THREE.Group();
 
-  private readonly land: THREE.Mesh;
+  private readonly land: THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
   private readonly coast: THREE.LineSegments;
   private readonly roads: THREE.LineSegments;
+  private readonly rivers: THREE.LineSegments;
+  private disposed=false;
   private readonly names = new THREE.Group();
   /** Names outlive the room they were made for: a neighbour keeps its own. */
   private readonly drawnNames = new Map<string, THREE.Mesh<
@@ -223,6 +228,11 @@ export class KoreaMap {
       side: THREE.DoubleSide,
     }));
     this.land.receiveShadow = true;
+    if(typeof window!=="undefined") void loadKoreaRelief().then(pixels=>{
+      if(this.disposed || !pixels) return;
+      this.land.material.map=reliefTexture(pixels);
+      this.land.material.needsUpdate=true;
+    });
 
     this.coast = new THREE.LineSegments(
       new THREE.BufferGeometry(),
@@ -236,7 +246,9 @@ export class KoreaMap {
       new THREE.LineBasicMaterial({ color: ROAD_COLOUR, transparent: true, opacity: 0.95 }),
     );
 
-    this.group.add(this.land, this.coast, this.roads, this.names);
+    this.rivers=new THREE.LineSegments(new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({color:inverseToneMapped(RIVER_ON_SCREEN),transparent:true,opacity:.95}));
+    this.group.add(this.land, this.coast, this.roads, this.names,this.rivers);
   }
 
   /**
@@ -255,6 +267,7 @@ export class KoreaMap {
     this.set(this.land.geometry, landTriangles(rings), true);
     this.set(this.coast.geometry, coastLines(coastIn(box)), false);
     this.set(this.roads.geometry, roadLines(roadsIn(box)), false);
+    this.set(this.rivers.geometry,flatLines(riversIn(box),RIVER_HEIGHT),false);
     this.showNames(placesIn(box));
   }
 
@@ -266,6 +279,7 @@ export class KoreaMap {
       const up = new Float32Array(points.length);
       for (let i = 1; i < up.length; i += 3) up[i] = 1;
       geometry.setAttribute("normal", new THREE.BufferAttribute(up, 3));
+      geometry.setAttribute("uv",new THREE.BufferAttribute(reliefUVs(points),2));
     }
 
     geometry.setDrawRange(0, points.length / 3);
@@ -317,10 +331,12 @@ export class KoreaMap {
   }
 
   dispose(): void {
+    this.disposed=true;
     this.group.removeFromParent();
     this.showNames([]);
 
-    for (const drawn of [this.land, this.coast, this.roads]) {
+    this.land.material.map?.dispose();
+    for (const drawn of [this.land, this.coast, this.roads,this.rivers]) {
       drawn.geometry.dispose();
       (drawn.material as THREE.Material).dispose();
     }

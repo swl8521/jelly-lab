@@ -26,7 +26,7 @@ import { KOREA_COAST } from "./koreaCoast";
  * domain and asks for nothing, and is named anyway because a map should say
  * where it came from. See `scripts/make-korea-map.mjs`.
  */
-export const MAP_CREDIT = "지도 © OpenStreetMap 기여자, Natural Earth";
+export const MAP_CREDIT = "지도 © OpenStreetMap 기여자, Natural Earth · 고도 SRTM / Open Topo Data";
 
 /** Where nothing is: the origin of the world, in degrees. */
 export const ORIGIN = { lat: 37.5547, lon: 126.9707 };
