@@ -13,9 +13,30 @@ function nearestMorsel(world: SharedWorld, at: { x: number; z: number }): number
   return Math.min(...seen.pieces.map((piece) => Math.hypot(piece.x - at.x, piece.z - at.z)));
 }
 
+/**
+ * Rolls the same numbers every time, but still different ones each roll.
+ *
+ * These tests ask how far the nearest morsel is, and the morsels are
+ * scattered at random. Left to `Math.random` the question has no fixed
+ * answer: most runs the nearest is a pace or two away and now and then it
+ * is not, so the suite failed every so often for no reason anybody changed.
+ * A fixed roll of 0.5 would be worse - every morsel would land on the same
+ * spot, and the test would pass without meaning anything.
+ */
+function rolling(): () => number {
+  let seed = 20_261_204;
+
+  return () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+
+    return seed / 2_147_483_648;
+  };
+}
+
 /** A room of the given width with one client looking at `at`. */
 function roomLookingAt(halfExtent: number, at: { x: number; z: number }): SharedWorld {
   const world = new SharedWorld({
+    random: rolling(),
     bounds: createWorldBounds(halfExtent, { interestRadius: 0, nearRadius: 0 }),
   });
   world.setView("mine", at);
