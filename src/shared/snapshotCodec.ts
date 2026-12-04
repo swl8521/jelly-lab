@@ -14,7 +14,7 @@ import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
  * it rather than reading the wrong fields, which is also why every length is
  * checked before it is used: these bytes come off the network.
  */
-export const SNAPSHOT_FORMAT = 4;
+export const SNAPSHOT_FORMAT = 5;
 
 /** One millimetre, the step a quantised coordinate moves in. */
 export const COORDINATE_STEP = 0.001;
@@ -69,7 +69,7 @@ export const FIXED_SIZE = 36;
 export const BODY_SIZE = 28;
 
 /** Per morsel: its number, where it lies, and what it is worth. */
-export const PIECE_SIZE = 17;
+export const PIECE_SIZE = 18;
 
 function sizeOf(snapshot: SharedSnapshot): number {
   let size = FIXED_SIZE;
@@ -156,6 +156,8 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
     f32(piece.y);
     f32(piece.z);
     u8(piece.tier);
+    // The piano key it sounds, which is also what colour it is drawn.
+    u8(piece.note);
   }
 
   return bytes;
@@ -275,12 +277,13 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
       y: view.getFloat32(at + 8, true),
       z: view.getFloat32(at + 12, true),
       tier: view.getUint8(at + 16),
+      note: view.getUint8(at + 17),
     });
     at += PIECE_SIZE;
   }
 
   const snapshot: SharedSnapshot = {
-    version: 4,
+    version: SNAPSHOT_FORMAT,
     epoch,
     sequence,
     step,

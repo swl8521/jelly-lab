@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { morselLook } from "./PieceVisualizer";
 import { morselScale, JellyPieces } from "../physics/JellyPieces";
 import { MORSEL_TIERS } from "../shared/Rooms";
+import { PIANO_KEYS, noteColour } from "../shared/piano";
 
 describe("what a morsel of each tier looks like", () => {
   it("is bigger the more it is worth", () => {
@@ -14,10 +15,24 @@ describe("what a morsel of each tier looks like", () => {
     expect(sizes[3]).toBeCloseTo(Math.cbrt(4), 9);
   });
 
-  it("has its own colour per tier, so they tell apart at a glance", () => {
-    const colors = [1, 2, 3, 4].map((tier) => morselLook(tier).color);
+  it("says nothing about worth with its colour any more", () => {
+    // The colour used to run cool to hot with the worth, which made it a
+    // second way of saying what the size already said. It now carries the
+    // note instead, and the note is rolled apart from the worth: two morsels
+    // of one colour can be worth different amounts, and one morsel's colour
+    // does not change with what it is worth.
+    const colours = [1, 2, 3, 4].map((tier) => morselLook(tier, 40).color);
 
-    expect(new Set(colors).size).toBe(MORSEL_TIERS);
+    expect(new Set(colours).size).toBe(1);
+  });
+
+  it("takes its colour from the note it sounds", () => {
+    const a0 = morselLook(1, 0).color;
+    const c8 = morselLook(1, PIANO_KEYS - 1).color;
+
+    expect(a0).not.toBe(c8);
+    expect(a0).toBe(noteColour(0));
+    expect(c8).toBe(noteColour(PIANO_KEYS - 1));
   });
 
   it("is coloured rather than merely bright, so a grey floor cannot hide it", () => {
@@ -25,28 +40,15 @@ describe("what a morsel of each tier looks like", () => {
     // a pale morsel cannot out-contrast all of it, and the cream ones this
     // replaced vanished on the Moon. What a grey floor has none of is
     // chroma. Measured as the material colour, before the scene lights it.
-    for (const tier of [1, 2, 3, 4]) {
-      const channels = [16, 8, 0].map((at) => (morselLook(tier).color >> at) & 255);
+    //
+    // Every key of the keyboard, not four colours: the deep bass notes are
+    // the ones at risk, and A0 is the darkest of them.
+    for (let note = 0; note < PIANO_KEYS; note++) {
+      const channels = [16, 8, 0].map((at) => (morselLook(1, note).color >> at) & 255);
       const chroma = Math.max(...channels) - Math.min(...channels);
 
-      expect(chroma).toBeGreaterThan(150);
+      expect(chroma, `note ${note}`).toBeGreaterThan(100);
     }
-  });
-
-  it("runs cool to hot with worth, so the ramp has a direction", () => {
-    // Hue, in degrees: cyan near 190, red near 10. A morsel worth more is
-    // further round towards the red, which is the whole claim.
-    const hues = [1, 2, 3, 4].map((tier) => {
-      const [r, g, b] = [16, 8, 0].map((at) => ((morselLook(tier).color >> at) & 255) / 255);
-      const high = Math.max(r, g, b);
-      const span = high - Math.min(r, g, b);
-      const turn = high === r ? ((g - b) / span) % 6 : high === g ? (b - r) / span + 2
-        : (r - g) / span + 4;
-
-      return ((turn * 60) + 360) % 360;
-    });
-
-    for (let i = 1; i < hues.length; i++) expect(hues[i]).toBeLessThan(hues[i - 1]);
   });
 
   it("falls back to the smallest for a tier that is not one", () => {

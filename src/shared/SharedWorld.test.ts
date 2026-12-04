@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JELLIES_PER_CLIENT, SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import { SnapshotBuffer } from "./SnapshotBuffer";
+import { SNAPSHOT_FORMAT } from "./snapshotCodec";
 import { createWorldBounds, DEFAULT_WORLD_HALF_EXTENT } from "../physics/WorldBounds";
 
 describe("authoritative shared world", () => {
@@ -477,7 +478,7 @@ describe("growing on the morsels in the room", () => {
     const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
     const snapshot = world.snapshot();
 
-    expect(snapshot.version).toBe(4);
+    expect(snapshot.version).toBe(SNAPSHOT_FORMAT);
     expect(snapshot.pieces.length).toBeGreaterThan(0);
     expect(snapshot.pieces[0].y).toBeGreaterThan(0);
     expect(isSharedSnapshot(snapshot)).toBe(true);

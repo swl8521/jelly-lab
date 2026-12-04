@@ -19,6 +19,8 @@ import {
 } from "./aoi";
 import type { Particle } from "../physics/Particle";
 import { MORSEL_TIERS, Rooms } from "./Rooms";
+import { PIANO_KEYS } from "./piano";
+import { SNAPSHOT_FORMAT } from "./snapshotCodec";
 
 // The server sends snapshots as bytes, and loads this module as one bundle.
 export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
@@ -41,7 +43,7 @@ export interface SharedBodySnapshot {
 }
 
 export interface SharedSnapshot {
-  version: 4;
+  version: typeof SNAPSHOT_FORMAT;
   epoch: number;
   sequence: number;
   step: number;
@@ -1423,7 +1425,7 @@ export class SharedWorld {
     const bodyReach = Math.max(radius, partial ? this.bounds.nearRadius : this.bounds.bodyRadius);
 
     const snapshot: SharedSnapshot = {
-      version: 4,
+      version: SNAPSHOT_FORMAT,
       epoch: this.epoch,
       sequence,
       step: this.step,
@@ -1479,7 +1481,9 @@ function isPiece(value: unknown, limit: number): value is JellyPiece {
   return Number.isSafeInteger(piece.id) && piece.id > 0
  && [piece.x, piece.y, piece.z].every((n) => Number.isFinite(n) && Math.abs(n) < limit)
  // A tier the viewer has no look for would be drawn as nothing at all.
- && Number.isInteger(piece.tier) && piece.tier >= 1 && piece.tier <= MORSEL_TIERS;
+ && Number.isInteger(piece.tier) && piece.tier >= 1 && piece.tier <= MORSEL_TIERS
+ // A note off the keyboard has no colour, so the morsel would be drawn black.
+ && Number.isInteger(piece.note) && piece.note >= 0 && piece.note < PIANO_KEYS;
 }
 
 export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
@@ -1500,7 +1504,7 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
   // fixed number: a bigger room has bigger coordinates in it.
   const limit = coordinateLimitFor(halfExtent);
 
-  return snapshot.version === 4
+  return snapshot.version === SNAPSHOT_FORMAT
  && [snapshot.epoch, snapshot.sequence, snapshot.step]
       .every((n) => Number.isSafeInteger(n) && n >= 0)
  && Number.isFinite(snapshot.simulationTime) && Number.isFinite(snapshot.stepMs)

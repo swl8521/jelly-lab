@@ -1,0 +1,107 @@
+import type { JellyPiece } from "../physics/JellyPieces";
+import type { SharedSnapshot } from "./SharedWorld";
+
+/**
+ * Which morsels were eaten between two snapshots, and so which notes to sound.
+ *
+ * The server does not say. What it sends is a running total per jelly of what
+ * it has eaten, and a list of the morsels still on the floor, so an eaten
+ * morsel shows up as two things at once: a total that went up, and a morsel
+ * that is no longer there.
+ *
+ * Either on its own would be wrong. A morsel disappears when it leaves the
+ * part of the world being sent as well as when it is eaten, so a vanished
+ * morsel alone would sound notes for food nobody touched. A total that went
+ * up says how much was eaten but not which morsel it was, and the note is the
+ * morsel's. Together they settle it: the total is the gate, and the morsels
+ * that went missing nearest the jelly, up to what the total says it ate, are
+ * the ones it ate.
+ *
+ * This is worked out from what is already sent rather than added to the wire.
+ * If it starts picking the wrong morsel in play, the honest fix is for the
+ * server to say outright which notes were eaten - there is nowhere else the
+ * truth lives.
+ */
+
+/** The furthest a morsel can be from a jelly and still be one it ate, in units. */
+export const EATING_REACH = 8;
+
+export interface EatenMorsel {
+  readonly note: number;
+  readonly tier: number;
+  readonly bodyId: string;
+}
+
+/** The middle of a jelly, from the particles the snapshot carries. */
+function middleOf(positions: readonly number[]): { x: number; z: number } | null {
+  if (positions.length < 3) return null;
+
+  let x = 0;
+  let z = 0;
+  let counted = 0;
+
+  for (let at = 0; at + 2 < positions.length; at += 3) {
+    if (!Number.isFinite(positions[at]) || !Number.isFinite(positions[at + 2])) continue;
+    x += positions[at];
+    z += positions[at + 2];
+    counted++;
+  }
+
+  return counted === 0 ? null : { x: x / counted, z: z / counted };
+}
+
+export function notesEaten(
+  before: SharedSnapshot | null,
+  after: SharedSnapshot,
+  reach: number = EATING_REACH,
+): EatenMorsel[] {
+  // A world that has restarted has new ids for everything, so nothing can be
+  // compared across it.
+  if (!before || before.epoch !== after.epoch) return [];
+
+  const standing = new Set(after.pieces.map((piece) => piece.id));
+  const gone = new Map<number, JellyPiece>();
+
+  for (const piece of before.pieces) {
+    if (!standing.has(piece.id)) gone.set(piece.id, piece);
+  }
+
+  if (gone.size === 0) return [];
+
+  const was = new Map(before.bodies.map((body) => [body.id, body]));
+  const eaten: EatenMorsel[] = [];
+  const taken = new Set<number>();
+
+  for (const body of after.bodies) {
+    const earlier = was.get(body.id);
+    if (!earlier) continue;
+
+    const owed = body.fed - earlier.fed;
+    if (!Number.isFinite(owed) || owed <= 0) continue;
+
+    // Where the jelly was when it ate, not where it is now.
+    const middle = middleOf(earlier.positions);
+    if (!middle) continue;
+
+    const near = [...gone.values()]
+      .filter((piece) => !taken.has(piece.id))
+      .map((piece) => ({
+        piece,
+        away: Math.hypot(piece.x - middle.x, piece.z - middle.z),
+      }))
+      .filter(({ away }) => away <= reach)
+      .sort((a, b) => a.away - b.away);
+
+    let left = owed;
+
+    for (const { piece } of near) {
+      if (left <= 0) break;
+
+      taken.add(piece.id);
+      eaten.push({ note: piece.note, tier: piece.tier, bodyId: body.id });
+      left -= piece.tier;
+    }
+  }
+
+  return eaten;
+}

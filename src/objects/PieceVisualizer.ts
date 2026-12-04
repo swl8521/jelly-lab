@@ -1,37 +1,43 @@
 import * as THREE from "three";
 import { morselScale, type JellyPiece } from "../physics/JellyPieces";
 import { MORSEL_TIERS } from "../shared/Rooms";
+import { noteColour } from "../shared/piano";
 
 /**
- * How a morsel of this tier is drawn.
+ * How a morsel is drawn: its size from what it is worth, its colour from the
+ * note it sounds.
  *
- * A morsel worth four of the smallest has to look like it. Otherwise the
- * tiers are a number on the wire that nobody playing can see, and walking to
- * one morsel rather than another is guesswork.
+ * **Size is the worth.** A morsel worth four of the smallest has to look
+ * like it, or the tiers are a number on the wire that nobody playing can
+ * see and walking to one morsel rather than another is guesswork. The width
+ * is the cube root, so a fourfold morsel is four times the volume rather
+ * than four times as wide, which would be a boulder beside a jelly.
  *
- * Size carries most of it: the width is the cube root of the worth, so a
- * fourfold morsel really is four times the volume rather than four times as
- * wide. That alone is a subtle difference at a distance, so the colour runs
- * from cool to hot with it as well.
+ * **Colour is the note, and only the note.** It used to run cool to hot with
+ * the worth, which made it a second way of saying the same thing. It now
+ * says something the size does not: every morsel sounds one of the 88 keys
+ * of a piano, every C is one hue and every F# another, and the lower the key
+ * the deeper the colour. The note is rolled apart from the worth, so two
+ * morsels of the same colour can be worth different amounts - the size is
+ * what to read for that. See `shared/piano`.
  *
- * **Colour, not brightness.** These used to be cream to amber - pale, barely
- * coloured things that read well on a green floor and **disappeared** on the
- * Moon's. The reason is measurable: the floor is grey and runs from `#939393`
- * to `#c9cac9`, which covers the middle of the brightness range, so no
- * morsel can out-contrast all of it. The smallest one came to `#e0dfd8` with
- * 8 levels between its channels - the floor's own colour, give or take.
+ * **Colour, not brightness.** The morsels used to be cream to amber - pale,
+ * barely coloured things that read well on a green floor and **disappeared**
+ * on the Moon's. The reason is measurable: the floor is grey and runs from
+ * `#939393` to `#c9cac9`, which covers the middle of the brightness range,
+ * so no morsel can out-contrast all of it. The smallest came to `#e0dfd8`
+ * with 8 levels between its channels - the floor's own colour, give or take.
  *
- * What a grey floor cannot match is **chroma**. Each of these reaches the
- * screen with about 200 levels between its highest and lowest channel
- * against the floor's 1, which is a difference that does not depend on how
- * light the ground under it happens to be.
+ * What a grey floor cannot match is **chroma**, which is why the keyboard's
+ * colours hold their saturation all the way down and only move in lightness.
+ * The deepest bass note, A0, is `#4d0e8b`: dark, but 125 levels between its
+ * highest and lowest channel against the floor's 1.
  */
-export function morselLook(tier: number): { scale: number; color: number } {
-  const steps = [0x16b6d8, 0x1fc46b, 0xe3d216, 0xe8471f];
+export function morselLook(tier: number, note: number = 0): { scale: number; color: number } {
   const whole = Number.isFinite(tier) ? Math.round(tier) : 1;
   const safe = Math.min(MORSEL_TIERS, Math.max(1, whole));
 
-  return { scale: morselScale(safe), color: steps[safe - 1] };
+  return { scale: morselScale(safe), color: noteColour(note) };
 }
 
 /**
@@ -77,7 +83,7 @@ export class PieceVisualizer {
 
     for (let i = 0; i < shown; i++) {
       const piece = pieces[i];
-      const look = morselLook(piece.tier);
+      const look = morselLook(piece.tier, piece.note);
 
       this.matrix.makeScale(look.scale, look.scale, look.scale);
       this.matrix.setPosition(piece.x, piece.y, piece.z);

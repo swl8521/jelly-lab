@@ -36,6 +36,18 @@ export class JellySound {
     if (!enabled) this.silence();
   }
 
+  /**
+   * The context the jelly sounds play through, opened if it is not open yet.
+   *
+   * Shared rather than handed out freely: the morsels' piano plays through
+   * this one too, so the page keeps a single audio context and a single
+   * unlocking gesture instead of one of each per thing that makes a noise.
+   * Null where the browser will not give one.
+   */
+  audioContext(): AudioContext | null {
+    return this.open();
+  }
+
   /** Kept as the scene-facing API; sound is now a short pitched note, not continuous noise. */
   texture(id: string, strength: number, compression: number, release: number, scale = 1, bodies = 1): void {
     if (!this.on || !Number.isFinite(strength)) return;

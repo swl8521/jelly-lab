@@ -8,8 +8,11 @@ import { hasLeftCell } from "../shared/aoi";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { JellyColorMenu } from "./JellyColorMenu";
-import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
+import {
+  readNotePreference, readSoundPreference, writeNotePreference, writeSoundPreference,
+} from "../audio/soundPreference";
 import "../App.css";
+import { notesEaten } from "../shared/eaten";
 import { MAP_CREDIT } from "../world/moon";
 
 /** How many rooms one page of the visited list holds. */
@@ -332,6 +335,16 @@ const SoundIcon = memo(function SoundIcon({ on }: { on: boolean }) {
   </>;
 });
 
+/** A quaver, with a cross through it when the morsels are silent. */
+const NoteIcon = memo(function NoteIcon({ on }: { on: boolean }) {
+  return <>
+    <path d="M10 17.5V6l8-1.6v11" fill="none" strokeWidth="1.8" />
+    <circle cx="7.4" cy="17.6" r="2.6" stroke="none" />
+    <circle cx="15.4" cy="15.9" r="2.6" stroke="none" />
+    {!on && <path d="M3.5 20.5L20.5 3.5" fill="none" strokeWidth="1.8" />}
+  </>;
+});
+
 /** The crosshair every map app uses for "where I am". */
 const LocationIcon = memo(function LocationIcon() {
   return <>
@@ -447,6 +460,11 @@ export default function SharedViewer() {
   const [, setYou] = useState<number | null>(null);
   /** The same number, for the snapshot handler, which is set up once. */
   const owner = useRef<number | null>(null);
+  /**
+   * The last snapshot, to compare the next one against: that is how an eaten
+   * morsel is told from one that went out of sight. See `shared/eaten`.
+   */
+  const heard = useRef<SharedSnapshot | null>(null);
   const [error, setError] = useState("");
   /**
    * The one thing the page says to somebody who has just arrived.
@@ -460,6 +478,7 @@ export default function SharedViewer() {
   /** Each of these is said once a visit, and `null` is "not yet said". */
   const said = useRef({ controls: false, crowd: false });
   const [soundOn, setSoundOn] = useState(readSoundPreference);
+  const [notesOn, setNotesOn] = useState(readNotePreference);
   /**
    * Whether the camera keeps up with this player's own jelly.
    *
@@ -558,6 +577,7 @@ export default function SharedViewer() {
     manager.setViewLockedToOwnJelly(true);
     manager.start();
     scene.current = manager;
+
     const observer = new ResizeObserver(() => {
       if (container.current) manager.resize(container.current.clientWidth, container.current.clientHeight);
     });
@@ -703,6 +723,13 @@ export default function SharedViewer() {
     const connection = connectShared({
       onSnapshot: (data) => {
         manager.receiveSharedSnapshot(data);
+
+        // Every morsel carries a key of a piano, and eating it sounds that
+        // key. Several eaten on one frame sound together, which is the whole
+        // point of giving them notes: see `audio/PianoVoices`.
+        const eaten = notesEaten(heard.current, data);
+        if (eaten.length > 0) manager.playNotes(eaten.map((one) => one.note));
+        heard.current = data;
         // Only the first message of a connection carries it. Dragging can
         // only be set up once this client knows which jelly is its own.
         if (data.you !== undefined) {
@@ -849,10 +876,12 @@ export default function SharedViewer() {
       canvas.removeEventListener("mousedown", onMouseDown);
       connection.close();
       observer.disconnect();
+      heard.current = null;
       scene.current = null;
       manager.dispose();
     };
   }, []);
+
 
 
   const connected = status.tone === "live";
@@ -995,6 +1024,16 @@ export default function SharedViewer() {
     scene.current?.setSoundEnabled(next);
   }, [soundOn]);
 
+  // Apart from the jelly's own sound: one is the jelly wobbling and the
+  // other is a note for something eaten, and wanting one is no reason to
+  // want the other.
+  const toggleNotes = useCallback(() => {
+    const next = !notesOn;
+    setNotesOn(next);
+    writeNotePreference(next);
+    scene.current?.setNotesEnabled(next);
+  }, [notesOn]);
+
   const buySize = useCallback(() => { void buy("size", setError); }, []);
   const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
 
@@ -1086,13 +1125,22 @@ export default function SharedViewer() {
         other half of eating, so it belongs on the screen beside the purse
         rather than inside a panel somebody has to open first. */}
     <div className="buy-bar">
-      {/* Muting is not about your jelly, so it is here before you have one. */}
+      {/* Muting is not about your jelly, so it is here before you have one.
+          Two switches, not one: the jelly's own wobble and the note a morsel
+          sounds when it is eaten are different noises for different reasons. */}
       <IconButton
-        label={soundOn ? "소리 끄기" : "소리 켜기"}
+        label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
         disabled={false}
         onPress={toggleSound}
       >
         <SoundIcon on={soundOn} />
+      </IconButton>
+      <IconButton
+        label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
+        disabled={false}
+        onPress={toggleNotes}
+      >
+        <NoteIcon on={notesOn} />
       </IconButton>
       {room && mine && <>
         <BuyButton

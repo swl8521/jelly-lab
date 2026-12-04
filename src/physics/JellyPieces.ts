@@ -1,4 +1,5 @@
 import type { PhysicsWorld } from "./PhysicsWorld";
+import { keyForId } from "../shared/piano";
 
 export interface JellyPiece {
   id: number;
@@ -13,6 +14,15 @@ export interface JellyPiece {
    * would be choosing between morsels that are all secretly the same.
    */
   tier: number;
+  /**
+   * Which key of a piano this one sounds: 0 for A0, 87 for C8.
+   *
+   * Rolled apart from the worth, and on purpose. Two morsels sounding the
+   * same note can be worth different amounts, so the colour - which is the
+   * note - says nothing about what walking to one is worth. Size still says
+   * that. See `shared/piano`.
+   */
+  note: number;
 }
 
 /**
@@ -165,7 +175,11 @@ export class JellyPieces {
       const z = (this.random() * 2 - 1) * this.extent;
       const tier = this.rollTier();
 
-      this.live.push({ id: this.nextId++, x, y: this.restingOn(x, z, tier), z, tier });
+      const id = this.nextId++;
+
+      this.live.push({
+        id, x, y: this.restingOn(x, z, tier), z, tier, note: keyForId(id),
+      });
     }
   }
 
@@ -235,7 +249,9 @@ export class JellyPieces {
         const x = region.minX + this.random() * wide;
         const z = region.minZ + this.random() * deep;
         const tier = this.rollTier();
-        this.live.push({ id, x, y: this.restingOn(x, z, tier), z, tier });
+        this.live.push({
+          id, x, y: this.restingOn(x, z, tier), z, tier, note: keyForId(id),
+        });
         this.regionById.set(id, region.key);
       }
     }

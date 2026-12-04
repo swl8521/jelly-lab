@@ -39,7 +39,7 @@ describe("a snapshot as bytes", () => {
     const copy = round(original);
 
     expect(isSharedSnapshot(copy)).toBe(true);
-    expect(copy.version).toBe(4);
+    expect(copy.version).toBe(SNAPSHOT_FORMAT);
     expect(copy.epoch).toBe(original.epoch);
     expect(copy.sequence).toBe(original.sequence);
     expect(copy.step).toBe(original.step);
@@ -225,7 +225,7 @@ it("carries the room's own code, and refuses a message from a newer format", () 
   expect(isSharedSnapshot({ ...sent, code: "ABCDEF" })).toBe(false);
 
   // The format moved, so a viewer from before it refuses these bytes.
-  expect(SNAPSHOT_FORMAT).toBe(4);
+  expect(SNAPSHOT_FORMAT).toBe(5);
   const bytes = encodeSnapshot(sent);
   bytes[0] = SNAPSHOT_FORMAT + 1;
   expect(decodeSnapshot(bytes)).toBeNull();

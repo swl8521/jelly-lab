@@ -12,8 +12,9 @@ import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
 import { MoonMap } from "../objects/MoonMap";
 import { JellySound } from "../audio/JellySound";
+import { PianoVoices } from "../audio/PianoVoices";
 import { DeformationMeter } from "../audio/DeformationMeter";
-import { readSoundPreference } from "../audio/soundPreference";
+import { readNotePreference, readSoundPreference } from "../audio/soundPreference";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces } from "../physics/JellyPieces";
 import { DEMO_BODY_COLLISION_RADIUS, DEMO_WALL_HALF_EXTENT } from "../physics/createDemoSimulation";
@@ -218,6 +219,16 @@ export class SceneManager {
   /** The lab grows its own jellies; the room is grown on the server. */
   private readonly growth = new JellyGrowth();
   private readonly sound = new JellySound();
+  /**
+   * The piano the morsels are played on, built on the first note.
+   *
+   * Not built with the scene: an audio context opened before the person has
+   * touched the page is a suspended one, and this shares the jelly sounds'
+   * context so there is one of them and one gesture to unlock it.
+   */
+  private piano: PianoVoices | null = null;
+  /** Whether the morsels' notes are wanted. Apart from the jelly's own sound. */
+  private notesOn = true;
   private readonly deformation = new DeformationMeter();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
@@ -432,6 +443,7 @@ export class SceneManager {
     // The switch is remembered between visits, so the scene asks rather than
     // waiting to be told after it is already running.
     this.sound.setEnabled(readSoundPreference());
+    this.notesOn = readNotePreference();
     // Browsers keep audio shut until the page has been touched, so the
     // first touch is where it opens, whatever that touch was for.
     this.renderer.domElement.addEventListener("pointerdown", this.onFirstGesture);
@@ -700,6 +712,35 @@ export class SceneManager {
   }
 
   /** Turns the touch sound on or off. */
+  /**
+   * Sounds the piano keys of the morsels just eaten, together.
+   *
+   * Together is the point: two jellies eating on the same frame, or one
+   * jelly taking two morsels, is a chord. See `audio/PianoVoices`.
+   */
+  playNotes(keys: readonly number[]): void {
+    if (keys.length === 0 || !this.notesOn) return;
+
+    // The jelly's sound engine owns the page's one audio context, and lends
+    // it whether or not its own noise is wanted: the two switches are
+    // separate, but there is still only one context and one gesture to
+    // unlock it.
+    const context = this.sound.audioContext();
+    // Nothing before the page has been touched: a suspended context would
+    // queue the notes and play them all at once when it woke.
+    if (!context || context.state !== "running") return;
+
+    if (!this.piano) this.piano = new PianoVoices(context);
+
+    this.piano.playAll(keys);
+  }
+
+  /** Turns the morsels' notes on or off, leaving the jelly's own sound alone. */
+  setNotesEnabled(enabled: boolean): void {
+    this.notesOn = enabled;
+    if (this.piano) this.piano.muted = !enabled;
+  }
+
   setSoundEnabled(enabled: boolean): void {
     this.resetSound();
     this.sound.setEnabled(enabled);
@@ -844,6 +885,8 @@ export class SceneManager {
     this.pieceVisualizer.dispose();
     this.floorMap?.dispose();
     this.sound.dispose();
+    this.piano?.dispose();
+    this.piano = null;
     this.renderer.domElement.removeEventListener("pointerdown", this.onFirstGesture);
     window.removeEventListener("keydown", this.onFirstGesture);
 
