@@ -68,7 +68,8 @@ function whenOf(at: number): string {
  * business: it draws rows and asks to be taken somewhere, and the panel
  * decides whether that costs coins.
  */
-function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onClose }: {
+const VisitedRooms = memo(function VisitedRooms(
+  { rooms, total, page, here, canGo, open, onPage, onGo, onClose }: {
   rooms: { code: string; at: number }[];
   total: number;
   page: number;
@@ -80,7 +81,8 @@ function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onC
   onPage: (page: number) => void;
   onGo: (code: string) => void;
   onClose: () => void;
-}) {
+  },
+) {
   const pages = Math.max(1, Math.ceil(total / VISITED_PAGE));
 
   return <aside
@@ -121,7 +123,7 @@ function VisitedRooms({ rooms, total, page, here, canGo, open, onPage, onGo, onC
       </div>
     )}
   </aside>;
-}
+});
 
 /**
  * When this page last sent the room anything.
@@ -676,8 +678,13 @@ export default function SharedViewer() {
     } catch { setError("서버에 연결할 수 없습니다."); }
   }
 
-  /** Takes this client's jelly to a room it has been in, for coins. */
-  async function goTo(code: string) {
+  /**
+   * Takes this client's jelly to a room it has been in, for coins.
+   *
+   * Fixed identity, because the list of rooms is `memo`'d and a handler made
+   * afresh every render would rebuild it with every snapshot the room sends.
+   */
+  const goTo = useCallback(async (code: string) => {
     setError("");
     sentAt.when = Date.now();
     try {
@@ -690,7 +697,11 @@ export default function SharedViewer() {
         setError(`${code} 방으로 가려면 ${TRAVEL_PRICE}코인이 필요하고, 그 방에 설 자리도 있어야 해요.`);
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
-  }
+  }, []);
+
+  /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
+  const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
+  const closeVisited = useCallback(() => setVisitedOpen(false), []);
 
   /** Spends coins on a bigger or a faster jelly. */
   async function buy(what: "size" | "speed") {
@@ -870,8 +881,8 @@ export default function SharedViewer() {
         canGo={connected && Boolean(myBody) && wallet.coins >= TRAVEL_PRICE}
         open={visitedOpen}
         onPage={setVisitedPage}
-        onGo={(code) => { void goTo(code); }}
-        onClose={() => setVisitedOpen(false)}
+        onGo={goToRoom}
+        onClose={closeVisited}
       />
     )}
     <MoveStick onSteer={steer} onJump={jump} />

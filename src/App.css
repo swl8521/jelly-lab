@@ -329,10 +329,12 @@
    is given and keeps its own scrollbar. */
 .visited-panel {
   position: absolute;
-  top: 24px;
+  /* Below the badges along the top, not over them: the connection light and
+     the jelly count are fixed at 12 and stand about thirty tall. */
+  top: 56px;
   right: 24px;
   width: 190px;
-  max-height: calc(100% - 48px);
+  max-height: calc(100% - 80px);
   display: flex;
   flex-direction: column;
   padding: 16px 18px;
@@ -445,7 +447,7 @@
    is not what gets tapped next. */
 @media (max-width: 950px), (max-height: 500px) {
   .visited-panel.is-open {
-    top: 8px;
+    top: 56px;
     right: 8px;
     left: 8px;
     width: auto;
