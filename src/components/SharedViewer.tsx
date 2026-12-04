@@ -757,6 +757,9 @@ export default function SharedViewer() {
         현재 젤리 {snapshot.bodies.length}
       </p>
     )}
+    {/* Money is what the room is played with, so it belongs on the screen
+        rather than inside a panel somebody has to open. */}
+    <p className="hud-badge coin-badge">코인 {wallet.coins}</p>
     {idle && (
       <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
         <p>조작이 없어 방에서 나왔어요.</p>
@@ -794,11 +797,6 @@ export default function SharedViewer() {
       )}
       {myBody && snapshot && (
         <div className="growth">
-          {/* Food is money: eating does not make a jelly bigger any more, it
-              pays for whatever its owner wanted. */}
-          <p className="lab-help">
-            코인 {wallet.coins}개 · 이 젤리가 모은 코인 {myBody.fed}개
-          </p>
           {wallet.speed > 0 && (
             <p className="lab-help">속도 {wallet.speed}/{SPEED_STEPS}단계</p>
           )}
@@ -824,10 +822,6 @@ export default function SharedViewer() {
       <p className="lab-help">
         이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스.
         터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다.
-      </p>
-      <p className="lab-help">
-        화면 : 내 젤리가 화면 가운데에 있습니다. 우클릭(또는 빈 곳) 끌기로 돌리고, 휠로 확대·축소.
-        터치 화면에서는 빈 곳을 한 손가락으로 끌어 돌리고, 두 손가락으로 확대·축소합니다.
       </p>
       {myBodies.length > 1 && (
         <p className="lab-help">

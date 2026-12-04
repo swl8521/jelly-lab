@@ -293,8 +293,14 @@
   transform: translateX(-50%);
 }
 
+/* The room on the left, the purse on the right, the connection between. */
 .count-badge {
+  left: 12px;
+}
+
+.coin-badge {
   right: 12px;
+  font-weight: 600;
 }
 
 /* Why the jelly is gone, where it cannot be missed. */
