@@ -281,6 +281,36 @@ export const DEFAULT_SHARED_ROOM_BOUNDS: WorldBounds = createWorldBounds(
 );
 
 /**
+ * The nearest point inside the world to the one a client asked for.
+ *
+ * Null only when the point is not a point at all. A coordinate outside the
+ * world is not nonsense, it is a reach: a player dragging a jelly downwards
+ * asks for somewhere under the floor long before they mean to stop, because
+ * the plane the pointer draws on is tilted with the camera and a low camera
+ * makes it nearly upright. Throwing the whole message away there also threw
+ * away the sideways part of it, so the jelly stopped dead half a jelly's
+ * width down while the pointer went on without it.
+ *
+ * Still not trusting what arrived: the answer is built from this world's own
+ * limits, so nothing a client sends can reach past them.
+ */
+export function clampIntoWorld(
+  bounds: WorldBounds,
+  point: { x: number; y: number; z: number },
+): { x: number; y: number; z: number } | null {
+  if (![point.x, point.y, point.z].every(Number.isFinite)) return null;
+
+  const within = (value: number, limit: number) => Math.min(limit, Math.max(-limit, value));
+
+  return {
+    x: within(point.x, bounds.halfExtent),
+    // The floor is the floor; there is no under it to drag to.
+    y: Math.min(bounds.ceiling, Math.max(0, point.y)),
+    z: within(point.z, bounds.halfExtent),
+  };
+}
+
+/**
  * Whether a point a client sent may be acted on. The point arrives from a
  * browser, so it is not trusted: without this a client could ask for a jelly
  * to be dragged to infinity and take the room down with it.

@@ -7,6 +7,7 @@ import {
   coordinateLimitFor,
   createWorldBounds,
   isInsideWorld,
+  clampIntoWorld,
 } from "./WorldBounds";
 
 describe("world bounds", () => {
@@ -60,5 +61,38 @@ describe("world bounds", () => {
     expect(isInsideWorld(small, { x: 5, y: 1, z: 0 })).toBe(false);
     expect(isInsideWorld(large, { x: 5, y: 1, z: 0 })).toBe(true);
     expect(isInsideWorld(large, { x: 0, y: 99, z: 0 })).toBe(true);
+  });
+});
+
+describe("holding a point to the world", () => {
+  const bounds = createWorldBounds(10, { ceiling: 6 });
+
+  it("leaves a point that is already inside alone", () => {
+    expect(clampIntoWorld(bounds, { x: 1, y: 2, z: 3 })).toEqual({ x: 1, y: 2, z: 3 });
+  });
+
+  it("holds a point under the floor at the floor", () => {
+    expect(clampIntoWorld(bounds, { x: 1, y: -5, z: 3 })).toEqual({ x: 1, y: 0, z: 3 });
+  });
+
+  it("keeps the sideways part of a reach under the floor", () => {
+    // The whole point: a drag that asks for somewhere below the floor is
+    // still asking to move sideways, and used to be thrown away entire.
+    expect(clampIntoWorld(bounds, { x: 7, y: -9, z: -4 })).toEqual({ x: 7, y: 0, z: -4 });
+  });
+
+  it("holds a point above the ceiling at the ceiling", () => {
+    expect(clampIntoWorld(bounds, { x: 0, y: 99, z: 0 })?.y).toBe(6);
+  });
+
+  it("holds a point past the walls at the walls", () => {
+    expect(clampIntoWorld(bounds, { x: 99, y: 1, z: -99 }))
+      .toEqual({ x: 10, y: 1, z: -10 });
+  });
+
+  it("refuses what is not a point at all", () => {
+    for (const bad of [
+      { x: NaN, y: 1, z: 1 }, { x: 1, y: Infinity, z: 1 }, { x: 1, y: 1, z: -Infinity },
+    ]) expect(clampIntoWorld(bounds, bad)).toBeNull();
   });
 });

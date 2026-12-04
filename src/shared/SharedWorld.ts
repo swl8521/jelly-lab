@@ -7,9 +7,11 @@ import { JellyPieces, type JellyPiece, type MorselRegion } from "../physics/Jell
 import {
   DEFAULT_SHARED_ROOM_BOUNDS, DEFAULT_WORLD_BOUNDS,
   MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
-  coordinateLimitFor, createWorldBounds, isInsideWorld, type WorldBounds,
+  clampIntoWorld, coordinateLimitFor, createWorldBounds, isInsideWorld,
+  type WorldBounds,
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
+import { holdBinding } from "./grabHold";
 import { Vector3 } from "../physics/math/Vector3";
 import {
   AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell, isWithinInterest,
@@ -233,7 +235,18 @@ export class SharedWorld {
   private readonly ownerByBody = new Map<string, string>();
   private readonly grabs = new Map<
     string,
-    { bodyId: string; constraint: GrabConstraint; drag?: string }
+    {
+      bodyId: string;
+      constraint: GrabConstraint;
+      drag?: string;
+      /**
+       * Where the hold sits relative to the pointer. A hold is a handful of
+       * particles, so its middle is a little inside the surface the pointer
+       * is on; without this the jelly would jump that far the moment it was
+       * taken hold of.
+       */
+      offset: { x: number; y: number; z: number };
+    }
   >();
   /**
    * The last pull each client let go of.
@@ -807,6 +820,9 @@ export class SharedWorld {
     point: { x: number; y: number; z: number },
     drag?: string,
   ): boolean {
+    // Refused, not held to the world as a move is. Taking hold asks "what
+    // did you click on", and a click a thousand rooms away is not an answer
+    // worth holding to the nearest wall: it is nothing to take hold of.
     if (!isInsideWorld(this.bounds, point)) return false;
     // This pull is over. Whatever arrived late belongs to it, not to a new one.
     if (drag !== undefined && this.endedDrags.get(token) === drag) return false;
@@ -831,8 +847,22 @@ export class SharedWorld {
     const held = nearestParticle(particles, point);
     if (!held) return false;
 
-    const target = new Vector3(point.x, point.y, point.z);
-    const constraint = new GrabConstraint({ particles: [held], weights: [1] }, target);
+    // A handful, not a pinprick: see `holdBinding`.
+    const binding = holdBinding(particles, held);
+    if (!binding) return false;
+
+    const middle = { x: 0, y: 0, z: 0 };
+    const total = binding.weights.reduce((sum, weight) => sum + weight, 0);
+    binding.particles.forEach((particle, index) => {
+      const share = binding.weights[index] / total;
+      middle.x += share * particle.position.x;
+      middle.y += share * particle.position.y;
+      middle.z += share * particle.position.z;
+    });
+
+    const offset = { x: middle.x - point.x, y: middle.y - point.y, z: middle.z - point.z };
+    const target = new Vector3(middle.x, middle.y, middle.z);
+    const constraint = new GrabConstraint(binding, target);
 
     this.session.simulation.world.addConstraint(constraint);
     // Someone pulling is an outside force, so the body keeps the spin it gets.
@@ -840,7 +870,7 @@ export class SharedWorld {
     // Somebody has hold of it, so it is plainly being watched. The next
     // round of watched cells says so too; this is for the step in between.
     this.session.simulation.world.thawBody(bodyId);
-    this.grabs.set(token, { bodyId, constraint, drag });
+    this.grabs.set(token, { bodyId, constraint, drag, offset });
     // Taking hold of a jelly is how a player says which one they are moving.
     this.choose(token, bodyId);
 
@@ -849,17 +879,25 @@ export class SharedWorld {
 
   moveGrab(
     token: string,
-    point: { x: number; y: number; z: number },
+    rawPoint: { x: number; y: number; z: number },
     drag?: string,
   ): boolean {
-    if (!isInsideWorld(this.bounds, point)) return false;
+    // A pointer dragged below the floor still means to move the jelly
+    // sideways, so the reach is held to the world instead of thrown away
+    // along with the rest of the message. See `clampIntoWorld`.
+    const point = clampIntoWorld(this.bounds, rawPoint);
+    if (!point) return false;
 
     const grab = this.grabs.get(token);
     if (!grab) return false;
     // A straggler from a finished pull must not move the one that replaced it.
     if (drag !== undefined && grab.drag !== undefined && grab.drag !== drag) return false;
 
-    grab.constraint.setTarget(new Vector3(point.x, point.y, point.z));
+    grab.constraint.setTarget(new Vector3(
+      point.x + grab.offset.x,
+      point.y + grab.offset.y,
+      point.z + grab.offset.z,
+    ));
     return true;
   }
 

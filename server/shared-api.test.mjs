@@ -170,9 +170,11 @@ it("passes a pull through and refuses one without a token", async () => {
   expect((await pull(point)).status).toBe(204);
   expect((await pull({ ...point, y: point.y + 0.4 })).status).toBe(204);
 
-  // Refused rather than clamped silently, and told apart from a body the
-  // server could not read at all.
-  expect((await pull({ ...point, x: 1e6 })).status).toBe(409);
+  // While a jelly is held, a pointer that has reached past the wall still
+  // means to drag it: the reach is held to the world rather than thrown
+  // away along with the part of the message that was inside.
+  expect((await pull({ ...point, x: 1e6 })).status).toBe(204);
+  // A body the server could not read at all is a different answer.
   expect((await pull({ x: "up" })).status).toBe(400);
 
   const noToken = await fetch(`${base}/api/shared/grab`, {
@@ -186,6 +188,10 @@ it("passes a pull through and refuses one without a token", async () => {
     method: "DELETE", headers: { cookie, "x-jelly-action": "grab" },
   });
   expect(release.status).toBe(204);
+
+  // With nothing held, the same point is a click a thousand rooms away, and
+  // there is nothing there to take hold of.
+  expect((await pull({ ...point, x: 1e6 })).status).toBe(409);
 
   await reader.cancel();
 }, 10000);

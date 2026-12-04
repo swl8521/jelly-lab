@@ -362,7 +362,11 @@ describe("pulling a jelly", () => {
     expect(world.beginGrab("mine", { x: NaN, y: 1, z: 0 })).toBe(false);
 
     expect(world.beginGrab("mine", start)).toBe(true);
-    expect(world.moveGrab("mine", { ...start, z: 1e6 })).toBe(false);
+    // A move is held to the world rather than refused by it: a pointer that
+    // has reached past the wall still means to drag, and refusing the whole
+    // message threw away the part of it that was inside.
+    expect(world.moveGrab("mine", { ...start, z: 1e6 })).toBe(true);
+    expect(world.moveGrab("mine", { ...start, z: NaN })).toBe(false);
   });
 
   it("lets go when asked, and when the jelly leaves", () => {
