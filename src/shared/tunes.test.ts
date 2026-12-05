@@ -3,6 +3,7 @@ import {
   BARE_WALK, BEAT_UNITS, HAND_SPREAD, KEYBOARD_LAYOUT, LEAST_GAP, TEST_LAYOUTS,
   TOP_WALK, TUNES, gapAfter, handOffsets, keysOf, layoutById, morselsOf,
   keyOfName, paceOf, tuneById, tuneSpan, written,
+  COMPOSERS, KEYBOARD_MAKER, composerOf, layoutMatches,
 } from "./tunes";
 import { SCORED } from "./scoredTunes";
 import { PIANO_KEYS, noteOf } from "./piano";
@@ -129,14 +130,15 @@ describe("the tunes on offer", () => {
     // Listed by id rather than counted, so a tune that drifts out of reach
     // shows up here as a name and not as a number that moved.
     expect(over.map((tune) => tune.id).sort()).toEqual([
-      "el-capitan", "english-1-bourree-1", "english-1-bourree-2",
-      "english-2-bourree-1", "english-2-bourree-2", "etude-10-1",
-      "fantaisie-opening", "fifth", "hands-across-the-sea", "horn-trio",
-      "invention-10", "kreutzer-1", "kreutzer-3", "liberty-bell",
+      "adieu", "courant-limpide", "el-capitan", "english-1-bourree-1",
+      "english-1-bourree-2", "english-2-bourree-1", "english-2-bourree-2",
+      "etude-10-1", "etude-25-2", "fantaisie-opening", "fifth", "gladiator",
+      "hands-across-the-sea", "horn-trio", "invention-10", "invincible-eagle",
+      "king-cotton", "kreutzer-1", "kreutzer-3", "liberty-bell",
       "minute-waltz", "moonlight3", "pathetique", "pathetique-1",
       "quartet-4-3", "sonata-1-1", "sonata-1-4", "sonata-2-4",
-      "spirit-of-liberty", "tempest-1", "transit-of-venus", "turkish",
-      "violin-7-4",
+      "spirit-of-liberty", "stars-and-stripes", "tempest-1",
+      "transit-of-venus", "turkish", "violin-7-4",
     ]);
 
     // And none of them by much, the Moonlight's finale aside: the rest play
@@ -149,7 +151,7 @@ describe("the tunes on offer", () => {
     }
 
     // Most of the list is inside what the shop sells.
-    expect(TUNES.length - over.length).toBeGreaterThan(150);
+    expect(TUNES.length - over.length).toBeGreaterThan(250);
   });
 
   it("says how many morsels and how long a walk each one is", () => {
@@ -490,7 +492,7 @@ describe("the tunes taken off the score", () => {
       expect(tune.name, SCORED[at].id).toBe(SCORED[at].name);
     }
 
-    expect(scored.length).toBeGreaterThan(160);
+    expect(scored.length).toBeGreaterThan(280);
     expect(scored.length).toBe(TUNES.length - 15);
   });
 
@@ -550,5 +552,50 @@ describe("the tunes taken off the score", () => {
     expect(turkish.notes.slice(0, 5).map((note) => note.key)).toEqual(
       ["B4", "A4", "G#4", "A4", "C5"].map(keyOfName),
     );
+  });
+});
+
+describe("finding one tune among the many", () => {
+  it("reads the composer out of the name's own brackets", () => {
+    expect(composerOf("터키 행진곡 (모차르트)")).toBe("모차르트");
+    // Brackets inside the name do not fool it: the last pair is the one.
+    expect(composerOf("연습곡 Op.10-5 '흑건' (쇼팽)")).toBe("쇼팽");
+    expect(composerOf("아름답고 푸른 도나우 (요한 슈트라우스 2세)")).toBe("요한 슈트라우스 2세");
+    // The keyboard has no composer, and lands under its own heading rather
+    // than under an empty one.
+    expect(composerOf("음 88개")).toBe(KEYBOARD_MAKER);
+    expect(composerOf("")).toBe(KEYBOARD_MAKER);
+  });
+
+  it("counts everybody on the list, the keyboard first and the rest by weight", () => {
+    expect(COMPOSERS[0].who).toBe(KEYBOARD_MAKER);
+    expect(COMPOSERS[0].count).toBe(1);
+    // Bach is the biggest of them, the inventions and the suites between them.
+    expect(COMPOSERS[1].who).toBe("바흐");
+    expect(COMPOSERS[1].count).toBeGreaterThan(20);
+
+    for (let at = 2; at < COMPOSERS.length; at++) {
+      expect(COMPOSERS[at].count).toBeLessThanOrEqual(COMPOSERS[at - 1].count);
+    }
+
+    // Everything on the list belongs to exactly one of them.
+    const all = COMPOSERS.reduce((sum, one) => sum + one.count, 0);
+    expect(all).toBe(TEST_LAYOUTS.length);
+    expect(COMPOSERS.length).toBeGreaterThan(50);
+  });
+
+  it("matches on anything typed, spacing and dots thrown away", () => {
+    const turkish = layoutById("turkish")!;
+
+    expect(layoutMatches(turkish, "")).toBe(true);
+    expect(layoutMatches(turkish, "터키")).toBe(true);
+    // The composer is part of the name, so typing a name narrows to them.
+    expect(layoutMatches(turkish, "모차르트")).toBe(true);
+    expect(layoutMatches(turkish, "쇼팽")).toBe(false);
+    // Dots and spaces are not worth typing exactly.
+    expect(layoutMatches(layoutById("etude-10-5")!, "op105")).toBe(true);
+    expect(layoutMatches(layoutById("haydn-27-1")!, "hobxvi27")).toBe(true);
+    // And a search that finds nothing finds nothing.
+    expect(TEST_LAYOUTS.filter((one) => layoutMatches(one, "없는곡"))).toHaveLength(0);
   });
 });

@@ -1,6 +1,8 @@
 import { memo, useMemo, useState } from "react";
 import { CloseIcon } from "./CloseIcon";
-import { TEST_LAYOUTS } from "../shared/tunes";
+import {
+  COMPOSERS, TEST_LAYOUTS, composerOf, layoutMatches,
+} from "../shared/tunes";
 
 interface TestModeMenuProps {
   /** Which test is laid out now, or null for a room playing as usual. */
@@ -38,6 +40,11 @@ interface TestModeMenuProps {
  * and the button that turns the mode off sit under it where they can always
  * be reached. A page is as long as the list box will scroll rather than as
  * long as the screen, which is what lets it be this many.
+ *
+ * Paging is the last way to find something here, not the first: above the
+ * list there is a box to type into and a composer to pick, and either of
+ * them usually leaves one page. The pager only shows itself when more than
+ * one page is left.
  */
 export const TEST_PAGE = 20;
 
@@ -45,17 +52,34 @@ export const TestModeMenu = memo(function TestModeMenu(
   { laid, back, disabled, onLay, onEnd, onClose }: TestModeMenuProps,
 ) {
   const [backwards, setBackwards] = useState(back);
+  /** What was typed to narrow the list, and whose music to show. */
+  const [find, setFind] = useState("");
+  const [who, setWho] = useState("");
   /** Which page is up, counted from zero. The one holding what is laid. */
   const [page, setPage] = useState(() => {
     const at = TEST_LAYOUTS.findIndex((layout) => layout.id === laid);
 
     return at < 0 ? 0 : Math.floor(at / TEST_PAGE);
   });
-  const pages = Math.max(1, Math.ceil(TEST_LAYOUTS.length / TEST_PAGE));
+
+  const found = useMemo(() => TEST_LAYOUTS.filter((layout) => (
+    (who === "" || composerOf(layout.name) === who) && layoutMatches(layout, find)
+  )), [find, who]);
+  const pages = Math.max(1, Math.ceil(found.length / TEST_PAGE));
+  // Narrowing the list can leave the page it was on past the end, so the
+  // page is clamped where it is read rather than reset from an effect: one
+  // place to be right, and nothing renders an empty list on the way.
+  const at = Math.min(page, pages - 1);
   const showing = useMemo(
-    () => TEST_LAYOUTS.slice(page * TEST_PAGE, page * TEST_PAGE + TEST_PAGE),
-    [page],
+    () => found.slice(at * TEST_PAGE, at * TEST_PAGE + TEST_PAGE),
+    [found, at],
   );
+
+  /** Typing or picking starts again from the top of what is left. */
+  const narrow = (next: () => void) => {
+    next();
+    setPage(0);
+  };
 
   return (
     <>
@@ -80,6 +104,28 @@ export const TestModeMenu = memo(function TestModeMenu(
           />
           거꾸로 놓기
         </label>
+        <div className="test-search">
+          <input
+            type="search"
+            value={find}
+            placeholder="곡 이름이나 작곡가"
+            aria-label="곡 찾기"
+            onChange={(event) => narrow(() => setFind(event.target.value))}
+          />
+          <select
+            value={who}
+            aria-label="작곡가"
+            onChange={(event) => narrow(() => setWho(event.target.value))}
+          >
+            <option value="">전체 {TEST_LAYOUTS.length}</option>
+            {COMPOSERS.map(({ who: name, count }) => (
+              <option key={name} value={name}>{name} {count}</option>
+            ))}
+          </select>
+        </div>
+        {found.length === 0 && (
+          <p className="test-none">찾는 곡이 없어요.</p>
+        )}
         <ul className="test-menu-list">
           {showing.map((layout) => (
             <li key={layout.id}>
@@ -100,14 +146,14 @@ export const TestModeMenu = memo(function TestModeMenu(
         </ul>
         {pages > 1 && (
           <div className="test-paging">
-            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)}>
               이전
             </button>
-            <span>{page + 1} / {pages}</span>
+            <span>{at + 1} / {pages}</span>
             <button
               type="button"
-              disabled={page + 1 >= pages}
-              onClick={() => setPage(page + 1)}
+              disabled={at + 1 >= pages}
+              onClick={() => setPage(at + 1)}
             >
               다음
             </button>

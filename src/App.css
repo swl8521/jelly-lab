@@ -199,6 +199,33 @@ button:not(:disabled):active {
   cursor: pointer;
 }
 
+/* The box to type into and the composer to pick, over the list. One row:
+   the list under it is long enough already. */
+.test-search {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.test-search input,
+.test-search select {
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #e6dfe4;
+  border-radius: 10px;
+  background: #fff;
+  color: #352c32;
+  font: inherit;
+  font-size: 12px;
+}
+.test-search input { flex: 1 1 auto; }
+.test-search select { flex: 0 0 auto; max-width: 9.5rem; }
+.test-none {
+  margin: 14px 0;
+  color: #948a92;
+  font-size: 12px;
+  text-align: center;
+}
+
 .test-menu-list {
   margin: 10px 0 14px;
   padding: 0;

@@ -917,3 +917,60 @@ export function tuneById(id: string): Tune | null {
 export function layoutById(id: string): TestLayout | null {
   return TEST_LAYOUTS.find((layout) => layout.id === id) ?? null;
 }
+
+/**
+ * Who wrote it, which is whatever the name ends in brackets with.
+ *
+ * Every tune's name is written `무엇 (누구)`, so the composer is already in
+ * the list and does not need a field of its own - and a tune added without
+ * the brackets lands under the keyboard's own heading rather than vanishing.
+ */
+export const KEYBOARD_MAKER = "건반";
+
+export function composerOf(name: string): string {
+  const part = /\(([^()]+)\)\s*$/.exec(name);
+
+  return part ? part[1].trim() : KEYBOARD_MAKER;
+}
+
+/**
+ * Everybody on the list, with how many of theirs are on it.
+ *
+ * Most first, and alphabetical among ties - the order a reader scanning for
+ * a name would want, and it keeps Bach's twenty-seven at the top where they
+ * are easy to find. The keyboard's own heading goes first whatever it holds.
+ */
+export const COMPOSERS: readonly { readonly who: string; readonly count: number }[] = (() => {
+  const tally = new Map<string, number>();
+
+  for (const layout of TEST_LAYOUTS) {
+    const who = composerOf(layout.name);
+    tally.set(who, (tally.get(who) ?? 0) + 1);
+  }
+
+  return [...tally]
+    .map(([who, count]) => ({ who, count }))
+    .sort((one, two) => (
+      Number(two.who === KEYBOARD_MAKER) - Number(one.who === KEYBOARD_MAKER)
+      || two.count - one.count
+      || one.who.localeCompare(two.who, "ko")
+    ));
+})();
+
+/**
+ * Whether a layout answers to what was typed into the search box.
+ *
+ * Spaces and case are thrown away on both sides: a hundred and eighty-four
+ * names are not worth typing exactly, and `op10` should find `Op.10-5`. The
+ * composer counts as part of the name, so typing 쇼팽 narrows to Chopin
+ * without touching the picker.
+ */
+function plain(text: string): string {
+  return text.toLowerCase().replace(/[\s.'·—-]/g, "");
+}
+
+export function layoutMatches(layout: TestLayout, text: string): boolean {
+  const want = plain(text);
+
+  return want.length === 0 || plain(layout.name).includes(want);
+}
