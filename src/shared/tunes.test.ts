@@ -4,6 +4,7 @@ import {
   TOP_WALK, TUNES, gapAfter, handOffsets, keysOf, layoutById, morselsOf,
   keyOfName, paceOf, tuneById, tuneSpan, written,
 } from "./tunes";
+import { SCORED } from "./scoredTunes";
 import { PIANO_KEYS, noteOf } from "./piano";
 import { ROOM_OVERLAP } from "../physics/WorldBounds";
 
@@ -120,29 +121,35 @@ describe("the tunes on offer", () => {
     // thirty-odd units of ground a second against a top walk of eight. The
     // shape is laid and heard at about a quarter speed, which is the price
     // of putting a presto on a floor at all - and why the first movement is
-    // still on the list. Everything else is inside what can be bought.
+    // still on the list.
     expect(paceOf(tuneById("moonlight3")!) / TOP_WALK).toBeGreaterThan(3);
 
-    const reachable = TUNES.filter((tune) => paceOf(tune) <= TOP_WALK);
+    const over = TUNES.filter((tune) => paceOf(tune) > TOP_WALK);
 
-    expect(reachable.map((tune) => tune.id)).toEqual([
-      "ode", "elise", "moonlight", "fantaisie",
-      "minuet", "prelude-c", "invention-1", "canon-d", "surprise",
-      "new-world", "lullaby", "danube", "twinkle",
+    // Listed by id rather than counted, so a tune that drifts out of reach
+    // shows up here as a name and not as a number that moved.
+    expect(over.map((tune) => tune.id).sort()).toEqual([
+      "el-capitan", "english-1-bourree-1", "english-1-bourree-2",
+      "english-2-bourree-1", "english-2-bourree-2", "etude-10-1",
+      "fantaisie-opening", "fifth", "hands-across-the-sea", "horn-trio",
+      "invention-10", "kreutzer-1", "kreutzer-3", "liberty-bell",
+      "minute-waltz", "moonlight3", "pathetique", "pathetique-1",
+      "quartet-4-3", "sonata-1-1", "sonata-1-4", "sonata-2-4",
+      "spirit-of-liberty", "tempest-1", "transit-of-venus", "turkish",
+      "violin-7-4",
     ]);
 
-    // Which leaves the fifth as the other one out of reach, and only just:
-    // its four notes at Allegro con brio want a quarter more walk than
-    // there is to buy.
-    expect(paceOf(tuneById("fifth")!) / TOP_WALK).toBeLessThan(1.3);
+    // And none of them by much, the Moonlight's finale aside: the rest play
+    // somewhere between a sixth and twice as slow as written, which is still
+    // the tune.
+    for (const tune of over) {
+      if (tune.id === "moonlight3") continue;
 
-    // The Fantaisie's opening is out of reach too, but only by half: a
-    // jelly with the speed bought plays it at half tempo rather than a
-    // crawl, which is still the tune.
-    expect(paceOf(tuneById("fantaisie-opening")!) / TOP_WALK)
-      .toBeGreaterThan(1.9);
-    expect(paceOf(tuneById("fantaisie-opening")!) / TOP_WALK)
-      .toBeLessThan(2.1);
+      expect(paceOf(tune) / TOP_WALK, tune.id).toBeLessThan(2.1);
+    }
+
+    // Most of the list is inside what the shop sells.
+    expect(TUNES.length - over.length).toBeGreaterThan(150);
   });
 
   it("says how many morsels and how long a walk each one is", () => {
@@ -471,5 +478,77 @@ describe("the left hand", () => {
     }
     expect(morselsOf(ode)).toBe(ode.notes.length + 48);
     expect(keysOf(under[0])).toHaveLength(2);
+  });
+});
+
+describe("the tunes taken off the score", () => {
+  const scored = SCORED.map(({ id }) => tuneById(id)!);
+
+  it("is on the list, every one of them, and is most of the list", () => {
+    for (const [at, tune] of scored.entries()) {
+      expect(tune, SCORED[at].id).not.toBeUndefined();
+      expect(tune.name, SCORED[at].id).toBe(SCORED[at].name);
+    }
+
+    expect(scored.length).toBeGreaterThan(160);
+    expect(scored.length).toBe(TUNES.length - 15);
+  });
+
+  it("names each piece once, and says where each came from", () => {
+    const ids = SCORED.map(({ id }) => id);
+
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(SCORED.map(({ name }) => name)).size).toBe(ids.length);
+    // Every one is a published edition's own notes, so every one says which
+    // edition in the comment above it - checked by hand, not from here.
+    for (const { name } of SCORED) expect(name).toMatch(/\(.+\)$/);
+  });
+
+  it("is one voice, laid out as a line and nothing abreast", () => {
+    // A left hand would be a second reading of the same MIDI. The top voice
+    // is what these are: whatever note sounds highest, and the gap to the
+    // next onset as its length.
+    for (const tune of scored) {
+      for (const note of tune.notes) expect(note.with, tune.id).toBeUndefined();
+      expect(morselsOf(tune)).toBe(tune.notes.length);
+    }
+  });
+
+  it("holds nothing shorter than half a beat, which is the grid they are on", () => {
+    // The onsets were rounded to the eighth or the sixteenth, whichever kept
+    // the shortest note at half a beat. Under that, two morsels land inside
+    // one jelly and are eaten as a chord instead of in time.
+    for (const tune of scored) {
+      for (const note of tune.notes) {
+        expect(note.beats, tune.id).toBeGreaterThanOrEqual(0.5);
+        expect(note.beats, tune.id).toBeLessThanOrEqual(3);
+        expect(note.beats * 4, tune.id).toBe(Math.round(note.beats * 4));
+      }
+      expect(tune.notes.length, tune.id).toBeGreaterThanOrEqual(56);
+      expect(tune.notes.length, tune.id).toBeLessThanOrEqual(128);
+    }
+  });
+
+  it("walks each of them in somewhere between a quarter minute and two", () => {
+    // A tune nobody will finish is not on the list. The span is what the
+    // walk costs; the pace is what the tempo asks for.
+    for (const tune of scored) {
+      const seconds = tuneSpan(tune) / paceOf(tune);
+
+      expect(seconds, tune.id).toBeGreaterThan(10);
+      expect(seconds, tune.id).toBeLessThan(130);
+    }
+  });
+
+  it("opens the Turkish march on its own turn, not on the tonic", () => {
+    // The one note in all of this worth pinning: the rondo's theme begins a
+    // tone above the key and turns down to it, which is what the score says
+    // and not what it is usually remembered as. If a later edit ever
+    // "corrects" it to an A, this is the test that says no.
+    const turkish = tuneById("turkish")!;
+
+    expect(turkish.notes.slice(0, 5).map((note) => note.key)).toEqual(
+      ["B4", "A4", "G#4", "A4", "C5"].map(keyOfName),
+    );
   });
 });

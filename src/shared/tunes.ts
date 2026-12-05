@@ -1,4 +1,5 @@
 import { PIANO_KEYS } from "./piano";
+import { SCORED } from "./scoredTunes";
 
 /**
  * What a test lays on the floor: the whole keyboard, or a tune to walk.
@@ -743,28 +744,7 @@ const CANON: Tune = {
   id: "canon-d",
   name: "캐논 D장조 (파헬벨)",
   tempo: 56,
-  notes: over(CANON_ROUND, 4),
-};
-
-/**
- * The four notes the fifth symphony opens with, four times over.
- *
- * Literal, and the shortest tune here by a long way: three eighths and a
- * held note, then the same a step down. The hold is a fermata, which is as
- * long as the conductor likes; three beats is as long as a gap may be
- * before the next morsel is out of sight, so three beats is what it gets.
- */
-const FIFTH_CALL = `
-  G4~0.5 G4~0.5 G4~0.5 Eb4~3
-  F4~0.5 F4~0.5 F4~0.5 D4~3
-`;
-
-const FIFTH: Tune = {
-  id: "fifth",
-  name: "교향곡 5번 도입 (베토벤)",
-  // Allegro con brio: a half at a hundred and eight, so a quarter at 216.
-  tempo: 216,
-  notes: over(FIFTH_CALL, 4),
+  notes: over(CANON_ROUND, 6),
 };
 
 /**
@@ -783,7 +763,7 @@ const SURPRISE: Tune = {
   id: "surprise",
   name: "놀람 교향곡 2악장 (하이든)",
   tempo: 80,
-  notes: over(SURPRISE_THEME, 2),
+  notes: over(SURPRISE_THEME, 4),
 };
 
 /**
@@ -803,7 +783,7 @@ const NEW_WORLD: Tune = {
   id: "new-world",
   name: "신세계로부터 2악장 (드보르자크)",
   tempo: 52,
-  notes: over(NEW_WORLD_PHRASE, 2),
+  notes: over(NEW_WORLD_PHRASE, 4),
 };
 
 /**
@@ -825,7 +805,7 @@ const LULLABY: Tune = {
   id: "lullaby",
   name: "자장가 (브람스)",
   tempo: 100,
-  notes: over(LULLABY_HALF, 3),
+  notes: over(LULLABY_HALF, 5),
 };
 
 /**
@@ -846,7 +826,7 @@ const DANUBE: Tune = {
   id: "danube",
   name: "아름답고 푸른 도나우 (요한 슈트라우스 2세)",
   tempo: 160,
-  notes: over(DANUBE_TURN, 3),
+  notes: over(DANUBE_TURN, 5),
 };
 
 /**
@@ -869,14 +849,27 @@ const TWINKLE: Tune = {
   id: "twinkle",
   name: "작은별 변주곡 주제 (모차르트)",
   tempo: 120,
-  notes: written(TWINKLE_THEME),
+  notes: over(TWINKLE_THEME, 2),
 };
+
+/**
+ * The tunes that came off a score, laid out the same way as the ones above.
+ *
+ * Kept in `scoredTunes.ts` - a hundred and sixty-eight lines of note names is
+ * a library and not something to read, and `written` is what turns each of
+ * them into a tune. That file says where they came from and what the reading
+ * leaves out; nothing in it imports this one, so the data stays data.
+ */
+const SCORED_TUNES: readonly Tune[] = SCORED.map(({ id, name, tempo, line }) => ({
+  id, name, tempo, notes: written(line),
+}));
 
 export const TUNES: readonly Tune[] = [
   ODE_TO_JOY, FUR_ELISE, MOONLIGHT, MOONLIGHT_PRESTO,
   FANTAISIE_OPENING, FANTAISIE_IMPROMPTU,
-  MINUET, PRELUDE, INVENTION, CANON, FIFTH, SURPRISE, NEW_WORLD, LULLABY,
+  MINUET, PRELUDE, INVENTION, CANON, SURPRISE, NEW_WORLD, LULLABY,
   DANUBE, TWINKLE,
+  ...SCORED_TUNES,
 ];
 
 /** The whole keyboard, which is a layout but not a tune. */

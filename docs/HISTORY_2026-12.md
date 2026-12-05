@@ -9,6 +9,29 @@
 
 새것이 위에 온다.
 
+**2026-12-05 거꾸로 놓기·버튼 피드백·크기/속도 조절:** 사용자 요청 셋.
+
+① **거꾸로 놓기** — 연주 모드 팝업의 체크박스다. 고른 줄을 **뒤 음부터** 놓는다
+(`layTest(token, what, back)`가 `notes`를 뒤집는다). 방이 어느 쪽으로 놓았는지 기억하고
+(`testLaidBack`), `/api/shared/notes`의 GET·POST가 `back`을 같이 돌려주므로 나중에 들어온
+페이지도 "놓임(거꾸로)"으로 안다.
+
+② **버튼 피드백** — 누를 때 소리와 모양이 같이 반응한다. 소리는 11ms 필터된 잡음 한 번
+(`src/audio/ButtonClick.ts`, 소리 버튼이 꺼져 있으면 안 난다). `listenForButtonPresses`가
+`pointerdown`을 캡처 단계에서 한 번만 듣고 `closest("button, [role='button'])")`으로 찾으니
+**버튼마다 손댈 것이 없다** — 실험실과 공유방 양쪽에 `useButtonClicks(soundOn)` 한 줄이다.
+모양은 `App.css`의 `button:active { filter: brightness(0.92) }` 하나이고
+`prefers-reduced-motion`에서는 전환을 뺀다.
+
+③ **산 것을 되돌려 쓸 수 있다** — 크기와 속도는 **산 것이 상한**이고 그 아래로 내려 쓸 수
+있다. 속도는 쓰는 칸 수(`speedUsedByClient`, `speedStepsUsed`), 크기는 `JellyGrowth`가
+자란 최대치(`peak`)를 기억하고 `setScale`이 `[1, peak]`로 묶는다 — 줄였다 다시 올려도
+**다시 사지 않는다**. `POST /api/shared/dial`(`{ what, to }`)은 **값이 아니라 다이얼**이라
+돈을 쓰지도 돌려주지도 않지만 월드를 바꾸므로 출처 검사와 활동 갱신은 push와 같다.
+지갑 응답이 `{ coins, speed, speedUsing, size, sizeGrown }`으로 넓어졌다.
+
+**브라우저 확인 대기**: 체크박스로 뒤집힌 줄, 버튼 누를 때 딸깍 소리, 크기·속도 슬라이더.
+
 **2026-12-05 몸이 둥글어졌다 (`JELLY_ROUNDNESS = 0.5`):** 사용자 요청("공 대신에 육면체
 대신 좀더 원에 가까운 형태로 가자"). 껍질만 바꾸는 위 옵션과 **다른 것**이다 — 이번엔
 **물리 격자 자체**가 둥글다. `towardsBall`(`src/physics/ParticleLattice.ts`)이 격자의 각

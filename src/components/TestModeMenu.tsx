@@ -29,11 +29,17 @@ interface TestModeMenuProps {
  * How many are offered at a time.
  *
  * The list outgrew the popup: a dialog in the middle of the screen that is
- * taller than a phone is a dialog whose way out is off the bottom. Six is
- * what fits beside the checkbox and the button under it on the shortest
- * screen the page is laid out for.
+ * taller than a phone is a dialog whose way out is off the bottom. Six was
+ * what fit beside the checkbox and the button under it - and then the list
+ * grew past a hundred and eighty, where six to a page is thirty pages of
+ * pressing Next.
+ *
+ * So the **list** scrolls on its own now (`.test-menu-list`), and the pager
+ * and the button that turns the mode off sit under it where they can always
+ * be reached. A page is as long as the list box will scroll rather than as
+ * long as the screen, which is what lets it be this many.
  */
-export const TEST_PAGE = 6;
+export const TEST_PAGE = 20;
 
 export const TestModeMenu = memo(function TestModeMenu(
   { laid, back, disabled, onLay, onEnd, onClose }: TestModeMenuProps,

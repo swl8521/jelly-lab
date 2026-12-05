@@ -203,6 +203,10 @@ button:not(:disabled):active {
   margin: 10px 0 14px;
   padding: 0;
   list-style: none;
+  /* The list scrolls, not the dialog: a hundred and eighty tunes would push
+     the pager and the off button past the bottom of a phone otherwise. */
+  max-height: min(44vh, 360px);
+  overflow-y: auto;
 }
 
 .test-menu-list li + li { margin-top: 8px; }
