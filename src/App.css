@@ -783,35 +783,3 @@
 @media (hover: hover) and (pointer: fine) {
   .move-stick-area { display: none; }
 }
-
-/* The round Moon on its own: see docs/SPHERE_MOON.md. */
-.globe-readout,
-.globe-help,
-.globe-credit {
-  position: absolute;
-  color: rgba(255, 255, 255, 0.82);
-  font-size: 12px;
-  line-height: 1.5;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-  pointer-events: none;
-  z-index: 10;
-}
-
-.globe-readout {
-  top: 12px;
-  left: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.globe-help {
-  bottom: 30px;
-  left: 12px;
-  right: 12px;
-}
-
-.globe-credit {
-  bottom: 12px;
-  left: 12px;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.55);
-}

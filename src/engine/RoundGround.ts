@@ -1,0 +1,220 @@
+import * as THREE from "three";
+import { basisAt, globeLabel, globeShell, groundPatch } from "../objects/MoonGlobe";
+import { namesThatFit } from "../objects/MoonMap";
+import { type FloorLabel, disposeLabel } from "../objects/floorNames";
+import { boxAround } from "../world/mapClip";
+import {
+  MOON_SPHERE_RADIUS, degreesOf, latLonOf, namesIn, placeOf, towards,
+} from "../world/moon";
+import { type Heights, loadHeights, radiusAt } from "../world/moonHeight";
+
+/**
+ * The Moon a shared room is standing on, drawn.
+ *
+ * This is what `?globe=1` proved out, moved into the scene the shared room
+ * actually runs: a fine patch of ground under the player, a coarse shell for
+ * the rest of the ball, and the place names lying flat on it. The room's
+ * floor is not a plane any more, so a plane is not what is drawn.
+ *
+ * It holds the height grid as well, because everything here reads the same
+ * ground: the patch, the shell and the height a name floats over. The server
+ * keeps its own copy and the two never speak - this one is only ever looked
+ * at.
+ */
+
+/**
+ * How far the ground patch reaches, in units.
+ *
+ * Past the horizon, which from a camera three units up on a ball of 173.74
+ * is 32 units away. That is what lets the coarse shell be sunk out of the
+ * way: if the patch stopped short of the horizon the shell would have to
+ * meet it where the player can see, and a shell cannot be both coarse and
+ * flush.
+ *
+ * Fifty-six rather than thirty-two because the camera stands some way behind
+ * the jelly and the patch is only rebuilt once the player is `PATCH_SLACK`
+ * from where it was centred.
+ */
+const PATCH_HALF = 56;
+/** How many samples across. See `PATCH_NEARNESS`: they bunch in the middle. */
+const PATCH_ACROSS = 151;
+/** How far the player may walk before the patch is rebuilt around them. */
+const PATCH_SLACK = 6;
+/** How many steps of longitude the coarse ball is drawn with. */
+const SHELL_SEGMENTS = 192;
+/** How far over the ground a name floats, in units. */
+const NAME_CLEARANCE = 0.125;
+const NAME_COLOUR = "#1a1d22";
+/** How many texture samples a name lying flat is given. */
+const NAME_SHARPNESS = 4;
+
+function meshOf(lattice: ReturnType<typeof globeShell>): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(new THREE.BufferAttribute(lattice.indices, 1));
+  geometry.setAttribute("position", new THREE.BufferAttribute(lattice.positions, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(lattice.colours, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export class RoundGround {
+  readonly group = new THREE.Group();
+
+  private readonly ground: THREE.Mesh;
+  private readonly shell: THREE.Mesh;
+  private readonly names = new THREE.Group();
+  private readonly drawn = new Map<string, FloorLabel>();
+
+  private heights: Heights | null = null;
+  /** Which way the patch is centred, as a unit direction, or null before one. */
+  private drawnAt: THREE.Vector3 | null = null;
+  private thrownAway = false;
+
+  constructor() {
+    this.ground = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
+    );
+    this.shell = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
+    );
+    // The ground takes shadows but does not cast them: one of its triangles
+    // is about a texel of the shadow map, so its own shadow comes out
+    // speckled. The flat floor made the same choice.
+    this.ground.receiveShadow = true;
+
+    this.group.add(this.ground, this.shell, this.names);
+
+    this.rebuildShell();
+    this.draw(towards(0, 0));
+  }
+
+  /**
+   * How high the ground is in this direction, as the drawing reads it.
+   *
+   * The nominal radius until the height grid has loaded, which is the same
+   * answer the server gives before its own copy is read.
+   */
+  radiusAt(x: number, y: number, z: number): number {
+    if (!this.heights) return MOON_SPHERE_RADIUS;
+    return radiusAt(this.heights, x, y, z);
+  }
+
+  /** Whether the real heights are in rather than a smooth ball. */
+  get loaded(): boolean { return this.heights !== null; }
+
+  /**
+   * Centres the ground on this place, if the player has walked far enough.
+   *
+   * Called every frame, so the test comes first: rebuilding the patch is
+   * twenty-three thousand corners and a megabyte of attributes, which is not
+   * a thing to do sixty times a second.
+   */
+  draw(at: { x: number; y: number; z: number }): void {
+    if (this.thrownAway) return;
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
+
+    const to = new THREE.Vector3(at.x, at.y, at.z);
+    if (to.lengthSq() === 0) return;
+    to.normalize();
+
+    if (this.drawnAt) {
+      const apart = Math.acos(Math.min(1, Math.max(-1, this.drawnAt.dot(to))))
+        * MOON_SPHERE_RADIUS;
+      if (apart <= PATCH_SLACK) return;
+    }
+
+    this.rebuildGround(to);
+    this.rebuildNames(to);
+  }
+
+  /**
+   * Reads the real heights, then draws them.
+   *
+   * Everything already drawn is thrown away and done again: the patch, the
+   * shell and the names were all printed on a smooth ball, and a name left
+   * at the smooth radius ends up underground in a highland.
+   */
+  async load(): Promise<void> {
+    const loaded = await loadHeights();
+    if (!loaded || this.thrownAway) return;
+
+    this.heights = loaded;
+    this.rebuildShell();
+
+    const at = this.drawnAt;
+    if (!at) return;
+
+    this.drawnAt = null;
+    this.clearNames();
+    this.rebuildGround(at);
+    this.rebuildNames(at);
+  }
+
+  dispose(): void {
+    this.thrownAway = true;
+    this.clearNames();
+    this.group.remove(this.ground, this.shell, this.names);
+    this.ground.geometry.dispose();
+    (this.ground.material as THREE.Material).dispose();
+    this.shell.geometry.dispose();
+    (this.shell.material as THREE.Material).dispose();
+  }
+
+  private rebuildGround(to: THREE.Vector3): void {
+    this.ground.geometry.dispose();
+    this.ground.geometry = meshOf(
+      groundPatch(to, PATCH_HALF, PATCH_ACROSS, this.heights),
+    );
+    this.drawnAt = to.clone();
+  }
+
+  private rebuildShell(): void {
+    this.shell.geometry.dispose();
+    this.shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, this.heights));
+  }
+
+  private rebuildNames(to: THREE.Vector3): void {
+    const place = latLonOf(to.x, to.y, to.z);
+    // The gazetteer is held as flat floor coordinates, so the names near a
+    // point are still found on the flat map and then put back on the ball.
+    // `namesThatFit` measures in units too, and a unit of ground is a unit of
+    // ground whichever shape the world is.
+    const wanted = namesThatFit(namesIn(boxAround(placeOf(place.lat, place.lon))));
+    const keep = new Set(wanted.map((one) => one.name));
+
+    for (const [name, label] of this.drawn) {
+      if (keep.has(name)) continue;
+      this.names.remove(label);
+      disposeLabel(label);
+      this.drawn.delete(name);
+    }
+
+    for (const one of wanted) {
+      if (this.drawn.has(one.name)) continue;
+
+      const degrees = degreesOf(one.x, one.z);
+      const label = globeLabel(
+        one.name, towards(degrees.lat, degrees.lon),
+        NAME_CLEARANCE, NAME_SHARPNESS, NAME_COLOUR,
+        this.heights ? (x, y, z) => this.radiusAt(x, y, z) : undefined,
+      );
+      if (!label) continue;
+
+      this.names.add(label);
+      this.drawn.set(one.name, label);
+    }
+  }
+
+  private clearNames(): void {
+    for (const [, label] of this.drawn) {
+      this.names.remove(label);
+      disposeLabel(label);
+    }
+    this.drawn.clear();
+  }
+}
+
+export { basisAt, PATCH_SLACK };

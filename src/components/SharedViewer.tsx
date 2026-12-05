@@ -4,7 +4,7 @@ import {
   COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, TRAVEL_PRICE,
   type SharedSnapshot,
 } from "../shared/SharedWorld";
-import { hasLeftCell } from "../shared/aoi";
+import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { JellyColorMenu } from "./JellyColorMenu";
@@ -796,7 +796,7 @@ export default function SharedViewer() {
     // panning the camera is how you go somewhere else. Only a crossing into
     // another region is worth a message: inside one, the room would do the
     // same thing with the news.
-    let reported: { x: number; z: number } | null = null;
+    let reported: { x: number; y: number; z: number } | null = null;
     /** Whether the page is already asking the room where its jelly went. */
     let asking = false;
 
@@ -816,11 +816,11 @@ export default function SharedViewer() {
       void fetch("/api/shared/mine")
         .then((response) => (response.ok ? response.json() : null))
         .then((place) => {
-          if (typeof place?.x !== "number" || typeof place?.z !== "number") return;
-          if (!Number.isFinite(place.x) || !Number.isFinite(place.z)) return;
+          if (!["x", "y", "z"].every((key) => typeof place?.[key] === "number")) return;
+          if (![place.x, place.y, place.z].every(Number.isFinite)) return;
 
-          manager.moveViewTo({ x: place.x, z: place.z });
-          reported = { x: place.x, z: place.z };
+          manager.moveViewTo({ x: place.x, y: place.y, z: place.z });
+          reported = { x: place.x, y: place.y, z: place.z };
           void fetch("/api/shared/view", {
             method: "POST",
             headers: { "x-jelly-action": "view", "content-type": "application/json" },
@@ -845,7 +845,7 @@ export default function SharedViewer() {
       // is in rather than the one the camera is aimed at. The camera catches
       // up on its own; the jelly must not be lost in the meantime.
       const centre = viewToReport(manager.getViewCentre(), own);
-      if (!hasLeftCell(reported, centre)) return;
+      if (!hasLeftRoom(reported, centre)) return;
 
       reported = centre;
       sentAt.when = Date.now();

@@ -1,14 +1,20 @@
-import * as THREE from "three";
-import { boxAround, type MapBox } from "../world/mapClip";
-import { METRES_PER_UNIT, MOON_EAST, MOON_NORTH, namesIn } from "../world/moon";
+import { type MapBox } from "../world/mapClip";
+import { METRES_PER_UNIT, MOON_EAST, MOON_NORTH } from "../world/moon";
 import {
-  albedoAt, heightAt, HEIGHT_LIFT, type Heights, loadHeights, type HeightGrid,
+  albedoAt, heightAt, HEIGHT_LIFT, type Heights, type HeightGrid,
 } from "../world/moonHeight";
-import { disposeLabel, floorLabel, type FloorLabel, NAME_SIZE, nameWidth } from "./floorNames";
+import { NAME_SIZE, nameWidth } from "./floorNames";
 import type { MoonPlace } from "../world/moonPlaces";
 
 /**
- * The Moon, unrolled onto the floor of the shared world.
+ * The Moon's ground, measured out in pieces.
+ *
+ * The floor these were written for is gone: the shared room used to be this
+ * map unrolled flat, and it is a ball now (`src/engine/RoundGround.ts`,
+ * [docs/SPHERE_MOON.md]). What is left here is what the ball still reads -
+ * how a lattice of ground is built from the height grid, how bright a corner
+ * of it is, and which names fit beside one another without overlapping.
+ * `MoonGlobe` builds the round patch the same way.
  *
  * See `src/world/moon.ts` for where the world is and at what scale.
  *
@@ -41,18 +47,6 @@ import type { MoonPlace } from "../world/moonPlaces";
 
 /** Just off the floor, so the layers do not fight over which is on top. */
 export const GROUND_HEIGHT = 0.01;
-/**
- * And a name above it, draped over the ground it names.
- *
- * A hundredth was enough when the floor was a plane and the only thing to
- * clear was the floor. It is not enough over ground: the name is cut into
- * quarter-unit pieces and the ground between two of its corners can bow up
- * by more than that on a crater rim, which showed as letters half sunk into
- * the hillside. An eighth of a unit is still nothing to look at - a jelly is
- * eight times taller - and clears the steepest ground on the Moon.
- */
-const NAME_HEIGHT = 0.125;
-
 /**
  * How far apart the lattice's corners are, in world units.
  *
@@ -88,9 +82,6 @@ export const GROUND_STEP = 0.25;
  * chosen rather than guessed at.
  */
 export const GROUND_COLOUR = 0xe4f2e5;
-
-/** Nearly black, to be read on a grey floor rather than to blend into it. */
-const NAME_COLOUR = "#1a1d22";
 
 /**
  * The square of ground to draw: the box, with nothing past the map.
@@ -250,138 +241,4 @@ export function namesThatFit(
   }
 
   return kept;
-}
-
-export class MoonMap {
-  readonly group = new THREE.Group();
-
-  private readonly ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  private readonly names = new THREE.Group();
-  /** Names outlive the room they were made for: a neighbour keeps its own. */
-  private readonly drawnNames = new Map<string, FloorLabel>();
-  private readonly spread: number;
-  /** How many texture samples this machine will give a name lying flat. */
-  private readonly sharpness: number;
-  /** The height grid, once it has arrived. Flat until then. */
-  private heights: Heights | null = null;
-  private disposed = false;
-  private shown = "";
-  /** The square last drawn, to be drawn again when the heights arrive. */
-  private box: MapBox | null = null;
-
-  constructor(spread: number = 1, sharpness: number = 4) {
-    this.spread = spread;
-    this.sharpness = sharpness;
-
-    this.ground = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({
-      color: GROUND_COLOUR,
-      roughness: 1,
-      metalness: 0,
-      envMapIntensity: 0.15,
-      // How light the ground is, per corner: see `groundGrid`.
-      vertexColors: true,
-    }));
-    this.ground.receiveShadow = true;
-    // It does not cast. A crater wall throwing its own shadow across the
-    // floor would be the right picture, but the floor is 68,000 triangles
-    // with slopes to 46 degrees and a shadow map texel is about the size of
-    // one of them: a surface that shadows itself at that ratio speckles.
-    // The shape already lights itself through its normals, which is most of
-    // what the shadow would have said.
-    this.ground.castShadow = false;
-    if (typeof window !== "undefined") {
-      void loadHeights().then((heights) => {
-        if (this.disposed || !heights) return;
-        this.heights = heights;
-        // The names were printed at the height of a flat floor, so they go
-        // and come back on the ground they belong to.
-        this.showNames([]);
-        // The room was drawn flat while this was on its way, so the square
-        // the player is standing in is built again now there is ground.
-        this.rebuild();
-      });
-    }
-
-    this.group.add(this.ground, this.names);
-  }
-
-  /**
-   * Draws the Moon around this point.
-   *
-   * Nothing is rebuilt while the viewer stays in one room: crossing into
-   * another is the only thing that moves the map.
-   */
-  draw(point: { x: number; z: number }): void {
-    const box = boxAround(point, this.spread);
-    const key = `${box.minX},${box.minZ}`;
-    if (key === this.shown) return;
-    this.shown = key;
-    this.box = box;
-
-    this.rebuild();
-  }
-
-  /** Builds the square that is showing, at whatever heights are to hand. */
-  private rebuild(): void {
-    if (!this.box) return;
-
-    const lattice = groundGrid(this.box, this.heights);
-    const geometry = this.ground.geometry;
-    geometry.deleteAttribute("normal");
-    geometry.setIndex(lattice ? new THREE.BufferAttribute(lattice.indices, 1) : null);
-    geometry.setAttribute(
-      "position",
-      new THREE.BufferAttribute(lattice?.positions ?? new Float32Array(0), 3),
-    );
-    geometry.setAttribute(
-      "color",
-      new THREE.BufferAttribute(lattice?.colours ?? new Float32Array(0), 3),
-    );
-    geometry.setDrawRange(0, lattice ? lattice.indices.length : 0);
-    // The light on the ground comes from the shape of the ground. Worked out
-    // here once, rather than written into the asset, because the asset is
-    // heights and the exaggeration can be turned without rebuilding it.
-    if (lattice) geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
-
-    this.showNames(namesThatFit(namesIn(this.box)));
-  }
-
-  private showNames(places: readonly MoonPlace[]): void {
-    const wanted = new Set(places.map((one) => one.name));
-
-    for (const [name, label] of this.drawnNames) {
-      if (wanted.has(name)) continue;
-      this.names.remove(label);
-      disposeLabel(label);
-      this.drawnNames.delete(name);
-    }
-
-    for (const place of places) {
-      if (this.drawnNames.has(place.name)) continue;
-
-      // Draped over the ground it names rather than laid on it at one
-      // height. A name is up to twenty units long and the ground under it is
-      // a hillside: at a single height the letters are buried in the high
-      // side and hang over the low one.
-      const heights = this.heights;
-      const label = floorLabel(
-        place.name, place, NAME_HEIGHT, this.sharpness, NAME_COLOUR,
-        heights ? (x, z) => heightAt(heights, x, z) : undefined,
-      );
-      if (!label) continue;
-
-      this.names.add(label);
-      this.drawnNames.set(place.name, label);
-    }
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    this.group.removeFromParent();
-    this.showNames([]);
-
-    this.ground.geometry.dispose();
-    this.ground.material.dispose();
-  }
 }

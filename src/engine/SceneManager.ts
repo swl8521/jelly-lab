@@ -10,7 +10,10 @@ import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
-import { MoonMap } from "../objects/MoonMap";
+import { RoundGround, basisAt } from "./RoundGround";
+import { aimOrbitAxis } from "./orbitAxis";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
+import { homePlace } from "../shared/partition";
 import { JellySound } from "../audio/JellySound";
 import { PianoVoices } from "../audio/PianoVoices";
 import { DeformationMeter } from "../audio/DeformationMeter";
@@ -44,24 +47,52 @@ const SPARE_SLOT_HEIGHT = 3;
 const TABLE_COLOUR = 0xf0ecdf;
 
 /**
- * The floor of the shared world, which is everything that is not the Moon.
+ * The sky over a shared room.
  *
- * Not black. A floor this dark still catches the rim light and the ground
- * plane reaches well past where a player can go, so true black read as a
- * hole in the screen rather than as sky; this is the darkest it can be and
- * still look like a surface the Moon is lying on.
+ * Nearly black, because the Moon has no air to light. Not quite, so that a
+ * jelly silhouetted against it still has an edge rather than falling off
+ * the screen.
  */
-const SPACE_COLOUR = 0x15161c;
+const SPACE_COLOUR = 0x05060a;
 
 /**
- * How far under zero the sheet of space sits in a room.
+ * How far the camera may back away from the jelly in a room, in units.
  *
- * Deeper than the Moon goes. The deepest ground in the height grid is
- * 8.7 km below the datum, which is 2.6 units at the lift the floor is drawn
- * with; four leaves room for a bigger lift without the space showing through
- * the bottom of a mare. See `src/world/moonHeight.ts`.
+ * The horizon from three units up on this ball is 32 units off, so this is
+ * about as far out as there is anything new to see. The arena's rule - three
+ * times the world's half-width - would be 590 units here, which is a view of
+ * the whole Moon from space with a jelly too small to find on it.
  */
-const SPACE_DEPTH = 4;
+const ROOM_VIEW_DISTANCE = 40;
+
+/**
+ * How far over and under the ground the view may be aimed, in units.
+ *
+ * The ceiling is the room's own (`ROUND_CEILING` in `SharedWorld`): past it
+ * there is nothing a jelly can be. The floor is a little way under the
+ * ground because the ground the drawing reads and the ground the server
+ * reads are the same grid but not the same instant - the heights load after
+ * the first frames - and a view snapped out of a basin would jump.
+ */
+const ROOM_CEILING = 16;
+
+/**
+ * How far past the nominal radius the view may be aimed, in units.
+ *
+ * Further than the Moon's own ground goes either way, on purpose. This used
+ * to hold the view to the height of the ground the **page** draws, which is
+ * a different number from the height the **room** stands its jellies on for
+ * a moment at a time: the relief loads over the network, the two read the
+ * grid at slightly different points, and a jelly on a slope presses half a
+ * unit into it. Any of those is enough for the clamp to push the view up
+ * while the camera pulls it back down - sixty times a second, which is a
+ * screen that moves on its own.
+ *
+ * So the clamp stopped asking where the ground is. All it has to catch is a
+ * view left in the middle of the Moon or out in orbit, and a fixed shell
+ * round the nominal radius does that without ever arguing with a jelly.
+ */
+const ROOM_RELIEF = 12;
 
 export class SceneManager {
   private soundWorld = "";
@@ -80,7 +111,6 @@ export class SceneManager {
     this.pointerInteraction.setEnabled(this.pointerAllowed);
     this.sharedOwners = "";
     this.enterRoom();
-    this.showMap();
     this.growth.clear();
     this.pieces.clear();
     this.pieceVisualizer.update(this.pieces.pieces);
@@ -270,10 +300,13 @@ export class SceneManager {
    */
   private inARoom = false;
   /**
-   * The country under the shared world's floor. The lab is a table, and a
-   * table is not anywhere.
+   * The Moon itself, in a shared room: the ball the jellies stand on.
+   *
+   * The lab's floor is a table, which is a plane and stays one. A room's
+   * floor is a world, and `this.ground` - a `PlaneGeometry` - is taken out
+   * of the scene when one is entered.
    */
-  private floorMap: MoonMap | null = null;
+  private roundGround: RoundGround | null = null;
   /** Whether the camera is held on this client's own jelly. */
   private viewLocked = false;
   private pieceVisualizer!: PieceVisualizer;
@@ -407,11 +440,78 @@ export class SceneManager {
    */
   private clampView(): void {
     const target = this.controls.target;
+
+    if (this.inARoom) {
+      this.clampViewRadially(target);
+      return;
+    }
+
     const limit = this.worldHalfExtent;
 
     target.x = Math.min(limit, Math.max(-limit, target.x));
     target.z = Math.min(limit, Math.max(-limit, target.z));
     target.y = Math.min(limit, Math.max(0, target.y));
+  }
+
+  /**
+   * The same limit on a ball: a height over the ground rather than a box.
+   *
+   * A box is the wrong shape here twice over. The Moon's own surface leaves
+   * it at 173 units from the origin, so a box round the origin either holds
+   * nothing or holds the whole world; and the direction is not something to
+   * clamp at all - every direction is somewhere to stand. Only how far out
+   * the camera is looking is worth holding, and the reason is the old one:
+   * a view left inside the Moon or out in orbit has lost the jellies.
+   */
+  private clampViewRadially(target: THREE.Vector3): void {
+    const far = Math.hypot(target.x, target.y, target.z);
+    // The middle of the Moon is the one point with no direction, so there is
+    // nothing to hold it to: leave it for the next frame, which will have a
+    // jelly to follow.
+    if (!Number.isFinite(far) || far < 1e-6) return;
+
+    const held = Math.min(
+      MOON_SPHERE_RADIUS + ROOM_CEILING + ROOM_RELIEF,
+      Math.max(MOON_SPHERE_RADIUS - ROOM_RELIEF, far),
+    );
+    if (held === far) return;
+
+    const scale = held / far;
+    target.set(target.x * scale, target.y * scale, target.z * scale);
+  }
+
+  /**
+   * Turns the camera's own up out from the middle of the Moon.
+   *
+   * This is the whole of what makes standing on a ball look like standing
+   * on the ground. The orbit controls work in a frame built from the
+   * camera's up, so moving it moves the horizon with the player: the view
+   * tilts and turns about the ground underfoot rather than about the world's
+   * y axis, and the limits that keep the camera above the floor go on
+   * meaning that at every latitude.
+   *
+   * The sun follows for the same reason the shadow box does: both were aimed
+   * at an arena a few units wide round the origin, and the origin here is
+   * the centre of the Moon.
+   */
+  private aimTheRoomsCamera(): void {
+    if (!this.inARoom) return;
+
+    const target = this.controls.target;
+    const far = Math.hypot(target.x, target.y, target.z);
+    if (!Number.isFinite(far) || far < 1e-6) return;
+
+    this.camera.up.set(target.x / far, target.y / far, target.z / far);
+    // The controls build their frame from the camera's up once, when they
+    // are made. See `aimOrbitAxis`: on a ball it has to be rebuilt.
+    aimOrbitAxis(this.controls, this.camera.up);
+
+    if (!this.sun) return;
+    // Over the horizon rather than overhead, so the craters have shadows in
+    // them and there is a terminator somewhere to see.
+    this.sun.position.set(target.x + 400, target.y + 150, target.z + 400);
+    this.sun.target.position.set(target.x, target.y, target.z);
+    this.sun.target.updateMatrixWorld();
   }
 
   private readonly onVisibilityChange = (): void => {
@@ -852,12 +952,11 @@ export class SceneManager {
       // reads as a stutter rather than as a camera.
       this.keepOwnJellyCentred();
       this.clampView();
+      this.aimTheRoomsCamera();
       this.controls.update();
-      // Walking into the next room is what moves the walls; standing in one
-      // costs a key comparison.
-      // Walking into the next room is what redraws the map, as with the
-      // walls: standing in one costs a key comparison.
-      this.floorMap?.draw(this.getViewCentre());
+      // Walking far enough is what redraws the ground under the player;
+      // standing still costs an arc length.
+      this.roundGround?.draw(this.getViewCentre());
       const meshEnd = this.profiling ? performance.now() : 0;
       this.render();
       if (this.profiling) this.frameProfile.add({
@@ -883,7 +982,7 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
-    this.floorMap?.dispose();
+    this.roundGround?.dispose();
     this.sound.dispose();
     this.piano?.dispose();
     this.piano = null;
@@ -995,8 +1094,9 @@ export class SceneManager {
    * is where its camera is, not where its jelly is. Panning away from your
    * own jelly is how you go somewhere else, and leaves the jelly behind.
    */
-  getViewCentre(): { x: number; z: number } {
-    return { x: this.controls.target.x, z: this.controls.target.z };
+  getViewCentre(): { x: number; y: number; z: number } {
+    const target = this.controls.target;
+    return { x: target.x, y: target.y, z: target.z };
   }
 
   /**
@@ -1007,8 +1107,9 @@ export class SceneManager {
    * view is what follows. Averaged over all of them, so a jelly that has
    * divided does not make the camera pick one half.
    */
-  getOwnCentre(): { x: number; z: number } | null {
+  getOwnCentre(): { x: number; y: number; z: number } | null {
     let x = 0;
+    let y = 0;
     let z = 0;
     let counted = 0;
 
@@ -1017,12 +1118,13 @@ export class SceneManager {
 
       for (const particle of body.lattice.getParticles()) {
         x += particle.position.x;
+        y += particle.position.y;
         z += particle.position.z;
         counted++;
       }
     }
 
-    return counted === 0 ? null : { x: x / counted, z: z / counted };
+    return counted === 0 ? null : { x: x / counted, y: y / counted, z: z / counted };
   }
 
   /**
@@ -1032,20 +1134,29 @@ export class SceneManager {
    * a jelly into the next room reads as the view travelling there rather
    * than as the whole scene being rebuilt around the camera.
    */
-  moveViewTo(point: { x: number; z: number }): void {
+  moveViewTo(point: { x: number; y?: number; z: number }): void {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return;
 
+    // Height is the ball's business. On a plane the view sits where it was
+    // put and a client that sends two numbers means the floor; in a room,
+    // which way is up changes from place to place, so a move with no height
+    // in it would drag the camera through the ground.
+    const y = Number.isFinite(point.y) ? point.y as number : this.controls.target.y;
+
     const stepX = point.x - this.controls.target.x;
+    const stepY = y - this.controls.target.y;
     const stepZ = point.z - this.controls.target.z;
 
     this.controls.target.x += stepX;
+    this.controls.target.y += stepY;
     this.controls.target.z += stepZ;
     this.camera.position.x += stepX;
+    this.camera.position.y += stepY;
     this.camera.position.z += stepZ;
 
     // A jelly being dragged must not be yanked along by the view catching up
     // with it: the drag holds the world point it had.
-    this.pointerInteraction.shiftView(stepX, stepZ);
+    this.pointerInteraction.shiftView(stepX, stepZ, stepY);
 
     this.clampView();
     this.controls.update();
@@ -1063,7 +1174,12 @@ export class SceneManager {
 
     const own = this.getOwnCentre();
     if (!own) return;
-    if (Math.hypot(own.x - this.controls.target.x, own.z - this.controls.target.z) < 1e-4) return;
+
+    const target = this.controls.target;
+    const apart = Math.hypot(
+      own.x - target.x, own.y - target.y, own.z - target.z,
+    );
+    if (apart < 1e-4) return;
 
     this.moveViewTo(own);
   }
@@ -1105,6 +1221,8 @@ export class SceneManager {
   }
 
   getViewForward(): { x: number; z: number } {
+    if (this.inARoom) return this.roomViewForward();
+
     const x = this.controls.target.x - this.camera.position.x;
     const z = this.controls.target.z - this.camera.position.z;
     const length = Math.hypot(x, z);
@@ -1113,6 +1231,42 @@ export class SceneManager {
     if (length < 1e-6) return { x: 0, z: -1 };
 
     return { x: x / length, z: z / length };
+  }
+
+  /**
+   * The same direction on a ball, in the terms the room reads.
+   *
+   * The room takes a push as a pair of ground directions - `x` east and `z`
+   * south, which is what the flat map's rows and columns already were - and
+   * works out what that means in the tangent plane where the jelly stands.
+   * So the pair stays the wire format and this is where the camera's heading
+   * is turned into it: the part of where it looks that lies along the ground,
+   * measured against east and south there.
+   */
+  private roomViewForward(): { x: number; z: number } {
+    const target = this.controls.target;
+    const look = new THREE.Vector3(
+      target.x - this.camera.position.x,
+      target.y - this.camera.position.y,
+      target.z - this.camera.position.z,
+    );
+    const frame = basisAt(target.x, target.y, target.z);
+    const up = new THREE.Vector3(frame.up.x, frame.up.y, frame.up.z);
+
+    // Only the part along the ground: looking down at your feet is not a
+    // direction to walk in.
+    look.addScaledVector(up, -look.dot(up));
+    if (look.lengthSq() < 1e-12) return { x: 0, z: -1 };
+    look.normalize();
+
+    const east = look.x * frame.east.x + look.y * frame.east.y + look.z * frame.east.z;
+    // South, because the map's rows run south and `z` has always meant a row.
+    const south = -(look.x * frame.north.x + look.y * frame.north.y
+      + look.z * frame.north.z);
+    const length = Math.hypot(east, south);
+    if (length < 1e-9) return { x: 0, z: -1 };
+
+    return { x: east / length, z: south / length };
   }
 
   /** Whether the jelly at this index belongs to this client in the room. */
@@ -1281,36 +1435,6 @@ export class SceneManager {
    * nine rooms around them is what they can see.
    */
   /**
-   * What is under the map: nothing, past the edge of the map.
-   *
-   * The lab's floor is a table. The shared world's used to be the sea a
-   * country sits in, which is wrong for the Moon - there is no sea, the
-   * ground simply stops - so past the seam and the poles the floor is space.
-   */
-  private spaceUnderTheMap(): void {
-    if (!this.ground) return;
-
-    const material = this.ground.material;
-    if (material instanceof THREE.MeshStandardMaterial) material.color.setHex(SPACE_COLOUR);
-    // Dropped under the deepest ground. The Moon's floor is not a plane any
-    // more: it dips about two and a half units into the maria at the lift it
-    // is drawn with, and a sheet of space left at zero would cut across
-    // every basin and cover the floor the jellies are standing on.
-    this.ground.position.y = -SPACE_DEPTH;
-  }
-
-  private showMap(): void {
-    if (!this.floorMap) {
-      // The names lie flat and the camera looks across them, so they want
-      // every texture sample this machine will give.
-      this.floorMap = new MoonMap(1, this.renderer.capabilities.getMaxAnisotropy());
-      this.scene.add(this.floorMap.group);
-    }
-
-    this.floorMap.draw(this.getViewCentre());
-  }
-
-  /**
    * Turns this scene into a room of the shared world.
    *
    * There used to be a square painted on the floor here, breathing, round
@@ -1322,9 +1446,62 @@ export class SceneManager {
    * `git log` has it if the vanishing ever needs explaining again.
    */
   private enterRoom(): void {
+    if (this.inARoom) return;
     this.inARoom = true;
-    this.spaceUnderTheMap();
+
+    // The flat floor goes, rather than being recoloured and dropped out of
+    // sight. It used to be the sheet of space under a map; the map is a ball
+    // now, and a plane through the middle of a ball cuts it in half.
+    if (this.ground) {
+      this.scene.remove(this.ground);
+      this.ground.geometry.dispose();
+      (this.ground.material as THREE.Material).dispose();
+      this.ground = null;
+    }
     this.setupWalls();
+
+    this.roundGround = new RoundGround();
+    this.scene.add(this.roundGround.group);
+    // The real heights come over the network, so the first frames are a
+    // smooth ball and the ground arrives under the jellies a moment later.
+    void this.roundGround.load();
+
+    // Black sky and no fog. Fog was there to keep a zoomed-out arena from
+    // fading into the background colour; here the background is the sky, and
+    // the thing in the distance is the Moon, which has no haze over it.
+    this.scene.background = new THREE.Color(SPACE_COLOUR);
+    this.scene.fog = null;
+
+    // Far enough to see the whole ball behind the horizon, near enough to
+    // stand next to a jelly.
+    this.camera.near = 0.05;
+    this.camera.far = 4000;
+    this.camera.updateProjectionMatrix();
+    this.controls.maxDistance = ROOM_VIEW_DISTANCE;
+
+    // Standing on the surface, 173 units out: all of this has to be put
+    // somewhere the camera is before the first frame, or it begins inside the
+    // Moon and looks at the dark.
+    //
+    // At the room's own home (`homePlace`), not at the crossing of the
+    // equator and the prime meridian. The room puts a newcomer's jelly at
+    // home, which is twelve units from that crossing - far enough that a
+    // camera aimed there has the jelly off the side of the screen, and the
+    // player sees an empty Moon while the page is told it has a jelly.
+    const home = homePlace();
+    const out = new THREE.Vector3(home.x, home.y ?? 0, home.z).normalize();
+    const up = out.clone();
+    // Somewhere behind and above, which the orbit controls then hold to.
+    const behind = new THREE.Vector3(0, 1, 0).cross(out);
+    if (behind.lengthSq() < 1e-6) behind.set(1, 0, 0);
+    behind.normalize();
+
+    this.controls.target.copy(out).multiplyScalar(MOON_SPHERE_RADIUS + 1);
+    this.camera.up.copy(up);
+    this.camera.position.copy(this.controls.target)
+      .addScaledVector(up, 4).addScaledVector(behind, 6);
+    aimOrbitAxis(this.controls, up);
+    this.controls.update();
   }
 
   private setupGround(): void {
@@ -1376,6 +1553,12 @@ export class SceneManager {
    * from here.
    */
   setWorldHalfExtent(value: number): void {
+    // A room's own size is the Moon's, and everything that used to follow
+    // from this number - the fog, the floor plane, the rim, how far the
+    // camera may go - either does not exist there or is set once when the
+    // room is entered.
+    if (this.inARoom) return;
+
     if (
       !Number.isFinite(value) || value <= 0 || value > MAX_WORLD_HALF_EXTENT
       || value === this.worldHalfExtent

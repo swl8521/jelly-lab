@@ -231,10 +231,11 @@ export class PointerInteraction {
    * sits a little off the cursor until the player moves it, which is a far
    * smaller surprise than the jelly leaping across the new room.
    */
-  shiftView(x: number, z: number): void {
-    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+  shiftView(x: number, z: number, y: number = 0): void {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(y)) return;
 
     this.viewShift.x += x;
+    this.viewShift.y += y;
     this.viewShift.z += z;
   }
 
