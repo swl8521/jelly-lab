@@ -100,6 +100,14 @@ export function createSharedApi(world, options = {}) {
    * a build that cannot encode is better off serving text than nothing.
    */
   const encode = options.encodeSnapshot ?? null;
+  /**
+   * Whether this room will lay out a test keyboard when asked.
+   *
+   * On in development and when previewing a build, off in service. Eighty-
+   * eight morsels is a free meal, and a live room is somewhere other people
+   * are playing; the dev server is where you go to hear every note.
+   */
+  const testing = options.testing ?? false;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -621,6 +629,58 @@ export function createSharedApi(world, options = {}) {
           response.writeHead(held ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 
+        return true;
+      }
+
+      /**
+       * Lays one morsel of every key of the piano beside this client.
+       *
+       * For hearing the whole keyboard in one go. A morsel's note comes from
+       * its id, so the floor a room grows offers whatever notes it happens
+       * to offer, and a note that never sounds cannot be told from one that
+       * never came up. Pressing again lays a clean keyboard.
+       *
+       * Development only, unless whoever runs the room says otherwise with
+       * the admin token: in a room other people are playing in this is a
+       * free meal for whoever gets there first.
+       */
+      if (path === "/api/shared/notes") {
+        const allowed = Boolean(
+          (testing || (adminToken && request.headers["x-jelly-admin"] === adminToken))
+          && world.layEveryNote,
+        );
+
+        // The page asks before it offers the button, so that it is not shown
+        // where pressing it would only be refused.
+        if (request.method === "GET") {
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ allowed }));
+          return true;
+        }
+
+        if (request.method !== "POST") {
+          response.writeHead(405).end();
+          return true;
+        }
+
+        if (!allowed) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        // The same guard every other POST keeps: a request from somebody
+        // else's page is not this player asking for anything.
+        const token = readToken(request);
+        if (!token || !sameOrigin(request, "notes")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        const laid = world.layEveryNote(token);
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify({ laid }));
         return true;
       }
 

@@ -479,6 +479,8 @@ export default function SharedViewer() {
   const said = useRef({ controls: false, crowd: false });
   const [soundOn, setSoundOn] = useState(readSoundPreference);
   const [notesOn, setNotesOn] = useState(readNotePreference);
+  /** Whether this room will lay out a test keyboard. Asked once. */
+  const [notesTest, setNotesTest] = useState(false);
   /**
    * Whether the camera keeps up with this player's own jelly.
    *
@@ -1012,6 +1014,17 @@ export default function SharedViewer() {
    * in a room this page is not being sent. On screen, look there; not on
    * screen, ask the room where it went.
    */
+  useEffect(() => {
+    let gone = false;
+
+    void fetch("/api/shared/notes")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((answer) => { if (!gone) setNotesTest(answer?.allowed === true); })
+      .catch(() => {});
+
+    return () => { gone = true; };
+  }, []);
+
   const goToMine = useCallback(() => {
     const own = scene.current?.getOwnCentre();
     if (own) scene.current?.moveViewTo(own);
@@ -1034,6 +1047,24 @@ export default function SharedViewer() {
     writeNotePreference(next);
     scene.current?.setNotesEnabled(next);
   }, [notesOn]);
+
+  /**
+   * Lays one morsel of every key of the piano in the middle of this room.
+   *
+   * For hearing the whole keyboard in one go, which is the only way to find
+   * out that a note is missing: a morsel's note comes from its id, so a
+   * floor the room grew offers whatever notes it happened to offer. The room
+   * says whether it will do this at all - development yes, a room other
+   * people are playing in no - and the button is only offered where it will.
+   */
+  const layNotes = useCallback(() => {
+    void fetch("/api/shared/notes", {
+      method: "POST",
+      headers: { "x-jelly-action": "notes" },
+    }).then((response) => {
+      if (!response.ok) setError("음 놓기를 이 방은 받지 않아요.");
+    }).catch(() => {});
+  }, []);
 
   const buySize = useCallback(() => { void buy("size", setError); }, []);
   const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
@@ -1143,6 +1174,20 @@ export default function SharedViewer() {
       >
         <NoteIcon on={notesOn} />
       </IconButton>
+      {/* Only where the room will do it. Eighty-eight morsels is a free
+          meal, so a live room refuses and then there is no button. */}
+      {notesTest && (
+        <button
+          type="button"
+          className="buy-button"
+          title="피아노 88건반을 하나씩, 이 방 중앙에 둘러 놓습니다. 다시 누르면 새로 놓습니다."
+          disabled={!connected}
+          onClick={layNotes}
+        >
+          <span className="buy-what">음 88개</span>
+          <span className="buy-price">다시 놓기</span>
+        </button>
+      )}
       {room && mine && <>
         <BuyButton
           what="크기"

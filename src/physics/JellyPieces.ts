@@ -146,6 +146,21 @@ export class JellyPieces {
    * here, in their places, for somebody to come back.
    */
   private readonly dormant = new Map<string, JellyPiece[]>();
+  /**
+   * Morsels put out by hand rather than by a region, and their notes.
+   *
+   * There is one caller: the test that lays a morsel of every piano key
+   * beside you, so every note can be heard in one go. They are kept apart
+   * from the regions on purpose. A region owns a count of morsels and
+   * scatters whatever notes fall out of the ids, so eighty-eight chosen
+   * notes are neither something it can place nor something it would leave
+   * standing - the next stocking would trim them back to the region's quota.
+   *
+   * So `stock` steps over these, and `heldIn` does not count them: a room's
+   * own floor is a thing it grows back on its own clock, and that clock must
+   * not read a hand-laid pile as a floor it has already grown.
+   */
+  private readonly laid = new Set<number>();
   private nextId = 1;
 
   constructor(options: JellyPiecesOptions = {}) {
@@ -222,6 +237,7 @@ export class JellyPieces {
 
     for (let i = this.live.length - 1; i >= 0; i--) {
       const piece = this.live[i];
+      if (this.laid.has(piece.id)) continue;
       const was = this.regionById.get(piece.id) ?? "";
       if (offered.has(was)) continue;
 
@@ -297,6 +313,59 @@ export class JellyPieces {
     this.live.length = 0;
     this.regionById.clear();
     this.dormant.clear();
+    this.laid.clear();
+  }
+
+  /**
+   * Puts out one morsel of a chosen note, lying on the ground at a place.
+   *
+   * `up` is which way is out of the ground there, so the morsel rests on it
+   * by its own radius - the same lift a region's own morsels are given, and
+   * the reason this takes a direction rather than a height.
+   *
+   * It belongs to no region. See `laid`: it stays until it is eaten or until
+   * `clearLaid`, and the rooms' own floors go on as if it were not there.
+   */
+  layNote(
+    at: { x: number; y: number; z: number },
+    up: { x: number; y: number; z: number },
+    note: number,
+    tier: number = 1,
+  ): number | null {
+    if (![at.x, at.y, at.z, up.x, up.y, up.z].every(Number.isFinite)) return null;
+    if (!Number.isFinite(note)) return null;
+
+    const held = Math.min(this.tiers, Math.max(1, Math.round(tier)));
+    const lift = this.radiusOf(held);
+    const id = this.nextId++;
+
+    this.live.push({
+      id,
+      x: at.x + up.x * lift,
+      y: at.y + up.y * lift,
+      z: at.z + up.z * lift,
+      tier: held,
+      note: Math.round(note),
+    });
+    this.laid.add(id);
+
+    return id;
+  }
+
+  /** Takes away the hand-laid morsels still standing. */
+  clearLaid(): number {
+    let gone = 0;
+
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      if (!this.laid.has(this.live[i].id)) continue;
+      this.laid.delete(this.live[i].id);
+      this.live.splice(i, 1);
+      gone++;
+    }
+    // Any left in the set were eaten; nothing holds their ids now.
+    this.laid.clear();
+
+    return gone;
   }
 
   /**
@@ -310,7 +379,10 @@ export class JellyPieces {
    */
   heldIn(key: string): number {
     let held = this.dormant.get(key)?.length ?? 0;
-    for (const piece of this.live) if (this.regionById.get(piece.id) === key) held++;
+    for (const piece of this.live) {
+      if (this.laid.has(piece.id)) continue;
+      if (this.regionById.get(piece.id) === key) held++;
+    }
 
     return held;
   }
@@ -342,6 +414,7 @@ export class JellyPieces {
 
       this.live.splice(i, 1);
       this.regionById.delete(piece.id);
+      this.laid.delete(piece.id);
       // What it was worth goes with it: a body that ate a fourfold morsel
       // grows four times as much as one that ate the smallest.
       fed.push({ bodyId: eater, tier: piece.tier });

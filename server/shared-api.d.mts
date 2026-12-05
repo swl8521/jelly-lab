@@ -43,7 +43,16 @@ export function createSharedApi(
     /** What this client has to spend. Optional: an older room has no coins. */
     wallet?(token: string): { coins: number; speed: number };
     goTo?(token: string, code: string): boolean;
-    whereIsJelly?(token: string): { x: number; z: number } | null;
+    /**
+     * Where this client's jelly is. All three coordinates: the page points
+     * its camera at it, and on a ball no pair of them says where that is.
+     */
+    whereIsJelly?(token: string): { x: number; y: number; z: number } | null;
+    /**
+     * Lays one morsel of every key of the piano beside this client, and says
+     * how many. Optional: only a room that knows the piano has notes to lay.
+     */
+    layEveryNote?(token: string): number;
     visitedPage?(
       token: string,
       from: number,
@@ -61,7 +70,7 @@ export function createSharedApi(
      * Where this client is looking, which is the region it is in. A watcher
      * and its jelly need not be in the same place.
      */
-    setView(token: string, point: { x: number; z: number }): boolean;
+    setView(token: string, point: { x: number; y?: number; z: number }): boolean;
     /** Forgets a gone client's view. Optional: an older room has none. */
     clearView?(token: string): void;
   },
@@ -74,6 +83,12 @@ export function createSharedApi(
     abandonMs?: number;
     /** Turns a snapshot into bytes. Without it there is no socket transport. */
     encodeSnapshot?: (snapshot: never) => Uint8Array;
+    /**
+     * Whether this room will lay out a test keyboard when asked. Off unless
+     * said: eighty-eight morsels is a free meal, and a room other people are
+     * playing in is not the place for one.
+     */
+    testing?: boolean;
   },
 ): {
   handle(request: IncomingMessage, response: ServerResponse): boolean;

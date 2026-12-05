@@ -30,7 +30,12 @@ export default defineConfig({
       // The floor is the Moon in development too, or a crater a player can
       // see but not fall into would only ever be found in production.
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
-      const api = createSharedApi(new SharedWorld({ ground: ground ?? undefined }), { encodeSnapshot });
+      // `testing` opens the "lay out every note" button, which is a free
+      // meal and so is not offered in service.
+      const api = createSharedApi(
+        new SharedWorld({ ground: ground ?? undefined }),
+        { encodeSnapshot, testing: true },
+      );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
       });
@@ -45,7 +50,10 @@ export default defineConfig({
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
       const { SharedWorld, encodeSnapshot, roundGroundFrom } = await import(runtime);
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
-      const api = createSharedApi(new SharedWorld({ ground: ground ?? undefined }), { encodeSnapshot });
+      const api = createSharedApi(
+        new SharedWorld({ ground: ground ?? undefined }),
+        { encodeSnapshot, testing: true },
+      );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
       });

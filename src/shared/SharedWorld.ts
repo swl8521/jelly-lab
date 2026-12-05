@@ -136,6 +136,16 @@ export const IDLE_MS = 5 * 60 * 1000;
 
 const SPAWN_SPACING = 1.2;
 
+/**
+ * How far apart the morsels of `layEveryNote` are laid, in units.
+ *
+ * Wider than a jelly can eat from, which is its own width plus the morsel's -
+ * under a unit. At this spacing eighty-eight of them reach six and a half
+ * units out, which keeps the whole keyboard inside a room sixteen wide
+ * whichever way it is laid.
+ */
+const NOTE_TEST_SPACING = 1.3;
+
 /** Where a client with nowhere of its own is shown. See `homePlace`. */
 const MIDDLE: Place = homePlace();
 
@@ -970,6 +980,64 @@ export class SharedWorld {
     // All three, because the page uses this to point its camera at the
     // jelly, and on a ball no pair of coordinates says where that is.
     return { x: middle.x, y: middle.y, z: middle.z };
+  }
+
+  /**
+   * Lays one morsel of every key of the piano round this client.
+   *
+   * For hearing the whole keyboard in one go, which is the only way to find
+   * out whether a note is missing: a morsel's note is drawn from its id, so
+   * the floor a room grows on its own offers whatever notes it happens to
+   * offer, and a note that never sounds is indistinguishable from a note
+   * that never came up.
+   *
+   * Lowest at the middle and rising outward, in rings far enough apart to be
+   * eaten one at a time: the whole thing is then a scale a player walks out
+   * along. Anything laid by an earlier press goes first, so pressing again
+   * gives a clean keyboard rather than a heap.
+   *
+   * Round the **middle of the room** this client is in, not round the client
+   * itself. A room sends its own floor and three units past its boundary
+   * (`ROOM_OVERLAP`), so a keyboard laid round somebody standing at a room's
+   * edge would have a third of its keys off the end of what that player is
+   * sent - which is the one thing this is for. From the middle it is always
+   * whole, and at worst a short walk away inside the room they are already
+   * standing in.
+   *
+   * These belong to no room (see `JellyPieces.laid`), so the floors the room
+   * grows on its own clock carry on as if this had not happened.
+   */
+  layEveryNote(token: string): number {
+    const middle = this.partition.centreOf(this.cellKeyOf(token));
+    const at = this.round.placeOf(middle.x, middle.y ?? 0, middle.z);
+    const from = this.round.surfaceAt(at.lat, at.lon);
+
+    this.pieces.clearLaid();
+    let laid = 0;
+
+    for (let ring = 1; laid < PIANO_KEYS; ring++) {
+      const radius = ring * NOTE_TEST_SPACING;
+      const around = Math.max(6, Math.round((2 * Math.PI * radius) / NOTE_TEST_SPACING));
+
+      for (let step = 0; step < around && laid < PIANO_KEYS; step++) {
+        const angle = (2 * Math.PI * step) / around;
+        const ground = this.round.stepFrom(
+          from, radius * Math.cos(angle), radius * Math.sin(angle),
+        );
+
+        if (this.pieces.layNote(
+          ground, this.round.up(ground.x, ground.y, ground.z), laid,
+        ) !== null) {
+          laid++;
+        }
+      }
+    }
+
+    // The ones just laid are in rooms nobody said they were watching, so
+    // they would not be sent until the next time somebody moved.
+    this.restock();
+
+    return laid;
   }
 
   /** What this client has to spend, and what it has bought. */

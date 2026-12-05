@@ -691,3 +691,52 @@ it("sends everyone in the default room the same whole world", async () => {
   await firstReader.cancel();
   await secondReader.cancel();
 }, 10000);
+
+it("lays out the whole keyboard where the room is a testing one", async () => {
+  // For hearing every note in one go: a morsel's note comes from its id, so
+  // a floor the room grew offers whatever notes it happened to offer, and a
+  // note that never sounds cannot be told from one that never came up.
+  const base = await start({ testing: true });
+
+  const asked = await fetch(`${base}/api/shared/notes`);
+  expect(await asked.json()).toEqual({ allowed: true });
+
+  const stream = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(stream);
+
+  const laid = await fetch(`${base}/api/shared/notes`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "notes" },
+  });
+
+  expect(laid.status).toBe(200);
+  expect(await laid.json()).toEqual({ laid: 88 });
+
+  // Not from somebody else's page, like every other action.
+  const forged = await fetch(`${base}/api/shared/notes`, {
+    method: "POST",
+    headers: { cookie },
+  });
+  expect(forged.status).toBe(403);
+
+  await stream.body.cancel();
+});
+
+it("refuses it in a room people are playing in", async () => {
+  // Eighty-eight morsels is a free meal. The page asks first, so that it
+  // does not offer a button whose only answer is no.
+  const base = await start();
+
+  const asked = await fetch(`${base}/api/shared/notes`);
+  expect(await asked.json()).toEqual({ allowed: false });
+
+  const stream = await fetch(`${base}/api/shared/events`);
+  const refused = await fetch(`${base}/api/shared/notes`, {
+    method: "POST",
+    headers: { cookie: cookieOf(stream), "x-jelly-action": "notes" },
+  });
+
+  expect(refused.status).toBe(403);
+
+  await stream.body.cancel();
+});
