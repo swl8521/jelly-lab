@@ -92,6 +92,14 @@ function textureFor(key: number, sounded: boolean): THREE.CanvasTexture | null {
     // the letters, which is what a mipmap of text looks like.
     made.generateMipmaps = false;
     made.minFilter = THREE.LinearFilter;
+    // And not premultiplied, unlike a floor name. A label fades out by its
+    // material's opacity, and opacity scales the alpha alone - premultiplied
+    // blending wants the colour scaled with it, so a fading label kept full
+    // colour against falling alpha and went additive: a white ghost in the
+    // last moments of every note. Straight alpha fades the way the shader
+    // expects, and the fringe premultiplying was for came from the mipmaps
+    // that are off above.
+    made.premultiplyAlpha = false;
     made.needsUpdate = true;
   }
 
@@ -119,10 +127,6 @@ export class NoteLabels {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
-      // The texture is uploaded premultiplied, so the blend has to be told:
-      // left to the plain one, the colour is multiplied by its own alpha
-      // twice and every soft edge of a letter is traced in grey.
-      premultipliedAlpha: true,
       // Over the ground and over the jellies: the label is a readout, and one
       // hidden behind the jelly that just ate is a readout nobody can use.
       depthTest: false,
