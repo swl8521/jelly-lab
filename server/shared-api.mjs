@@ -100,14 +100,6 @@ export function createSharedApi(world, options = {}) {
    * a build that cannot encode is better off serving text than nothing.
    */
   const encode = options.encodeSnapshot ?? null;
-  /**
-   * Whether this room will lay out a test keyboard when asked.
-   *
-   * On in development and when previewing a build, off in service. Eighty-
-   * eight morsels is a free meal, and a live room is somewhere other people
-   * are playing; the dev server is where you go to hear every note.
-   */
-  const testing = options.testing ?? false;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -686,10 +678,11 @@ export function createSharedApi(world, options = {}) {
        * free meal for whoever gets there first.
        */
       if (path === "/api/shared/notes") {
-        const allowed = Boolean(
-          (testing || (adminToken && request.headers["x-jelly-admin"] === adminToken))
-          && world.layTest && world.endTest,
-        );
+        // Every room will do it: play mode is something a player turns on,
+        // not something a room is built as. Only a world that cannot lay
+        // notes at all says no, and that is a stub's answer rather than a
+        // room's refusal.
+        const allowed = Boolean(world.layTest && world.endTest);
 
         // The page asks before it offers the button, so that it is not shown
         // where pressing it would only be refused. It is told what is laid

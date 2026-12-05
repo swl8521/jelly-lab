@@ -102,12 +102,6 @@ export function createSharedApi(
     abandonMs?: number;
     /** Turns a snapshot into bytes. Without it there is no socket transport. */
     encodeSnapshot?: (snapshot: never) => Uint8Array;
-    /**
-     * Whether this room will lay out a test keyboard when asked. Off unless
-     * said: eighty-eight morsels is a free meal, and a room other people are
-     * playing in is not the place for one.
-     */
-    testing?: boolean;
   },
 ): {
   handle(request: IncomingMessage, response: ServerResponse): boolean;

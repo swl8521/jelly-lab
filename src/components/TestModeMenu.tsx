@@ -33,14 +33,14 @@ export const TestModeMenu = memo(function TestModeMenu(
   return (
     <>
       <div className="context-backdrop" onPointerDown={onClose} />
-      <div className="test-menu" role="dialog" aria-modal="true" aria-label="테스트 모드">
+      <div className="test-menu" role="dialog" aria-modal="true" aria-label="연주 모드">
         <div className="test-menu-head">
-          <h2>테스트 모드</h2>
+          <h2>연주 모드</h2>
           <button
             type="button"
             className="visited-close"
             onClick={onClose}
-            aria-label="테스트 모드 닫기"
+            aria-label="연주 모드 닫기"
           >
             <CloseIcon />
           </button>
@@ -77,7 +77,7 @@ export const TestModeMenu = memo(function TestModeMenu(
           disabled={disabled || laid === null}
           onClick={onEnd}
         >
-          테스트 모드 끄기
+          연주 모드 끄기
         </button>
       </div>
     </>

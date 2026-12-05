@@ -725,11 +725,11 @@ it("sends everyone in the default room the same whole world", async () => {
   await secondReader.cancel();
 }, 10000);
 
-it("lays out a test where the room is a testing one, and takes it away", async () => {
+it("lays out chosen notes in any room, and takes them away", async () => {
   // For hearing chosen notes: a morsel's note comes from its id, so a floor
   // the room grew offers whatever notes it happened to offer, and a note
   // that never sounds cannot be told from one that never came up.
-  const base = await start({ testing: true });
+  const base = await start();
 
   const asked = await fetch(`${base}/api/shared/notes`);
   expect(await asked.json()).toEqual({ allowed: true, laid: null, back: false });
@@ -788,11 +788,17 @@ it("lays out a test where the room is a testing one, and takes it away", async (
   await stream.body.cancel();
 });
 
-it("refuses it in a room people are playing in", async () => {
-  // A floor of chosen notes is a free meal, and the mode stops the room
-  // growing its own food for everybody in it. The page asks first, so that it
-  // does not offer a button whose only answer is no.
-  const base = await start();
+it("says no only where the room cannot lay notes at all", async () => {
+  // Play mode is something a player turns on, so no room refuses it. What a
+  // room can still say is that it has no way to lay a note - an older or
+  // narrower world than this one. The page asks first, so that it does not
+  // offer a button whose only answer is no.
+  const world = new SharedWorld();
+  // Shadowed rather than deleted: they are the class's own methods, so an
+  // own property of the one room is what makes this room the narrower one.
+  Object.defineProperty(world, "layTest", { value: undefined });
+  Object.defineProperty(world, "endTest", { value: undefined });
+  const base = await start(undefined, world);
 
   const asked = await fetch(`${base}/api/shared/notes`);
   expect(await asked.json()).toEqual({ allowed: false, laid: null, back: false });

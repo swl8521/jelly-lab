@@ -1225,7 +1225,7 @@ export default function SharedViewer() {
       body: JSON.stringify({}),
     }).then((response) => {
       if (!response.ok) {
-        setError("테스트 모드를 끄지 못했어요.");
+        setError("연주 모드를 끄지 못했어요.");
         return;
       }
       setTestLaid(null);
@@ -1387,8 +1387,9 @@ export default function SharedViewer() {
       >
         <ShapeIcon ball={shape === "ball"} />
       </IconButton>
-      {/* Only where the room will do it. A floor of chosen notes is a free
-          meal, so a live room refuses and then there is no button. */}
+      {/* In every room now: play mode is something a player turns on. The
+          probe is still asked, so a build whose room cannot lay notes at all
+          does not offer a button that only fails. */}
       {notesTest && (
         <button
           type="button"
@@ -1397,7 +1398,7 @@ export default function SharedViewer() {
           disabled={!connected}
           onClick={openTest}
         >
-          <span className="buy-what">테스트 모드</span>
+          <span className="buy-what">연주 모드</span>
           <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
         </button>
       )}
