@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { viewToReport } from "./cameraFollow";
-import { AOI_CELL_SIZE } from "./aoi";
+import { SPHERE_CELL_SIZE } from "./sphereCells";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
 
-const HERE = { x: 0, z: 0 };
-const NEXT_ROOM = { x: AOI_CELL_SIZE, z: 0 };
+const HERE = { x: 0, y: 0, z: MOON_SPHERE_RADIUS };
+const NEXT_ROOM = { x: SPHERE_CELL_SIZE, y: 0, z: MOON_SPHERE_RADIUS };
 
 describe("which place the room is told this client is at", () => {
   it("is the jelly's, not the camera's", () => {
@@ -15,6 +16,6 @@ describe("which place the room is told this client is at", () => {
 
   it("is the camera's while this client has no jelly", () => {
     expect(viewToReport(HERE, null)).toEqual(HERE);
-    expect(viewToReport(HERE, { x: Number.NaN, z: 0 })).toEqual(HERE);
+    expect(viewToReport(HERE, { x: Number.NaN, y: 0, z: 0 })).toEqual(HERE);
   });
 });

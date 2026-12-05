@@ -126,22 +126,3 @@ function middleOfKey(key: string, size: number): [number, number] {
   const cell = cellOf(key, size);
   return [(cell.minX + cell.maxX) / 2, (cell.minZ + cell.maxZ) / 2];
 }
-
-/**
- * Whether a viewer that has moved here is worth telling the room about.
- *
- * The room only uses a view to pick a region, so a camera drifting inside
- * one region is nothing it needs to hear: this reports a crossing into
- * another cell, and nothing else. Sending every small pan would be a message
- * every frame to say nothing has changed.
- */
-export function hasLeftCell(
-  reported: { x: number; z: number } | null,
-  now: { x: number; z: number },
-  size: number = AOI_CELL_SIZE,
-): boolean {
-  if (!Number.isFinite(now.x) || !Number.isFinite(now.z)) return false;
-  if (!reported) return true;
-
-  return cellKeyOf(reported.x, reported.z, size) !== cellKeyOf(now.x, now.z, size);
-}

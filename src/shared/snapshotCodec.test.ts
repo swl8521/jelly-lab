@@ -5,7 +5,7 @@ import {
   decodeSnapshot, encodeSnapshot,
 } from "./snapshotCodec";
 import { createWorldBounds } from "../physics/WorldBounds";
-import { cellKeyOf } from "./aoi";
+import { HOME, HOME_ROOM } from "./roundTesting";
 
 /** A room that has been running, so the snapshot is not all round numbers. */
 function room(): SharedWorld {
@@ -206,9 +206,9 @@ describe("bytes that are not a snapshot", () => {
 
 it("carries the room's own code, and refuses a message from a newer format", () => {
   const world = new SharedWorld({ random: () => 0.5 });
-  world.setView("mine", { x: 0, z: 0 });
+  world.setView("mine", HOME);
   world.addJelly("mine");
-  const here = cellKeyOf(0, 0);
+  const here = HOME_ROOM;
 
   const sent = [...world.snapshotsByCell([here]).values()][0] as SharedSnapshot;
   const read = decodeSnapshot(encodeSnapshot(sent));

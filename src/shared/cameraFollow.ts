@@ -17,12 +17,18 @@
  * The camera's own place is the answer only while this client has no jelly,
  * which is also the only time it is free to go anywhere.
  */
+/**
+ * Three numbers rather than two, because the floor is a ball. On a plane a
+ * place is where it is on the floor; on a ball, which room a point is in is
+ * a direction from the middle of the Moon, and two of the three coordinates
+ * do not give one.
+ */
 export function viewToReport(
-  view: { x: number; z: number },
-  own: { x: number; z: number } | null,
-): { x: number; z: number } {
+  view: { x: number; y: number; z: number },
+  own: { x: number; y: number; z: number } | null,
+): { x: number; y: number; z: number } {
   if (!own) return view;
-  if (!Number.isFinite(own.x) || !Number.isFinite(own.z)) return view;
+  if (![own.x, own.y, own.z].every(Number.isFinite)) return view;
 
   return own;
 }

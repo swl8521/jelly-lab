@@ -26,12 +26,26 @@ function speedOf(world: SharedWorld, bodyId: string): number {
 /** How fast this body is going up. */
 function riseOf(world: SharedWorld, bodyId: string): number {
   const internal = world as unknown as {
-    session: { simulation: { bodies: { bodyId: string; lattice: { getParticles(): { velocity: { y: number } }[] } }[] } };
+    session: { simulation: { bodies: {
+      bodyId: string;
+      lattice: { getParticles(): {
+        position: { x: number; y: number; z: number };
+        velocity: { x: number; y: number; z: number };
+      }[] };
+    }[] } };
   };
   const body = internal.session.simulation.bodies.find((one) => one.bodyId === bodyId);
   if (!body) return 0;
 
-  return Math.max(...body.lattice.getParticles().map((particle) => particle.velocity.y));
+  // Away from the Moon's centre, which is the only "up" there is: +y is up
+  // only where you happen to be standing on the north pole.
+  return Math.max(...body.lattice.getParticles().map((particle) => {
+    const at = particle.position;
+    const far = Math.hypot(at.x, at.y, at.z) || 1;
+    const speed = particle.velocity;
+
+    return (speed.x * at.x + speed.y * at.y + speed.z * at.z) / far;
+  }));
 }
 
 describe("the one jelly a client is moving", () => {

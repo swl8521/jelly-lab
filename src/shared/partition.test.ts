@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell } from "./aoi";
-import { flatPartition, isWithinRoom, spherePartition } from "./partition";
+import { flatPartition, hasLeftRoom, isWithinRoom, spherePartition } from "./partition";
 import { bandCount, columnCount, sphereCellCount, groundDistance } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, latLonOf } from "../world/moon";
 
@@ -149,5 +149,36 @@ describe("the ball, through the partition", () => {
     // Thirty degrees of longitude from the middle of a polar room is still
     // the same room: the cap is a ring of three, not a sliver.
     expect(west === key || ball.within(key, 24).includes(west)).toBe(true);
+  });
+});
+
+describe("telling the room a viewer has moved", () => {
+  const home = { x: 0, y: 0, z: MOON_SPHERE_RADIUS };
+
+  it("says so on the first look, before anything has been reported", () => {
+    expect(hasLeftRoom(null, home)).toBe(true);
+  });
+
+  it("stays quiet while the camera drifts inside one room", () => {
+    // A step of a unit on a sixteen-unit room, and the same place a little
+    // higher off the ground: neither changes which room is being watched,
+    // and a message four times a second to say so is a message for nothing.
+    expect(hasLeftRoom(home, { x: 1, y: 0, z: MOON_SPHERE_RADIUS })).toBe(false);
+    expect(hasLeftRoom(home, { x: 0, y: 0, z: MOON_SPHERE_RADIUS + 5 })).toBe(false);
+  });
+
+  it("speaks up when the camera crosses into another room", () => {
+    const rooms = spherePartition();
+    const away = { x: 0, y: 0, z: -MOON_SPHERE_RADIUS };
+
+    expect(rooms.keyOf(away)).not.toBe(rooms.keyOf(home));
+    expect(hasLeftRoom(home, away)).toBe(true);
+  });
+
+  it("says nothing about a camera that has gone nowhere real", () => {
+    // Worth refusing here rather than sending the room a point it will only
+    // refuse itself.
+    expect(hasLeftRoom(home, { x: Number.NaN, y: 0, z: 0 })).toBe(false);
+    expect(hasLeftRoom(null, { x: Number.POSITIVE_INFINITY, y: 0, z: 0 })).toBe(false);
   });
 });

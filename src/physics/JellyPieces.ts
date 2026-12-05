@@ -87,6 +87,31 @@ export interface MorselRegion {
    * recovers on its own clock, which no amount of floor area can say.
    */
   readonly quota?: number;
+  /**
+   * Where in this region a morsel lands, when a box of the plane cannot say.
+   *
+   * The shared room's floor is the Moon as a ball, and a ball has no
+   * rectangle of `x` and `z` to scatter food over: a region there is a patch
+   * of the surface, and only it knows how to pick a place on itself and how
+   * high its own ground is. Given one, the four edges above are ignored and
+   * this is asked instead.
+   *
+   * It answers with a point *on* the ground and which way is up there; the
+   * morsel is then lifted by its own radius, exactly as a flat one is, so
+   * how a morsel rests on the floor stays in one place. Asked once per
+   * morsel and before the worth is rolled, which is the order the plane has
+   * always drawn in - place, then worth.
+   *
+   * Left out everywhere else, which is the plane: the box is the whole of
+   * what a flat region needs.
+   */
+  readonly place?: (random: () => number) => {
+    x: number;
+    y: number;
+    z: number;
+    /** Which way is up at that point, as a unit vector. */
+    up: { x: number; y: number; z: number };
+  };
 }
 
 /**
@@ -246,12 +271,23 @@ export class JellyPieces {
 
       for (let out = held.get(region.key) ?? 0; out < quota; out++) {
         const id = this.nextId++;
-        const x = region.minX + this.random() * wide;
-        const z = region.minZ + this.random() * deep;
+        // Place, then worth, in that order - the sequence the plane has
+        // always drawn in, so a region that places its own morsels does not
+        // shift the rolls of a seeded room.
+        const ground = region.place?.(this.random);
+        const x = ground ? ground.x : region.minX + this.random() * wide;
+        const z = ground ? ground.z : region.minZ + this.random() * deep;
         const tier = this.rollTier();
-        this.live.push({
-          id, x, y: this.restingOn(x, z, tier), z, tier, note: keyForId(id),
-        });
+        const lift = this.radiusOf(tier);
+        const at = ground
+          ? {
+            x: ground.x + ground.up.x * lift,
+            y: ground.y + ground.up.y * lift,
+            z: ground.z + ground.up.z * lift,
+          }
+          : { x, y: this.restingOn(x, z, tier), z };
+
+        this.live.push({ id, x: at.x, y: at.y, z: at.z, tier, note: keyForId(id) });
         this.regionById.set(id, region.key);
       }
     }

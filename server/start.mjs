@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { createStaticServer } from "./static-server.mjs";
 import { createSharedApi } from "./shared-api.mjs";
 import { readMoonGround } from "./moon-ground.mjs";
-import { SharedWorld, encodeSnapshot, groundFrom, IDLE_MS } from "../dist-ssr/SharedWorld.js";
+import { SharedWorld, encodeSnapshot, roundGroundFrom, IDLE_MS } from "../dist-ssr/SharedWorld.js";
 
 const root = resolve(process.env.STATIC_ROOT ?? "dist");
 const port = Number(process.env.PORT ?? 3200);
@@ -14,7 +14,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 // The page tells the player why their jelly went, so both sides count the
 // same five minutes.
 // 바닥이 달 지형이므로, 물리가 쓸 고도 격자를 세우기 전에 읽어 둔다.
-const ground = await readMoonGround(root, groundFrom);
+const ground = await readMoonGround(root, roundGroundFrom);
 const api = createSharedApi(
   new SharedWorld({ ground: ground ?? undefined }),
   { encodeSnapshot, abandonMs: IDLE_MS },

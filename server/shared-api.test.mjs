@@ -2,7 +2,9 @@ import { afterEach, expect, it } from "vitest";
 import { createServer } from "node:http";
 import { createSharedApi } from "./shared-api.mjs";
 import { SharedWorld } from "../src/shared/SharedWorld";
-import { createWorldBounds, SHARED_ROOM_HALF_EXTENT } from "../src/physics/WorldBounds";
+import { createWorldBounds } from "../src/physics/WorldBounds";
+import { MOON_SPHERE_RADIUS } from "../src/world/moon";
+import { above } from "../src/shared/roundTesting";
 import { cellKeyOf } from "../src/shared/aoi";
 
 let server;
@@ -472,20 +474,21 @@ it("hands out the rooms a client has been in, a page at a time", async () => {
   const base = await start();
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
 
-  const look = (x, z) => fetch(`${base}/api/shared/view`, {
+  // Three rooms of the Moon, by the longitude of the place being looked at.
+  const look = (lon) => fetch(`${base}/api/shared/view`, {
     method: "POST",
     headers: { cookie, "x-jelly-action": "view", "content-type": "application/json" },
-    body: JSON.stringify({ x, z }),
+    body: JSON.stringify(above(0, lon, 2)),
   });
   const page = async (query = "") => (await fetch(
     `${base}/api/shared/visited${query}`,
     { headers: { cookie } },
   )).json();
 
-  // The nine rooms the world starts with are a row of three each way.
-  expect((await look(0, 0)).status).toBe(204);
-  expect((await look(16, 0)).status).toBe(204);
-  expect((await look(-16, 0)).status).toBe(204);
+  // Three rooms along the equator, made as the client looks into them.
+  expect((await look(0)).status).toBe(204);
+  expect((await look(6)).status).toBe(204);
+  expect((await look(-6)).status).toBe(204);
 
   const first = await page();
   expect(first.total).toBe(3);
@@ -566,9 +569,10 @@ it("says how many rooms the world is made of", async () => {
 
   const told = await (await fetch(`${base}/api/shared/rooms`)).json();
 
-  // Nine to begin with, as the world was asked to start with.
-  expect(told.rooms).toBe(9);
-  expect(told.halfExtent).toBe(SHARED_ROOM_HALF_EXTENT);
+  // None to begin with: the floor is the whole Moon, and a room is made when
+  // somebody looks into it. See docs/SPHERE_MOON.md.
+  expect(told.rooms).toBe(0);
+  expect(told.halfExtent).toBeGreaterThan(MOON_SPHERE_RADIUS);
   expect(told.jellies).toBe(0);
 });
 

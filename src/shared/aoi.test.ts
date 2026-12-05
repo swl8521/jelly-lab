@@ -5,7 +5,6 @@ import {
   cellOf,
   cellsWithinInterest,
   distanceToCell,
-  hasLeftCell,
   isWithinInterest,
 } from "./aoi";
 import { DEFAULT_INTEREST_RADIUS } from "../physics/WorldBounds";
@@ -57,28 +56,6 @@ describe("what a cell is interested in", () => {
     const corner = cellOf(cellKeyOf(-7, -7));
 
     expect(isWithinInterest(corner, 7, 7, DEFAULT_INTEREST_RADIUS)).toBe(true);
-  });
-});
-
-describe("telling the room a viewer has moved", () => {
-  it("says so on the first look, before anything has been reported", () => {
-    expect(hasLeftCell(null, { x: 0, z: 0 })).toBe(true);
-  });
-
-  it("stays quiet while the camera drifts inside one region", () => {
-    expect(hasLeftCell({ x: 1, z: 1 }, { x: 2, z: 2 })).toBe(false);
-  });
-
-  it("speaks up when the camera crosses into another region", () => {
-    expect(hasLeftCell({ x: 1, z: 1 }, { x: 1 + AOI_CELL_SIZE, z: 1 })).toBe(true);
-    expect(hasLeftCell({ x: 1, z: 1 }, { x: 1, z: 1 - AOI_CELL_SIZE })).toBe(true);
-  });
-
-  it("says nothing about a camera that has gone nowhere real", () => {
-    // Worth refusing here rather than sending the room a point it will only
-    // refuse itself.
-    expect(hasLeftCell({ x: 1, z: 1 }, { x: Number.NaN, z: 0 })).toBe(false);
-    expect(hasLeftCell(null, { x: Number.POSITIVE_INFINITY, z: 0 })).toBe(false);
   });
 });
 

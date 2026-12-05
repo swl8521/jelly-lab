@@ -2,30 +2,53 @@ import { describe, expect, it } from "vitest";
 import {
   COLOR_PRICE, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, SharedWorld,
 } from "./SharedWorld";
-import { createWorldBounds } from "../physics/WorldBounds";
+import { Rooms } from "./Rooms";
+import { RoundRoom } from "./roundRoom";
+import { eatSomething, settle } from "./roundTesting";
 
-/** A room with every morsel under the first jelly, so eating is certain. */
-const ARENA = createWorldBounds(7);
-const ON_THE_FIRST_JELLY = { x: 2, z: 0 };
+/** Puts coins in a client's purse without it having to go and eat. */
+function paid(world: SharedWorld, token: string, coins: number): void {
+  (world as unknown as { coinsByClient: Map<string, number> })
+    .coinsByClient.set(token, coins);
+}
 
-/** Places every morsel on the same spot. */
-function placing(at: { x: number; z: number }): () => number {
-  const rolls = [(at.x + 5) / 10, (at.z + 5) / 10, 0];
+/**
+ * Every morsel in one corner of the room, and every one of them worth four.
+ *
+ * The three draws a morsel takes are where it lies in latitude, where it
+ * lies in longitude, and what it is worth. All at the corner, so the pile is
+ * a good walk from the middle where a newcomer stands, and all worth four so
+ * that one pile is enough to pay for everything on offer.
+ */
+function piledUp(): () => number {
+  const rolls = [0, 0, 0.99];
   let i = 0;
   return () => rolls[i++ % rolls.length];
 }
 
-/** A room where this client's jelly is standing on the food. */
+/** A room with a floor of nineteen morsels and this client's jelly in it. */
 function feeding(): SharedWorld {
-  const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
+  const world = new SharedWorld({
+    random: piledUp(),
+    rooms: new Rooms({ random: () => 0.9 }),
+  });
   world.addJelly("mine");
+  settle(world, 1);
+
   return world;
 }
 
-/** Runs until this client has at least this many coins. */
+/**
+ * Walks the jelly onto the pile until this client has this many coins.
+ *
+ * The food used to be put under the jelly instead, by draws that came out as
+ * the coordinates of the place it stood. A region of a ball is no box of `x`
+ * and `z`, so the jelly goes to the food - which is what a player does.
+ */
 function earn(world: SharedWorld, coins: number): void {
-  for (let i = 0; i < 60 * 60 && world.wallet("mine").coins < coins; i++) {
-    world.advance(1 / 60);
+  for (let round = 0; round < 12 && world.wallet("mine").coins < coins; round++) {
+    if (eatSomething(world, "mine", 4) === null) break;
+    settle(world, 0.5);
   }
 }
 
@@ -93,22 +116,39 @@ describe("spending it", () => {
   }, 60000);
 
   it("moves a jelly faster once speed is paid for", () => {
+    // Paid for rather than earned: earning means dragging the jelly to the
+    // food, and a jelly that has just been dragged is already moving. What
+    // this measures is one shove, from a standstill.
     const slow = feeding();
     const quick = feeding();
-    earn(quick, SPEED_PRICE);
-    quick.buy("mine", "speed");
+    paid(quick, "mine", SPEED_PRICE);
+    expect(quick.buy("mine", "speed")).toBe(true);
 
+    /** How fast the jelly is going eastward along the ground. */
+    const eastwardSpeed = (world: SharedWorld) => {
+      const internal = world as unknown as {
+        session: { simulation: { bodies: {
+          lattice: { getParticles(): {
+            position: { x: number; y: number; z: number };
+            velocity: { x: number; y: number; z: number };
+          }[] };
+        }[] } };
+      };
+      const particles = internal.session.simulation.bodies[0].lattice.getParticles();
+      const at = particles[0].position;
+      // East is not +x on a ball: it turns with where you are standing.
+      const { east } = new RoundRoom().basis(at.x, at.y, at.z);
+      const speed = particles[0].velocity;
+
+      return speed.x * east.x + speed.y * east.y + speed.z * east.z;
+    };
+
+    const before = eastwardSpeed(quick);
     slow.push("mine", 1, 0);
     quick.push("mine", 1, 0);
 
-    const speedOf = (world: SharedWorld) => {
-      const internal = world as unknown as {
-        session: { simulation: { bodies: { lattice: { getParticles(): { velocity: { x: number } }[] } }[] } };
-      };
-      return internal.session.simulation.bodies[0].lattice.getParticles()[0].velocity.x;
-    };
-
-    expect(speedOf(quick)).toBeGreaterThan(speedOf(slow));
+    expect(eastwardSpeed(quick) - before)
+      .toBeGreaterThan(eastwardSpeed(slow) - before);
   }, 30000);
 
   it("buys a colour, and refuses one there is no money for", () => {

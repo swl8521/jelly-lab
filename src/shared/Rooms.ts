@@ -1,21 +1,16 @@
-import { AOI_CELL_SIZE, cellKeyOf, cellOf, type AoiCell } from "./aoi";
-
 /**
  * The rooms a world is made of, and what is on their floors.
  *
- * A world is not one floor with food scattered over it. It is rooms: a grid
- * of them, each with its own stock of morsels, and more of them made as
- * people walk out of the ones that exist. Nine to begin with, because a
- * world has to start somewhere.
+ * A world is not one floor with food scattered over it. It is rooms, each
+ * with its own stock of morsels.
  *
- * A room is made the moment somebody looks into it and never unmade, so
- * walking out and back finds the same room with the same food on its floor.
- * That is the point of rooms rather than of scattering: what you left is
- * still there.
+ * None of them exist to begin with. The floor is the whole Moon - 1,478
+ * rooms of it - and a world that made them all up front would be holding
+ * twenty thousand morsels nobody can see. A room is made the moment somebody
+ * looks into it and never unmade, so walking out and back finds the same
+ * room with the same food on its floor. That is the point of rooms rather
+ * than of scattering: what you left is still there.
  */
-
-/** How many rooms across the world starts with, each way. */
-export const FIRST_ROOMS_ACROSS = 3;
 
 /** The fewest and most morsels a room's floor is stocked with. */
 export const MORSELS_PER_ROOM = { least: 1, most: 20 };
@@ -37,10 +32,10 @@ export interface Room {
   /**
    * This room's own code: five letters and digits.
    *
-   * A room needs a name a person can read out. The key is a pair of grid
-   * coordinates, which says where a room is but is no use for telling
-   * somebody which room to come to - and it gives away the shape of the
-   * world besides. The code is on the floor of the room it belongs to.
+   * A room needs a name a person can read out. The key is a band of latitude
+   * and a column round it, which says where a room is but is no use for
+   * telling somebody which room to come to - and it gives away the shape of
+   * the world besides. The code is on the floor of the room it belongs to.
    */
   readonly code: string;
   /** How many morsels this room's floor holds when it is full. */
@@ -67,9 +62,13 @@ export interface RoomsOptions {
    * eaten five at a time by the spelling of a name.
    */
   codeRandom?: () => number;
-  /** How many rooms across to begin with. */
-  across?: number;
-  cellSize?: number;
+  /**
+   * Rooms to make up front, by key. None by default.
+   *
+   * For tests that want a room to exist without anybody having been there.
+   * A world makes its rooms as people arrive in them.
+   */
+  first?: readonly string[];
 }
 
 /**
@@ -106,8 +105,6 @@ export function rollCode(random: () => number): string {
 export class Rooms {
   private readonly random: () => number;
   private readonly codeRandom: () => number;
-  private readonly across: number;
-  private readonly cellSize: number;
   private readonly live = new Map<string, Room>();
   /** Codes already in use, so no two rooms answer to the same name. */
   private readonly taken = new Set<string>();
@@ -117,21 +114,7 @@ export class Rooms {
   constructor(options: RoomsOptions = {}) {
     this.random = options.random ?? Math.random;
     this.codeRandom = options.codeRandom ?? Math.random;
-    this.across = options.across ?? FIRST_ROOMS_ACROSS;
-    this.cellSize = options.cellSize ?? AOI_CELL_SIZE;
-
-    if (!Number.isInteger(this.across) || this.across < 1) {
-      throw new Error("Rooms across must be a whole number of at least one");
-    }
-
-    // The first rooms, laid out around the middle so the world starts even
-    // rather than growing out of one corner.
-    const edge = (this.across - 1) / 2;
-    for (let x = -edge; x <= edge; x++) {
-      for (let z = -edge; z <= edge; z++) {
-        this.make(cellKeyOf(x * this.cellSize, z * this.cellSize, this.cellSize));
-      }
-    }
+    for (const key of options.first ?? []) this.make(key);
   }
 
   get count(): number {
@@ -162,14 +145,24 @@ export class Rooms {
     return key === undefined ? undefined : this.live.get(key);
   }
 
+  /**
+   * Forgets every room, so a world starting over starts its rooms over.
+   *
+   * Without this a reset world's floors would be remembered as picked clean
+   * - the morsels went when the world did, which from a room's side of the
+   * glass looks exactly like somebody eating them - and the first arrival
+   * would find bare ground with five minutes a morsel to wait. Codes go too:
+   * a new world is not the one somebody was told the name of.
+   */
+  clear(): void {
+    this.live.clear();
+    this.taken.clear();
+    this.byCode.clear();
+  }
+
   /** The room at this key, making it if nobody has been there before. */
   enter(key: string): Room {
     return this.live.get(key) ?? this.make(key);
-  }
-
-  /** The square of world a room covers. */
-  floorOf(key: string): AoiCell {
-    return cellOf(key, this.cellSize);
   }
 
   /**

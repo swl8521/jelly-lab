@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { JELLIES_PER_CLIENT, SharedWorld, isSharedSnapshot } from "./SharedWorld";
 import { SnapshotBuffer } from "./SnapshotBuffer";
 import { SNAPSHOT_FORMAT } from "./snapshotCodec";
-import { createWorldBounds, DEFAULT_WORLD_HALF_EXTENT } from "../physics/WorldBounds";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
+import { eatSomething, far, settle } from "./roundTesting";
+import { Rooms } from "./Rooms";
 
 describe("authoritative shared world", () => {
   it("provides detached snapshots without advancing physics for each reader", () => {
@@ -359,7 +361,11 @@ describe("pulling a jelly", () => {
     const { world, start } = roomWithJelly();
 
     expect(world.beginGrab("mine", { ...start, x: 1e6 })).toBe(false);
-    expect(world.beginGrab("mine", { ...start, y: -5 })).toBe(false);
+    // Under the floor is towards the Moon's centre, not downward in y:
+    // halfway there is a point no click could mean.
+    expect(world.beginGrab("mine", {
+      x: start.x / 2, y: start.y / 2, z: start.z / 2,
+    })).toBe(false);
     expect(world.beginGrab("mine", { x: NaN, y: 1, z: 0 })).toBe(false);
 
     expect(world.beginGrab("mine", start)).toBe(true);
@@ -444,43 +450,36 @@ describe("running the view between snapshots", () => {
 
 describe("growing on the morsels in the room", () => {
   /**
-   * A room the size of the lab's arena. Where a morsel lands is a fraction of
-   * the floor's reach, and these tests are about eating rather than about how
-   * wide a shared room is, so they pin the floor they were written for.
+   * All the food in one corner of the room, a good walk from the middle -
+   * which is where a newcomer is put down.
+   *
+   * A region of a ball is no box of `x` and `z`, so a test cannot name a
+   * morsel's place by feeding the world draws whose fractions come out as
+   * the coordinates it wants. It asks for the corner, and walks the jelly
+   * over when it wants it to eat.
    */
-  const ARENA = createWorldBounds(DEFAULT_WORLD_HALF_EXTENT);
+  const inTheCorner = () => 0;
 
-  /**
-   * One morsel takes three draws: where it lies across, where it lies along,
-   * and what it is worth. The floor is 5 wide either way here, so 0.7 and
-   * 0.5 mean x=2, z=0, and the third draw settles the tier.
-   */
-  const ON_THE_FIRST_JELLY = [0.7, 0.5, 0];
-  const IN_THE_FAR_CORNER = [0, 0, 0];
+  /** A room stocked with nineteen morsels, however the dice fall. */
+  const fullFloor = () => new Rooms({ random: () => 0.9 });
 
-  function placing(values: readonly number[]): () => number {
-    let i = 0;
-    return () => values[i++ % values.length];
-  }
+  /** A room with one jelly in it, settled on the ground. */
+  function roomWithJelly(): SharedWorld {
+    const world = new SharedWorld({ random: inTheCorner, rooms: fullFloor() });
+    world.addJelly("mine");
+    settle(world, 1.5);
 
-  function widthOf(world: SharedWorld): number {
-    const body = world.snapshot().bodies[0];
-    let low = Infinity;
-    let high = -Infinity;
-    for (let i = 0; i < body.positions.length; i += 3) {
-      low = Math.min(low, body.positions[i]);
-      high = Math.max(high, body.positions[i]);
-    }
-    return high - low;
+    return world;
   }
 
   it("puts morsels out for people to find, and says where in the snapshot", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
+    const world = roomWithJelly();
     const snapshot = world.snapshot();
 
     expect(snapshot.version).toBe(SNAPSHOT_FORMAT);
     expect(snapshot.pieces.length).toBeGreaterThan(0);
-    expect(snapshot.pieces[0].y).toBeGreaterThan(0);
+    // Lying on the Moon rather than at the origin, which is its centre.
+    expect(far(snapshot.pieces[0])).toBeGreaterThan(MOON_SPHERE_RADIUS - 10);
     expect(isSharedSnapshot(snapshot)).toBe(true);
     // A reader that trusts the list would draw a morsel at nowhere.
     expect(isSharedSnapshot({ ...snapshot, pieces: [{ id: 1, x: NaN, y: 0, z: 0 }] })).toBe(false);
@@ -488,7 +487,7 @@ describe("growing on the morsels in the room", () => {
   });
 
   it("hands a copy of the morsels out rather than the room's own list", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
+    const world = roomWithJelly();
 
     const first = world.snapshot();
     first.pieces[0].x = 999;
@@ -497,8 +496,7 @@ describe("growing on the morsels in the room", () => {
   });
 
   it("says how big a jelly is and what it has earned", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
-    world.addJelly("mine");
+    const world = roomWithJelly();
 
     const fresh = world.snapshot();
     expect(fresh.bodies[0].scale).toBe(1);
@@ -508,7 +506,7 @@ describe("growing on the morsels in the room", () => {
     expect(fresh.piecesToFull).toBe(19);
     expect(fresh.scaleLimit).toBe(2);
 
-    for (let i = 0; i < 60 * 1.5; i++) world.advance(1 / 60);
+    expect(eatSomething(world, "mine")).not.toBeNull();
 
     const after = world.snapshot();
     // Eating pays rather than grows: the coins went up, the jelly did not.
@@ -522,46 +520,49 @@ describe("growing on the morsels in the room", () => {
     })).toBe(false);
   }, 20000);
 
-  it("pays the jelly that lands on them, and puts more out", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
-    world.addJelly("mine");
+  it("pays the jelly that lands on them, and does not grow it back at once", () => {
+    const world = roomWithJelly();
+    const before = world.snapshot().pieces.map((piece) => piece.id);
 
-    const before = widthOf(world);
-    const count = world.snapshot().pieces.length;
-    const ids = world.snapshot().pieces.map((piece) => piece.id);
-
-    for (let i = 0; i < 60 * 4; i++) world.advance(1 / 60);
+    const eaten = eatSomething(world, "mine");
+    settle(world, 1);
+    const after = world.snapshot().pieces;
 
     // The jelly is the size it was. What it got is coins.
-    expect(widthOf(world)).toBeCloseTo(before, 1);
+    expect(world.snapshot().bodies[0].scale).toBe(1);
     expect(world.wallet("mine").coins).toBeGreaterThan(0);
-    // The floor is kept stocked, with morsels that were not the eaten ones.
-    expect(world.snapshot().pieces).toHaveLength(count);
-    expect(world.snapshot().pieces.some((piece) => ids.includes(piece.id))).toBe(false);
+    expect(before).toContain(eaten?.id);
+    // Eating costs five minutes a morsel, so the floor is one short rather
+    // than topped up - and the rest are the ones that were already there,
+    // in their places. A floor scattered afresh would be no room at all.
+    expect(after.length).toBeLessThan(before.length);
+    expect(after.every((piece) => before.includes(piece.id))).toBe(true);
+    expect(after.some((piece) => piece.id === eaten?.id)).toBe(false);
   }, 20000);
 
   it("leaves the morsels alone when nothing is near them", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(IN_THE_FAR_CORNER) });
-    world.addJelly("mine");
+    // The food is in the room's corner and the jelly is in its middle, half
+    // a room away: nothing it can reach by standing still.
+    const world = roomWithJelly();
 
-    const before = widthOf(world);
+    const before = world.snapshot().bodies[0].scale;
     const ids = world.snapshot().pieces.map((piece) => piece.id);
 
-    for (let i = 0; i < 60 * 4; i++) world.advance(1 / 60);
+    settle(world, 4);
 
-    expect(widthOf(world)).toBeCloseTo(before, 1);
+    expect(world.snapshot().bodies[0].scale).toBe(before);
     expect(world.snapshot().pieces.map((piece) => piece.id)).toEqual(ids);
+    expect(world.wallet("mine").coins).toBe(0);
   }, 20000);
 
   it("can be bought up to the limit, and no further", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
-    world.addJelly("mine");
+    const world = roomWithJelly();
     paid(world, "mine", 1000);
 
     // Bought a step at a time until the room says no more.
     let steps = 0;
     while (world.buy("mine", "size")) steps++;
-    for (let i = 0; i < 60 * 10; i++) world.advance(1 / 60);
+    settle(world, 10);
 
     const full = world.snapshot();
     expect(steps).toBe(full.piecesToFull);
@@ -570,16 +571,23 @@ describe("growing on the morsels in the room", () => {
     expect(isSharedSnapshot(full)).toBe(true);
   }, 30000);
 
-  it("scatters a fresh floor on reset", () => {
-    const world = new SharedWorld({ bounds: ARENA, random: placing(ON_THE_FIRST_JELLY) });
-    world.addJelly("mine");
-    for (let i = 0; i < 60 * 2; i++) world.advance(1 / 60);
-
+  it("takes the floor away with the people, and lays a fresh one for the next", () => {
+    // Food follows people now: a room with nobody in it has no floor to
+    // keep stocked, and the whole Moon's worth of floor would be twenty
+    // thousand morsels nobody can see.
+    const world = roomWithJelly();
     const before = world.snapshot().pieces.map((piece) => piece.id);
+    expect(before.length).toBeGreaterThan(0);
+
     world.reset();
+
+    expect(world.snapshot().pieces).toEqual([]);
+
+    world.addJelly("mine");
+    settle(world, 0.5);
     const after = world.snapshot().pieces;
 
-    expect(after).toHaveLength(before.length);
+    expect(after.length).toBeGreaterThan(0);
     expect(after.some((piece) => before.includes(piece.id))).toBe(false);
   }, 20000);
 });

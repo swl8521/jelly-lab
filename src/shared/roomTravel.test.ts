@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld, TRAVEL_PRICE } from "./SharedWorld";
-import { AOI_CELL_SIZE, cellKeyOf } from "./aoi";
+import { spherePartition } from "./partition";
+import { above, settle } from "./roundTesting";
+
+const rooms = spherePartition();
+
+/** The middle of the room one column east of the home one. */
+function nextRoomAlong(): { x: number; y?: number; z: number } {
+  const [band, column] = rooms.keyOf(above(0, 0, 2)).split(":").map(Number);
+
+  return rooms.centreOf(`${band}:${column + 1}`);
+}
 
 /** Puts coins in a client's purse, which eating is not what this tests. */
 function paid(world: SharedWorld, token: string, coins = TRAVEL_PRICE): void {
@@ -9,24 +19,28 @@ function paid(world: SharedWorld, token: string, coins = TRAVEL_PRICE): void {
 }
 
 /** Where this client's jelly is standing. */
-function standing(world: SharedWorld, token: string): { x: number; z: number } {
+function standing(
+  world: SharedWorld,
+  token: string,
+): { x: number; y: number; z: number } {
   const body = world.snapshot().bodies.find((one) => one.id === world.chosenBody(token));
   if (!body) throw new Error("No jelly");
 
-  return { x: body.positions[0], z: body.positions[2] };
+  return { x: body.positions[0], y: body.positions[1], z: body.positions[2] };
 }
 
 /** A client with a jelly in the middle room and the fare in its purse. */
 function traveller(): { world: SharedWorld; code: string } {
   const world = new SharedWorld({ random: () => 0.5 });
-  world.setView("mine", { x: 0, z: 0 });
+  world.setView("mine", above(0, 0, 2));
   world.addJelly("mine");
+  settle(world, 1);
   paid(world, "mine");
 
   // Somewhere else it has been: the next room along.
-  world.setView("mine", { x: AOI_CELL_SIZE, z: 0 });
+  world.setView("mine", nextRoomAlong());
   const next = world.visited("mine");
-  world.setView("mine", { x: 0, z: 0 });
+  world.setView("mine", above(0, 0, 2));
 
   return { world, code: next[next.length - 1].code };
 }
@@ -37,11 +51,11 @@ describe("going to a room by its code", () => {
 
     expect(world.goTo("mine", code)).toBe(true);
 
-    expect(cellKeyOf(standing(world, "mine").x, standing(world, "mine").z))
-      .toBe(cellKeyOf(AOI_CELL_SIZE, 0));
+    const there = rooms.keyOf(nextRoomAlong());
+    expect(rooms.keyOf(standing(world, "mine"))).toBe(there);
     expect(world.wallet("mine").coins).toBe(0);
     // The room it is sent now is the room it arrived in.
-    expect(world.cellKeyOf("mine")).toBe(cellKeyOf(AOI_CELL_SIZE, 0));
+    expect(world.cellKeyOf("mine")).toBe(there);
   });
 
   it("does not fire the jelly off on arriving", () => {
@@ -54,7 +68,8 @@ describe("going to a room by its code", () => {
     // The step before the journey moves with it, or the solver reads the
     // whole way across as this frame's speed.
     const after = standing(world, "mine");
-    expect(Math.hypot(after.x - arrived.x, after.z - arrived.z)).toBeLessThan(1);
+    expect(Math.hypot(after.x - arrived.x, after.y - arrived.y, after.z - arrived.z))
+      .toBeLessThan(1.5);
   });
 
   it("keeps the jelly whole rather than sending a dent", () => {
@@ -103,11 +118,11 @@ describe("going to a room by its code", () => {
 
   it("refuses a client with no jelly to send", () => {
     const world = new SharedWorld({ random: () => 0.5 });
-    world.setView("mine", { x: 0, z: 0 });
+    world.setView("mine", above(0, 0, 2));
     paid(world, "mine");
     const code = world.snapshot(undefined).code ?? "";
 
-    world.setView("mine", { x: AOI_CELL_SIZE, z: 0 });
+    world.setView("mine", nextRoomAlong());
     const been = world.visited("mine");
 
     expect(world.goTo("mine", been[0].code)).toBe(false);
@@ -118,14 +133,13 @@ describe("going to a room by its code", () => {
   it("lets go of a drag, so the hand does not pull the jelly back", () => {
     const { world, code } = traveller();
     const was = standing(world, "mine");
-    world.beginGrab("mine", { x: was.x, y: 0.5, z: was.z });
+    world.beginGrab("mine", was);
 
     expect(world.goTo("mine", code)).toBe(true);
 
     // The grab is over, so moving the pointer afterwards drags nothing.
-    expect(world.moveGrab("mine", { x: was.x, y: 0.5, z: was.z })).toBe(false);
-    for (let step = 0; step < 30; step++) world.advance(1 / 60);
-    expect(cellKeyOf(standing(world, "mine").x, standing(world, "mine").z))
-      .toBe(cellKeyOf(AOI_CELL_SIZE, 0));
+    expect(world.moveGrab("mine", was)).toBe(false);
+    settle(world, 0.5);
+    expect(rooms.keyOf(standing(world, "mine"))).toBe(rooms.keyOf(nextRoomAlong()));
   });
 });

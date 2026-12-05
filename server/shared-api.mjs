@@ -552,13 +552,22 @@ export function createSharedApi(world, options = {}) {
 
         readBody(request).then((value) => {
           const x = value?.x;
+          const y = value?.y;
           const z = value?.z;
 
           if (typeof x !== "number" || typeof z !== "number") {
             response.writeHead(400).end();
             return;
           }
-          const moved = world.setView(token, { x, z });
+          // The floor is a ball, so which way a camera lies from the Moon's
+          // centre is the whole of where it is looking: all three coordinates
+          // count. A client that sends two is taken at its word rather than
+          // refused, and the room decides what to make of it.
+          if (y !== undefined && typeof y !== "number") {
+            response.writeHead(400).end();
+            return;
+          }
+          const moved = world.setView(token, { x, y, z });
           response.writeHead(moved ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 

@@ -150,3 +150,48 @@ export function spherePartition(
     },
   };
 }
+
+/**
+ * Whether this client has walked into a different room since it last said.
+ *
+ * The client tells the room where it is four times a second, and the room
+ * only cares which of its rooms that is: a message that would not change
+ * the answer is a message not worth sending. The flat world asked `aoi`
+ * this, which compared grid keys; a ball's rooms are not a grid, so the
+ * partition is asked instead and the test is the same test.
+ *
+ * Nothing reported yet means yes, so the first report always goes.
+ */
+export function hasLeftRoom(
+  reported: Place | null,
+  now: Place,
+  partition: RoomPartition = spherePartition(),
+): boolean {
+  if (!Number.isFinite(now.x) || !Number.isFinite(now.z)) return false;
+  if (!reported) return true;
+
+  return partition.keyOf(reported) !== partition.keyOf(now);
+}
+
+/**
+ * Where somebody with nowhere of their own is put, and looks.
+ *
+ * A ball has no middle of its surface, so one is chosen: the **middle of the
+ * room** that holds the point where the equator meets the prime meridian.
+ *
+ * The middle of that room rather than the crossing itself, which is a corner
+ * where four rooms meet: the first jellies a world holds would be split
+ * between them, and each would see only some of the others. The flat world
+ * laid its grid out for the same reason - cell `0:0` was the square the
+ * origin sat in the middle of, not the corner four squares shared. The origin
+ * itself will not do at all: on a ball that is the Moon's own centre, which
+ * is not a place anybody can stand or look from.
+ *
+ * **The page reads this too.** The room puts a newcomer's jelly here, and a
+ * page that aimed its camera at the crossing instead would be pointing twelve
+ * units away - which, at the distance the camera stands, is a jelly off the
+ * side of the screen. One definition, so there is nothing to keep in step.
+ */
+export function homePlace(partition: RoomPartition = spherePartition()): Place {
+  return partition.centreOf(partition.keyOf({ x: 0, y: 0, z: MOON_SPHERE_RADIUS }));
+}

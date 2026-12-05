@@ -33,6 +33,12 @@ import { MOON_SPHERE_RADIUS } from "../world/moon";
  * | room width | 16.0 | 15.6 | 16.8 | 16.8 |
  *
  * 1,478 rooms for the whole Moon.
+ *
+ * The widths above are measured at a band's middle. How many columns a band
+ * is cut into is settled by the latitude there, so a band's equatorward edge
+ * is wider than its nominal sixteen - about 20 units at 80 degrees south,
+ * which is 1.7 times. What went wrong before was rooms getting *narrower*
+ * than a jelly, so this is the side to err on.
  */
 
 /** How wide a room is meant to be, along the ground, in units. */

@@ -4,28 +4,37 @@ import {
   DEFAULT_SHARED_ROOM_BOUNDS,
   DEFAULT_WORLD_BOUNDS,
   DEFAULT_WORLD_HALF_EXTENT,
-  SHARED_ROOM_HALF_EXTENT,
   MAX_WORLD_HALF_EXTENT,
   createWorldBounds,
 } from "../physics/WorldBounds";
-
-/** A room with one jelly in it, owned by `token`. */
-function roomWith(token: string, bounds = DEFAULT_WORLD_BOUNDS): SharedWorld {
-  const world = new SharedWorld({ bounds, random: () => 0.5 });
-  world.addJelly(token);
-  return world;
-}
+import { MOON_SPHERE_RADIUS } from "../world/moon";
+import { above, bodyCentre, settle } from "./roundTesting";
 
 describe("a room that knows its own size", () => {
-  it("is wider than the lab's arena unless it is told otherwise", () => {
+  it("is the whole Moon, not the lab's arena", () => {
     const world = new SharedWorld();
 
-    // A room is not the lab's table. Sixteen jellies have to stand apart in
-    // it, and what a step costs is how many of them a shove wakes.
-    expect(world.bounds).toEqual(DEFAULT_SHARED_ROOM_BOUNDS);
-    expect(world.snapshot().halfExtent).toBe(SHARED_ROOM_HALF_EXTENT);
-    expect(SHARED_ROOM_HALF_EXTENT).toBeGreaterThan(DEFAULT_WORLD_HALF_EXTENT);
+    // The lab is one person's table and stays the size it was. A room is the
+    // Moon: 173.74 units of radius, and the box the coordinates are checked
+    // against is that plus the reach a drag has above it.
+    expect(world.bounds.halfExtent).toBeGreaterThan(MOON_SPHERE_RADIUS);
+    expect(world.bounds.walls).toBe(false);
+    expect(world.snapshot().halfExtent).toBe(world.bounds.halfExtent);
     expect(DEFAULT_WORLD_BOUNDS.halfExtent).toBe(DEFAULT_WORLD_HALF_EXTENT);
+    expect(world.bounds.halfExtent).toBeGreaterThan(DEFAULT_WORLD_HALF_EXTENT);
+  });
+
+  it("keeps the sight of a room, however wide the floor is", () => {
+    // How far a client is sent is about rooms, not about how wide the world
+    // is: a room and a hand's width past its boundary. Left to the defaults
+    // a round world would send a room and a half each way, and every payload
+    // would carry food and jellies from rooms nobody is looking at.
+    const world = new SharedWorld();
+
+    expect(world.bounds.interestRadius)
+      .toBe(DEFAULT_SHARED_ROOM_BOUNDS.interestRadius);
+    expect(world.bounds.nearRadius).toBe(DEFAULT_SHARED_ROOM_BOUNDS.nearRadius);
+    expect(world.bounds.bodyRadius).toBe(DEFAULT_SHARED_ROOM_BOUNDS.bodyRadius);
   });
 
   it("tells the viewer the size it is running", () => {
@@ -34,11 +43,12 @@ describe("a room that knows its own size", () => {
     expect(world.snapshot().halfExtent).toBe(30);
   });
 
-  it("keeps jellies inside the walls it was given", () => {
-    const world = new SharedWorld({ bounds: createWorldBounds(3), random: () => 0.5 });
+  it("holds its jellies on the Moon with gravity rather than with walls", () => {
+    // There is nothing to be inside of any more. A jelly shoved for ten
+    // seconds goes a long way round the ball and stays on it.
+    const world = new SharedWorld({ random: () => 0.5 });
     world.addJelly("mine");
 
-    // Shoved hard and for long enough to cross a room this small.
     for (let i = 0; i < 600; i++) {
       world.push("mine", 1, 1);
       world.advance(1 / 60);
@@ -46,30 +56,25 @@ describe("a room that knows its own size", () => {
 
     for (const body of world.snapshot().bodies) {
       for (let i = 0; i < body.positions.length; i += 3) {
-        expect(Math.abs(body.positions[i])).toBeLessThanOrEqual(3.001);
-        expect(Math.abs(body.positions[i + 2])).toBeLessThanOrEqual(3.001);
+        const far = Math.hypot(body.positions[i], body.positions[i + 1], body.positions[i + 2]);
+
+        expect(far).toBeGreaterThan(MOON_SPHERE_RADIUS - 1);
+        expect(far).toBeLessThan(MOON_SPHERE_RADIUS + 4);
       }
     }
-  });
+  }, 20000);
 
-  it("judges a grab by its own size, not by a constant", () => {
-    const small = roomWith("mine", createWorldBounds(3));
-    const large = roomWith("mine", createWorldBounds(30));
+  it("judges a grab by the ground, not by a box", () => {
+    const world = new SharedWorld({ random: () => 0.5 });
+    world.addJelly("mine");
+    settle(world, 1);
 
-    // Inside the arena the room used to assume, but outside this room.
-    const point = { x: 5, y: 1, z: 0 };
-
-    expect(small.beginGrab("mine", point)).toBe(false);
-    expect(large.beginGrab("mine", point)).toBe(true);
-  });
-
-  it("scatters its morsels inside itself", () => {
-    const world = new SharedWorld({ bounds: createWorldBounds(4) });
-
-    for (const piece of world.snapshot().pieces) {
-      expect(Math.abs(piece.x)).toBeLessThanOrEqual(4);
-      expect(Math.abs(piece.z)).toBeLessThanOrEqual(4);
-    }
+    // A click on the jelly is a click on the jelly. A click a few units off
+    // the ground is a reach. The Moon's own centre is neither.
+    const jelly = bodyCentre(world);
+    expect(world.beginGrab("mine", jelly)).toBe(true);
+    expect(world.beginGrab("mine", above(0, 0, 400))).toBe(false);
+    expect(world.beginGrab("mine", { x: 0, y: 0, z: 0 })).toBe(false);
   });
 });
 

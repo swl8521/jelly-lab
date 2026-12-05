@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
-import { cellKeyOf } from "./aoi";
-import { createWorldBounds } from "../physics/WorldBounds";
+import { spherePartition } from "./partition";
+import { HOME_ROOM, above } from "./roundTesting";
+
+const rooms = spherePartition();
 
 /**
- * A world far wider than anyone's sight, which is the case this is for: in
- * the default room everything is inside one interest area, so there is never
- * an unattended part of it.
+ * A world where a watcher attends its own room and nothing else, which is
+ * the case this is for: with a wider sight there is never an unattended part
+ * of it near anybody.
  */
 function wideWorld(): SharedWorld {
-  return new SharedWorld({ bounds: createWorldBounds(400, { interestRadius: 1 }) });
+  return new SharedWorld({ random: () => 0.5 });
 }
 
-const faraway = cellKeyOf(300, 0);
+/** A room on the other side of the Moon. */
+const faraway = rooms.keyOf(above(0, 150, 2));
 
 /**
  * Where a jelly's first particle is, which is enough to see it move at all.
@@ -23,7 +26,12 @@ const faraway = cellKeyOf(300, 0);
  */
 function heightOf(world: SharedWorld, owner: number): number {
   const body = world.snapshot().bodies.find((b) => b.owner === owner);
-  return body ? body.positions[1] : NaN;
+  if (!body) return NaN;
+
+  // How far its first particle is from the Moon's centre. The point is only
+  // that a stepping jelly's numbers change and a frozen one's do not, and on
+  // a ball a single coordinate can stay put while the jelly moves.
+  return Math.hypot(body.positions[0], body.positions[1], body.positions[2]);
 }
 
 describe("a part of the world nobody is in", () => {
@@ -102,7 +110,7 @@ describe("the default room", () => {
 
     // The arena's own starting places are all in the middle room, so one
     // watcher standing there attends every jelly in it.
-    world.setWatchedCells([cellKeyOf(0, 0)]);
+    world.setWatchedCells([HOME_ROOM]);
     world.advance(0.2);
 
     expect(world.frozenCount).toBe(0);
@@ -112,7 +120,7 @@ describe("the default room", () => {
 
     // A watcher in another room attends none of them: a room's sight is its
     // own floor and stops at the door.
-    world.setWatchedCells([cellKeyOf(-10, -10)]);
+    world.setWatchedCells([faraway]);
 
     expect(world.frozenCount).toBe(4);
   });

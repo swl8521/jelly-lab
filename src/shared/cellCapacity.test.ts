@@ -1,23 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
-import { cellKeyOf } from "./aoi";
+import { spherePartition } from "./partition";
 import {
-  DEFAULT_CELL_CAPACITY, DEFAULT_ROOM_CAPACITY, DEFAULT_WORLD_BOUNDS, createWorldBounds,
+  DEFAULT_CELL_CAPACITY, DEFAULT_ROOM_CAPACITY, DEFAULT_SHARED_ROOM_BOUNDS,
+  createWorldBounds,
 } from "../physics/WorldBounds";
 
-/** How many jellies ended up in each cell. */
+const rooms = spherePartition();
+
+/** How many jellies ended up in each room. */
 function byCell(world: SharedWorld): Map<string, number> {
   const counted = new Map<string, number>();
 
   for (const body of world.snapshot().bodies) {
-    let x = 0;
-    let z = 0;
+    const at = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < body.positions.length; i += 3) {
-      x += body.positions[i];
-      z += body.positions[i + 2];
+      at.x += body.positions[i];
+      at.y += body.positions[i + 1];
+      at.z += body.positions[i + 2];
     }
     const points = body.positions.length / 3;
-    const key = cellKeyOf(x / points, z / points);
+    const key = rooms.keyOf({
+      x: at.x / points, y: at.y / points, z: at.z / points,
+    });
+
     counted.set(key, (counted.get(key) ?? 0) + 1);
   }
 
@@ -32,9 +38,11 @@ function fill(world: SharedWorld, limit = 200): number {
 }
 
 describe("how many jellies one place may hold", () => {
-  it("puts the ones that do not fit in a cell somewhere else", () => {
+  it("puts the ones that do not fit in a room somewhere else", () => {
     const world = new SharedWorld({
-      bounds: createWorldBounds(40, { cellCapacity: 2, roomCapacity: 12 }),
+      bounds: createWorldBounds(DEFAULT_SHARED_ROOM_BOUNDS.halfExtent, {
+        walls: false, cellCapacity: 2, roomCapacity: 12,
+      }),
     });
 
     expect(fill(world)).toBe(12);
@@ -45,30 +53,24 @@ describe("how many jellies one place may hold", () => {
     expect(byCell(world).size).toBeGreaterThan(1);
   });
 
-  it("turns a client away when the world itself has nowhere left", () => {
-    // A world barely wider than a jelly, so the ring of places runs out.
-    const world = new SharedWorld({
-      bounds: createWorldBounds(1.4, { cellCapacity: 1 }),
-    });
-
-    expect(world.addJelly("first")).not.toBeNull();
-    expect(world.addJelly("second")).toBeNull();
-  });
-
   it("stops at the room's own capacity however widely it spreads", () => {
     const world = new SharedWorld({
-      bounds: createWorldBounds(200, { cellCapacity: 1, roomCapacity: 5 }),
+      bounds: createWorldBounds(DEFAULT_SHARED_ROOM_BOUNDS.halfExtent, {
+        walls: false, cellCapacity: 1, roomCapacity: 5,
+      }),
     });
 
     expect(fill(world)).toBe(5);
     expect(world.addJelly("one-too-many")).toBeNull();
+    // One to a room, and each of the five in a room of its own.
+    expect(byCell(world).size).toBe(5);
   });
 });
 
 describe("the default room", () => {
   it("holds more than the eight it used to, and says where the limit comes from", () => {
-    expect(DEFAULT_WORLD_BOUNDS.roomCapacity).toBe(DEFAULT_ROOM_CAPACITY);
-    expect(DEFAULT_WORLD_BOUNDS.cellCapacity).toBe(DEFAULT_CELL_CAPACITY);
+    expect(DEFAULT_SHARED_ROOM_BOUNDS.roomCapacity).toBe(DEFAULT_ROOM_CAPACITY);
+    expect(DEFAULT_SHARED_ROOM_BOUNDS.cellCapacity).toBe(DEFAULT_CELL_CAPACITY);
     // Both are what measurement allows rather than what the old slots did,
     // with a third of the step budget kept in hand.
     expect(DEFAULT_ROOM_CAPACITY).toBe(16);
@@ -79,16 +81,15 @@ describe("the default room", () => {
     expect(fill(world)).toBe(DEFAULT_ROOM_CAPACITY);
   });
 
-  it("still starts its first jellies where it always did", () => {
+  it("starts its first jellies in one room, so they can see each other", () => {
     const world = new SharedWorld({ random: () => 0.5 });
-    world.addJelly("first");
-    world.addJelly("second");
+    for (let i = 0; i < 8; i++) world.addJelly(`client-${i}`);
 
-    const [first, second] = world.snapshot().bodies;
-
-    // The arena's own starting places, so a room of a few jellies looks
-    // exactly as it did before the limit was lifted.
-    expect(first.positions[0]).toBeCloseTo(1.5, 5);
-    expect(second.positions[0]).toBeCloseTo(-0.9, 5);
+    // A newcomer with no view of its own is put in the middle of the home
+    // room rather than at the crossing of the equator and the prime
+    // meridian, which is a corner where four rooms meet: eight jellies put
+    // down there would be split between them, and each would see only some
+    // of the others.
+    expect(byCell(world).size).toBe(1);
   });
 });

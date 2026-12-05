@@ -7,14 +7,17 @@ import { JellyPieces, type JellyPiece, type MorselRegion } from "../physics/Jell
 import {
   DEFAULT_SHARED_ROOM_BOUNDS, DEFAULT_WORLD_BOUNDS,
   MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
-  clampIntoWorld, coordinateLimitFor, createWorldBounds, isInsideWorld,
+  coordinateLimitFor, createWorldBounds,
   type WorldBounds,
 } from "../physics/WorldBounds";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
 import { holdBinding } from "./grabHold";
 import { Vector3 } from "../physics/math/Vector3";
-import { AOI_CELL_SIZE, cellKeyOf, cellOf } from "./aoi";
-import { flatPartition, isWithinRoom, type Place, type RoomPartition } from "./partition";
+import {
+  homePlace, isWithinRoom, spherePartition, type Place, type RoomPartition,
+} from "./partition";
+import { RoundRoom } from "./roundRoom";
+import { SPHERE_CELL_SIZE, sphereCellOf } from "./sphereCells";
 import type { Particle } from "../physics/Particle";
 import { MORSEL_TIERS, Rooms } from "./Rooms";
 import { PIANO_KEYS } from "./piano";
@@ -25,7 +28,15 @@ export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
 // The server reads the height asset off disk and hands the bytes back here:
 // one copy of the height reading for the whole process, and no `node:fs` in
 // a module the browser also builds. See `server/moon-ground.mjs`.
-export { groundFrom } from "../world/moonHeight";
+//
+// The **round** one, and this module exports no other. A room's floor is a
+// ball now, and `ground` is asked how far the surface is from the middle of
+// the Moon along a direction - not how high it is over a flat map. The flat
+// builder is still in `moonHeight` for `PhysicsWorld.floorField`, and a
+// server handed that one by mistake floors its room near the Moon's centre,
+// which is where every jelly in it then goes. Leaving a server one name to
+// reach for is what stops that happening twice.
+export { roundGroundFrom } from "../world/moonHeight";
 
 export interface SharedBodySnapshot {
   id: string;
@@ -100,14 +111,6 @@ export interface SharedSnapshot {
 
 /** The closest two jellies may be placed: a jelly is one wide, plus a little air. */
 /**
- * How close to the wall a jelly has to come for the world to open past it.
- *
- * Far enough out that the next room exists before the jelly is pressed
- * against the wall, rather than after it has already stopped there.
- */
-const WALKING_OUT_MARGIN = 4;
-
-/**
  * How fast a jelly leaves the floor when it jumps.
  *
  * Enough to get a jelly's own height off the ground and no more. A jump is
@@ -133,15 +136,45 @@ export const IDLE_MS = 5 * 60 * 1000;
 
 const SPAWN_SPACING = 1.2;
 
+/** Where a client with nowhere of its own is shown. See `homePlace`. */
+const MIDDLE: Place = homePlace();
+
 /**
- * The middle of the world, as a place to ask the partition about.
+ * How high over the Moon a drag may reach, in units.
  *
- * The plane's middle is its origin. A ball has no middle of its surface, and
- * what its partition answers for this point is its own business - which is
- * the reason the origin is asked about through the partition rather than
- * written as `0:0` wherever the middle is meant.
+ * The flat room's ceiling is its own half-width, which on a ball would be
+ * a reach of 174 units - most of the way to the far side. A jelly is one
+ * unit, so this is about as high as anybody could want to lift one.
  */
-const MIDDLE: Place = { x: 0, y: 0, z: 0 };
+const ROUND_CEILING = 16;
+
+/**
+ * The box a round world is held in.
+ *
+ * A ball has no walls, but the world still has a coordinate limit, which is
+ * what refuses a point sent from nowhere. The box is the ball plus the reach
+ * above it plus a little air, and nothing ever touches it: containment on a
+ * ball is decided by height over the ground, in `RoundRoom`.
+ */
+function roundBounds(round: RoundRoom): WorldBounds {
+  return createWorldBounds(
+    Math.min(MAX_WORLD_HALF_EXTENT, round.radius + round.ceiling + 8),
+    {
+      walls: false,
+      ceiling: round.ceiling,
+      // How far a client is sent is about rooms, not about how wide the
+      // world is: a room and a hand's width past its boundary, as the shared
+      // room has always worked. Left to the defaults it would be 24 units -
+      // a room and a half each way - and every payload would carry food and
+      // jellies from rooms nobody is looking at.
+      interestRadius: DEFAULT_SHARED_ROOM_BOUNDS.interestRadius,
+      nearRadius: DEFAULT_SHARED_ROOM_BOUNDS.nearRadius,
+      bodyRadius: DEFAULT_SHARED_ROOM_BOUNDS.bodyRadius,
+      cellCapacity: DEFAULT_SHARED_ROOM_BOUNDS.cellCapacity,
+      roomCapacity: DEFAULT_SHARED_ROOM_BOUNDS.roomCapacity,
+    },
+  );
+}
 
 /**
  * How far apart the room would rather place them.
@@ -165,7 +198,7 @@ const SPAWN_BREATHING_ROOM = 3;
  * rim would be millions of places to check for one arrival. A few regions
  * out is as far as anyone would want to be put anyway.
  */
-const SPAWN_SEARCH_REACH = AOI_CELL_SIZE * 4;
+const SPAWN_SEARCH_REACH = SPHERE_CELL_SIZE * 4;
 
 /**
  * Morsels per square of floor: six over the first arena's floor, which was
@@ -291,7 +324,7 @@ export class SharedWorld {
    * pointing a camera, so this is taken as reported - checked against the
    * world's own bounds, and no further.
    */
-  private readonly viewByClient = new Map<string, { x: number; z: number }>();
+  private readonly viewByClient = new Map<string, { x: number; y: number; z: number }>();
   /**
    * The codes of the rooms each client has been in, oldest first.
    *
@@ -316,9 +349,14 @@ export class SharedWorld {
   /** What each jelly has earned in its life, so the viewer can show it. */
   private readonly earnedByBody = new Map<string, number>();
   /**
-   * The cells somebody is watching, or null while the room has never been
-   * told. A room that is never told stocks its whole floor, which is how the
-   * lab and the tests run.
+   * The rooms somebody is watching, or null while the room has never been
+   * told.
+   *
+   * Told nothing, the world stocks the rooms its jellies are standing in.
+   * It used to scatter food over its whole floor instead, which a ball
+   * cannot do: its whole floor is the Moon, and stocking 1,478 rooms would
+   * be twenty thousand morsels nobody can see. Where somebody is, is where
+   * the food is.
    */
   private watchedCells: string[] | null = null;
   /**
@@ -328,8 +366,6 @@ export class SharedWorld {
   private readonly rooms: Rooms;
   /** The clock the rooms grow their food back on, which tests replace. */
   private readonly now: () => number;
-  /** How high the ground is, or null where the floor is flat. */
-  private readonly ground: ((x: number, z: number) => number) | null;
   /**
    * How this world is cut into rooms.
    *
@@ -338,6 +374,16 @@ export class SharedWorld {
    * running world would hand a room somebody else's contents.
    */
   private readonly partition: RoomPartition;
+  /**
+   * The ball this room stands on.
+   *
+   * Not a choice any more. The shared room's floor is the Moon, and the Moon
+   * is a ball: everything the plane used to answer with a constant - up is
+   * +y, the floor is `ground(x, z)`, there are walls at the edge - comes
+   * from here. The lab is still flat, and the lab does not use this class.
+   * See `src/shared/roundRoom.ts` and docs/SPHERE_MOON.md.
+   */
+  private readonly round: RoundRoom;
   private readonly growth = new JellyGrowth();
   private readonly pieces: JellyPieces;
   private readonly ownerNumbers = new Map<string, number>();
@@ -361,27 +407,27 @@ export class SharedWorld {
     /** For tests: rooms whose stocks are the same every run. */
     rooms?: Rooms;
     /**
-     * How high the ground is at a point, in world units.
+     * How far the Moon's surface is from its centre in a direction.
      *
-     * The floor of the shared room is the Moon unrolled, so the
-     * floor jellies stand on, the height morsels rest at and the places
-     * newcomers are put down all follow it. Flat where this is not given,
-     * which is the lab and every test that does not ask otherwise - and a
-     * server whose height asset is missing, which is a worse map and a
-     * working room. See `src/world/moonHeight.ts`.
+     * The one place the shape of the Moon becomes the floor: what jellies
+     * stand on, what morsels rest on, and where newcomers are put down all
+     * follow it. `src/world/moonHeight.ts`'s `roundGroundFrom` builds it
+     * from the height asset. Left out the ball is smooth, which is a worse
+     * Moon and a working room - and is what every test that does not ask
+     * otherwise gets.
      */
-    ground?: (x: number, z: number) => number;
-    /**
-     * How the world is cut into rooms. The plane by default, which is what
-     * the shared room has always been. See `src/shared/partition.ts`.
-     */
-    partition?: RoomPartition;
+    ground?: (x: number, y: number, z: number) => number;
   } = {}) {
-    this.bounds = options.bounds ?? DEFAULT_SHARED_ROOM_BOUNDS;
-    this.ground = options.ground ?? null;
-    this.partition = options.partition ?? flatPartition();
+    this.round = new RoundRoom({ groundAt: options.ground, ceiling: ROUND_CEILING });
+    this.bounds = options.bounds ?? roundBounds(this.round);
+    // Not a choice of its own: the shape of the floor decides how the floor
+    // is cut into rooms. A setting would be a way of saying something the
+    // floor already says, and a mismatched pair - square rooms over a ball -
+    // would be a world whose rooms are nowhere near its jellies.
+    this.partition = spherePartition();
     this.session = new SimulationSession();
-    // Morsels stay off the rim, where a jelly cannot reach past the wall.
+    // Only for `refill`, which a round room never uses: its food is stocked
+    // a region at a time, and a region of a ball is no box.
     const reach = Math.max(1, this.bounds.halfExtent - 2);
     // Its own source of chance, not the one that scatters morsels: rolling a
     // room's stock from that would move where the morsels land, and where
@@ -397,25 +443,28 @@ export class SharedWorld {
       // is about one message's size, not about how thickly a floor is fed.
       density: MORSEL_DENSITY,
       random: options.random,
-      // A morsel lies on the ground, not at height zero: one in a mare would
-      // be buried and one on a highland would hang in the air.
-      floorAt: options.ground,
     });
 
     const world = this.session.simulation.world;
-    // The one place the shape of the ground becomes physics.
-    world.floorField = this.ground;
+    // Gravity towards the Moon's centre, and the floor at its surface. From
+    // here on the solver does the rest: see `PhysicsWorld.roundWorld`.
+    world.roundWorld = {
+      centre: this.round.centre,
+      radiusAt: (x, y, z) => this.round.groundAt(x, y, z),
+    };
+    // A ball has no edge, so there is nothing for a wall to be at - and no
+    // next room to make when somebody reaches one.
     world.wallHalfExtent = this.bounds.halfExtent;
-    world.wallCollisionEnabled = this.bounds.walls;
+    world.wallCollisionEnabled = false;
 
     // The room is elastic jelly: they bump into each other and do not stick.
     // The factory leaves bonding on, and unlike the lab there is no material
     // choice here to turn it off, so it is set once up front.
     this.session.setBondingEnabled(false);
     this.session.setShapeRelaxationEnabled(false);
-    // The room belongs to whoever is in it: it starts with nothing of its own.
+    // The room belongs to whoever is in it: it starts with nothing of its
+    // own - no jellies, and so no food either, since food follows people.
     this.session.removeJelly(0);
-    this.pieces.refill();
   }
 
   /**
@@ -428,28 +477,17 @@ export class SharedWorld {
    * it has space elsewhere is paying for nothing. Only when no roomy place is
    * left does it place them close.
    */
-  private pickSpawn(view?: { x: number; z: number }): Vector3 | null {
-    const edge = Math.max(1, this.bounds.halfExtent - 1);
+  private pickSpawn(view?: Place): Vector3 | null {
+    // Where this client is looking, or the middle of the near side for one
+    // that has not looked anywhere. A jelly added from another region
+    // belongs to that region: going somewhere else and adding one is how you
+    // bring a jelly along.
     const here = view ?? MIDDLE;
-    const atTheMiddle = this.partition.keyOf(here) === this.partition.keyOf(MIDDLE);
 
-    // The arena's eight, at the distance the arena itself puts them: anything
-    // wider here would move the first jellies a room ever holds. They are
-    // places in the middle of the world, so they are only on offer to
-    // somebody looking at the middle.
-    if (atTheMiddle) {
-      const arena = this.firstFreePlace(
-        DEMO_JELLY_CENTERS.map((centre) => centre.clone()), edge, SPAWN_SPACING,
-      );
-      if (arena) return arena;
-    }
-
-    // Otherwise it lands where this client is looking. A jelly added from
-    // another region belongs to that region: going somewhere else and adding
-    // one is how you bring a jelly along.
-    const reach = Math.min(edge, SPAWN_SEARCH_REACH);
     for (const spacing of [SPAWN_BREATHING_ROOM, SPAWN_SPACING]) {
-      const place = this.firstFreePlace(this.spawnRings(reach, spacing, here), edge, spacing);
+      const place = this.firstFreePlace(
+        this.spawnRings(SPAWN_SEARCH_REACH, spacing, here), spacing,
+      );
       if (place) return place;
     }
 
@@ -457,27 +495,17 @@ export class SharedWorld {
   }
 
   /**
-   * Where a jelly's middle goes to be standing on the ground here.
+   * The first of these places that is empty and in a room with space left.
    *
-   * The same height above the floor the lab starts a jelly at, measured from
-   * the ground rather than from zero. Put down at zero on the Moon it would
-   * either drop into a crater from the height of the plain or begin inside a
-   * highland, and a jelly that starts inside the floor is thrown out of it.
+   * There is no "inside" to check. A ball has no walls, every point of its
+   * surface can be walked to, and what would be out of bounds is a height -
+   * which `spawnRings` never produces.
    */
-  private standing(x: number, z: number): Vector3 {
-    const ground = this.ground?.(x, z) ?? 0;
-
-    return new Vector3(x, (Number.isFinite(ground) ? ground : 0) + DEMO_JELLY_CENTERS[0].y, z);
-  }
-
-  /** The first of these places that is inside, empty, and in a cell with room. */
   private firstFreePlace(
     candidates: Iterable<Vector3>,
-    edge: number,
     spacing: number,
   ): Vector3 | null {
     for (const candidate of candidates) {
-      if (Math.abs(candidate.x) > edge || Math.abs(candidate.z) > edge) continue;
       if (this.isCellFull(this.partition.keyOf(candidate))) continue;
       if (this.isTaken(candidate, spacing)) continue;
       return candidate;
@@ -494,19 +522,55 @@ export class SharedWorld {
   private *spawnRings(
     edge: number,
     spacing: number,
-    middle: { x: number; z: number } = { x: 0, z: 0 },
+    middle: Place = MIDDLE,
   ): Generator<Vector3> {
-    yield this.standing(middle.x, middle.z);
+    yield* this.roundSpawnRings(this.round, edge, spacing, middle);
+  }
 
-    const rings = Math.ceil(edge / spacing);
+  /**
+   * Rings of places going outward from a middle, walked along the ground.
+   *
+   * Each place is stepped out from the middle in the tangent plane and
+   * dropped back onto the surface, then lifted clear of the ground. Lifted,
+   * not placed on it: a jelly whose particles start *inside* the floor is
+   * thrown out of it at the penetration depth over one step - about 42 units
+   * a second, measured in docs/SPHERE_MOON.md - so a newcomer begins in the
+   * air and falls, which is what the lab does too.
+   *
+   * A view that is not a place on the ball - the origin, which is the Moon's
+   * centre, or a point sent before anybody has looked anywhere - starts at
+   * where the two zero lines cross, which is the middle of the near side.
+   */
+  private *roundSpawnRings(
+    round: RoundRoom,
+    edge: number,
+    spacing: number,
+    middle: Place,
+  ): Generator<Vector3> {
+    const at = round.placeOf(middle.x, middle.y ?? 0, middle.z);
+    const from = Math.hypot(middle.x, middle.y ?? 0, middle.z) > 1
+      ? round.surfaceAt(at.lat, at.lon)
+      : round.surfaceAt(0, 0);
+    const clearance = DEMO_JELLY_CENTERS[0].y;
+
+    yield lifted(round, from, clearance);
+
+    // Not past the far side: rings wider than a quarter of the way round
+    // would wrap and offer the same ground twice.
+    const reach = Math.min(edge, (Math.PI * round.radius) / 2);
+    const rings = Math.ceil(reach / spacing);
+
     for (let ring = 1; ring <= rings; ring++) {
       const radius = ring * spacing;
       const around = Math.max(6, Math.round((2 * Math.PI * radius) / spacing));
+
       for (let step = 0; step < around; step++) {
         const angle = (2 * Math.PI * step) / around;
-        yield this.standing(
-          middle.x + radius * Math.cos(angle),
-          middle.z + radius * Math.sin(angle),
+
+        yield lifted(
+          round,
+          round.stepFrom(from, radius * Math.cos(angle), radius * Math.sin(angle)),
+          clearance,
         );
       }
     }
@@ -516,7 +580,16 @@ export class SharedWorld {
   private isTaken(place: Vector3, spacing: number): boolean {
     for (const body of this.session.simulation.bodies) {
       const centre = centreOf(body.lattice.getParticles());
-      if (Math.hypot(centre.x - place.x, centre.z - place.z) < spacing) return true;
+
+      // Straight-line distance, which over the few units a jelly is wide is
+      // the distance along the ground of a 174-unit ball to within a
+      // thousandth. The plane used to drop the height, so that two jellies
+      // one above the other were not in each other's way; there is no pair
+      // of coordinates to drop here.
+      const apart = Math.hypot(
+        centre.x - place.x, centre.y - place.y, centre.z - place.z,
+      );
+      if (apart < spacing) return true;
     }
 
     return false;
@@ -579,6 +652,10 @@ export class SharedWorld {
     this.growth.add(added.bodyId, added);
     // A client with one jelly never has to say which one it means.
     this.choose(token, added.bodyId);
+    // Food follows people, so a room that has just gained its first jelly
+    // has a floor to stock. It costs nothing where somebody has already
+    // said what they are watching: the rooms are the same ones.
+    this.restock();
     return added.bodyId;
   }
 
@@ -684,14 +761,24 @@ export class SharedWorld {
     // jelly standing on a highland is three units up and still standing on
     // it, and measuring from zero would leave the highlands a place nobody
     // can jump.
-    const lowest = Math.min(...particles.map((particle) => {
-      const ground = this.ground?.(particle.position.x, particle.position.z) ?? 0;
-
-      return particle.position.y - (Number.isFinite(ground) ? ground : 0);
-    }));
+    const round = this.round;
+    const lowest = Math.min(...particles.map(
+      (one) => round.heightOver(one.position.x, one.position.y, one.position.z),
+    ));
     if (!Number.isFinite(lowest) || lowest > STANDING_HEIGHT) return false;
 
-    for (const particle of particles) particle.velocity.y += JUMP_SPEED;
+    // Away from the Moon's centre, which is the only "up" there is. Taken
+    // once for the whole jelly rather than per particle: each particle leans
+    // a hair differently, and a jump that pushed them apart would stretch
+    // the jelly instead of lifting it.
+    const centre = centreOf(particles);
+    const up = round.up(centre.x, centre.y, centre.z);
+
+    for (const particle of particles) {
+      particle.velocity.x += up.x * JUMP_SPEED;
+      particle.velocity.y += up.y * JUMP_SPEED;
+      particle.velocity.z += up.z * JUMP_SPEED;
+    }
     world.wakeBody(bodyId);
     return true;
   }
@@ -719,24 +806,71 @@ export class SharedWorld {
     // Speed is bought a step at a time, and it is the client's rather than
     // the jelly's: what they paid for is how fast they get about.
     const bought = 1 + (this.speedByClient.get(token) ?? 0) * SPEED_STEP;
-    const dx = (x / length) * PUSH_SPEED * bought;
-    const dz = (z / length) * PUSH_SPEED * bought;
     const ceiling = MAX_PUSH_SPEED * bought;
     const world = this.session.simulation.world;
-
-    for (const particle of world.getBodyParticles(bodyId)) {
-      particle.velocity.x += dx;
-      particle.velocity.z += dz;
-
-      // Held keys would otherwise pile up into a jelly nobody can catch.
-      const speed = Math.hypot(particle.velocity.x, particle.velocity.z);
-      if (speed <= ceiling) continue;
-
-      particle.velocity.x *= ceiling / speed;
-      particle.velocity.z *= ceiling / speed;
-    }
+    this.shoveRound(this.round, world.getBodyParticles(bodyId),
+      x / length, z / length, bought, ceiling);
     world.wakeBody(bodyId);
     return true;
+  }
+
+  /**
+   * The same shove, along the ground of a ball.
+   *
+   * What the client sends is unchanged: a flat pair, `x` across and `z` down
+   * the rows, which on the unrolled map was already east and south. Here it
+   * is read as east and south in the tangent plane where the jelly stands,
+   * so the wire says the same thing it always did and the keys point the way
+   * they look on screen.
+   *
+   * One direction for the whole jelly, worked out at its middle, for the
+   * reason a jump is: a per-particle direction would shove the near side
+   * differently from the far side and squeeze the jelly rather than move it.
+   *
+   * The speed held down is the part along the ground. Falling and jumping
+   * are not what the key did, and capping the whole speed would have a shove
+   * quietly slow a jelly's fall.
+   */
+  private shoveRound(
+    round: RoundRoom,
+    particles: readonly Particle[],
+    east: number,
+    south: number,
+    bought: number,
+    ceiling: number,
+  ): void {
+    const middle = centreOf(particles);
+    const frame = round.basis(middle.x, middle.y, middle.z);
+    const up = round.up(middle.x, middle.y, middle.z);
+    const step = PUSH_SPEED * bought;
+    const along = {
+      x: frame.east.x * east + frame.south.x * south,
+      y: frame.east.y * east + frame.south.y * south,
+      z: frame.east.z * east + frame.south.z * south,
+    };
+
+    for (const particle of particles) {
+      const speed = particle.velocity;
+      speed.x += along.x * step;
+      speed.y += along.y * step;
+      speed.z += along.z * step;
+
+      // The part of the speed that is along the ground: everything but the
+      // part going straight up or down.
+      const rising = speed.x * up.x + speed.y * up.y + speed.z * up.z;
+      const flat = {
+        x: speed.x - up.x * rising,
+        y: speed.y - up.y * rising,
+        z: speed.z - up.z * rising,
+      };
+      const across = Math.hypot(flat.x, flat.y, flat.z);
+      if (across <= ceiling) continue;
+
+      const held = ceiling / across;
+      speed.x = up.x * rising + flat.x * held;
+      speed.y = up.y * rising + flat.y * held;
+      speed.z = up.z * rising + flat.z * held;
+    }
   }
 
   /**
@@ -780,11 +914,7 @@ export class SharedWorld {
     const room = this.rooms.ofCode(code);
     if (!room) return false;
 
-    const floor = this.rooms.floorOf(room.key);
-    const middle = {
-      x: (floor.minX + floor.maxX) / 2,
-      z: (floor.minZ + floor.maxZ) / 2,
-    };
+    const middle = this.partition.centreOf(room.key);
 
     const world = this.session.simulation.world;
     const particles = world.getBodyParticles(bodyId);
@@ -794,8 +924,7 @@ export class SharedWorld {
     // on top of somebody else is worse than a refusal.
     const standing = centreOf(particles);
     const landing = this.firstFreePlace(
-      this.spawnRings(Math.min(AOI_CELL_SIZE / 2, SPAWN_SEARCH_REACH), SPAWN_SPACING, middle),
-      Math.max(1, this.bounds.halfExtent - 1),
+      this.spawnRings(SPHERE_CELL_SIZE / 2, SPAWN_SPACING, middle),
       SPAWN_SPACING,
     );
     if (!landing) return false;
@@ -829,7 +958,7 @@ export class SharedWorld {
    * follow it, cannot report where it is, and is stuck looking at the room
    * the jelly left. This is the way out: ask, and go there.
    */
-  whereIsJelly(token: string): { x: number; z: number } | null {
+  whereIsJelly(token: string): { x: number; y: number; z: number } | null {
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return null;
 
@@ -838,7 +967,9 @@ export class SharedWorld {
 
     const middle = centreOf(particles);
 
-    return { x: middle.x, z: middle.z };
+    // All three, because the page uses this to point its camera at the
+    // jelly, and on a ball no pair of coordinates says where that is.
+    return { x: middle.x, y: middle.y, z: middle.z };
   }
 
   /** What this client has to spend, and what it has bought. */
@@ -903,7 +1034,7 @@ export class SharedWorld {
     // Refused, not held to the world as a move is. Taking hold asks "what
     // did you click on", and a click a thousand rooms away is not an answer
     // worth holding to the nearest wall: it is nothing to take hold of.
-    if (!isInsideWorld(this.bounds, point, this.ground ?? undefined)) return false;
+    if (!this.round.contains(point)) return false;
     // This pull is over. Whatever arrived late belongs to it, not to a new one.
     if (drag !== undefined && this.endedDrags.get(token) === drag) return false;
 
@@ -965,7 +1096,7 @@ export class SharedWorld {
     // A pointer dragged below the floor still means to move the jelly
     // sideways, so the reach is held to the world instead of thrown away
     // along with the rest of the message. See `clampIntoWorld`.
-    const point = clampIntoWorld(this.bounds, rawPoint, this.ground ?? undefined);
+    const point = this.round.clamp(rawPoint);
     if (!point) return false;
 
     const grab = this.grabs.get(token);
@@ -1004,11 +1135,16 @@ export class SharedWorld {
     this.colorByBody.clear();
     this.growth.clear();
     this.pieces.clear();
-    this.restock();
+    // The rooms go with the floor they held. A room that remembered its
+    // stock would read the reset as somebody having eaten it.
+    this.rooms.clear();
     // Empty again, not back to one jelly nobody asked for.
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
     this.ownerByBody.clear();
+    // Stocked last, because food follows people: asked before the jellies
+    // were taken out, it would lay a floor for rooms nobody is in any more.
+    this.restock();
     this.epoch++;
     this.step = 0;
     this.stepMs = 0;
@@ -1064,18 +1200,14 @@ export class SharedWorld {
    * is put out beyond the wall where nothing could ever eat it.
    */
   private restock(): void {
-    if (this.watchedCells === null) {
-      this.pieces.refill();
-      return;
-    }
-
-    const reach = Math.max(1, this.bounds.halfExtent - 2);
     const now = this.now();
     const held = this.morselsByRoom();
 
     const regions = new Map<string, MorselRegion>();
+    // Told nothing, the rooms the jellies are in: see `watchedCells`.
+    const watching = this.watchedCells ?? this.roomsWithJellies();
 
-    for (const watched of this.watchedCells) {
+    for (const watched of watching) {
       for (const key of this.partition.within(watched, this.bounds.interestRadius)) {
         if (regions.has(key)) continue;
 
@@ -1083,24 +1215,73 @@ export class SharedWorld {
         // there, with its own floor and its own stock.
         this.rooms.enter(key);
 
-        const cell = cellOf(key);
-        const clipped = {
-          key,
-          minX: Math.max(cell.minX, -reach),
-          maxX: Math.min(cell.maxX, reach),
-          minZ: Math.max(cell.minZ, -reach),
-          maxZ: Math.min(cell.maxZ, reach),
-          // What the room holds, including the morsels set aside while
-          // nobody was watching: walking away is not eating.
-          quota: this.rooms.quotaOf(key, held.get(key) ?? 0, now),
-        };
-        if (clipped.maxX <= clipped.minX || clipped.maxZ <= clipped.minZ) continue;
+        // What the room holds, including the morsels set aside while
+        // nobody was watching: walking away is not eating.
+        const quota = this.rooms.quotaOf(key, held.get(key) ?? 0, now);
 
-        regions.set(key, clipped);
+        regions.set(key, this.roundRegion(this.round, key, quota));
       }
     }
 
     this.pieces.stock(regions.values());
+  }
+
+  /**
+   * The rooms this world's jellies are standing in.
+   *
+   * What a world that has never been told who is watching stocks. A ball has
+   * no "whole floor" to scatter food over, and the honest reading of nobody
+   * having said is that the people in the room are what there is to go on.
+   */
+  private roomsWithJellies(): string[] {
+    const rooms = new Set<string>();
+
+    for (const body of this.session.simulation.bodies) {
+      rooms.add(this.partition.keyOf(centreOf(body.lattice.getParticles())));
+    }
+
+    return [...rooms];
+  }
+
+  /**
+   * A room's worth of ground on the ball, for the food to be scattered over.
+   *
+   * There is nothing to clip. The flat room holds its food back from the
+   * walls, because a morsel past the wall is one nothing could ever reach;
+   * a ball has no walls and every part of it can be walked to.
+   *
+   * A place is drawn uniformly in latitude and longitude rather than by
+   * area, so a room's food leans very slightly poleward inside it. A room is
+   * about five degrees of latitude tall, over which the lean is under half a
+   * percent - and the polar cap, where it would matter, is a ring of three
+   * rooms nobody is likely to stand in.
+   */
+  private roundRegion(round: RoundRoom, key: string, quota: number): MorselRegion {
+    const cell = sphereCellOf(key);
+
+    return {
+      key,
+      // The box is not used when a region places its own morsels. It is
+      // still filled in honestly, as the patch's own corners on the map, so
+      // anything that reads it is not reading zeros.
+      minX: cell.minLon,
+      maxX: cell.maxLon,
+      minZ: cell.minLat,
+      maxZ: cell.maxLat,
+      quota,
+      place: (random) => {
+        const lat = cell.minLat + random() * (cell.maxLat - cell.minLat);
+        const lon = cell.minLon + random() * (cell.maxLon - cell.minLon);
+        const ground = round.surfaceAt(lat, lon);
+
+        return {
+          x: ground.x,
+          y: ground.y,
+          z: ground.z,
+          up: round.up(ground.x, ground.y, ground.z),
+        };
+      },
+    };
   }
 
   /**
@@ -1112,9 +1293,8 @@ export class SharedWorld {
    */
   private morselsByRoom(): Map<string, number> {
     const held = new Map<string, number>();
-    if (this.watchedCells === null) return held;
 
-    for (const watched of this.watchedCells) {
+    for (const watched of this.watchedCells ?? this.roomsWithJellies()) {
       for (const key of this.partition.within(watched, this.bounds.interestRadius)) {
         held.set(key, this.pieces.heldIn(key));
       }
@@ -1169,43 +1349,6 @@ export class SharedWorld {
       this.earnedByBody.set(bodyId, (this.earnedByBody.get(bodyId) ?? 0) + tier);
     }
     if (fed.length > 0) this.restock();
-    this.openTheWayOut();
-  }
-
-  /**
-   * Makes the next room for a jelly that has walked up to the wall.
-   *
-   * The world grows because somebody goes to its edge, and going somewhere
-   * is the jelly moving: a camera follows its own jelly, so a view never
-   * wanders out past the wall on its own any more. Without this the nine
-   * rooms the world starts with would be all there ever is, and a player who
-   * crossed one boundary would find the wall and nothing past it.
-   *
-   * One room per side, the same as walking out ever did, and only for a
-   * jelly that is actually against the wall - the far rooms of a world stay
-   * unmade until somebody comes.
-   */
-  private openTheWayOut(): void {
-    // A world narrower than one room is not a world of rooms: the arena the
-    // lab runs, and the small rooms the tests pin a wall with. Growing those
-    // by a room would be ignoring the size they asked for.
-    if (this.bounds.halfExtent < AOI_CELL_SIZE) return;
-
-    for (const body of this.session.simulation.bodies) {
-      if (this.session.simulation.world.isBodyFrozen(body.bodyId)) continue;
-
-      const centre = centreOf(body.lattice.getParticles());
-      const edge = this.bounds.halfExtent - WALKING_OUT_MARGIN;
-
-      // Sideways and forwards are separate steps: a jelly in a corner opens
-      // both, and neither is a diagonal room nobody has been to.
-      if (Math.abs(centre.x) > edge) {
-        this.makeRoomBeyond({ x: centre.x + Math.sign(centre.x) * AOI_CELL_SIZE, z: centre.z });
-      }
-      if (Math.abs(centre.z) > edge) {
-        this.makeRoomBeyond({ x: centre.x, z: centre.z + Math.sign(centre.z) * AOI_CELL_SIZE });
-      }
-    }
   }
 
   /**
@@ -1219,20 +1362,30 @@ export class SharedWorld {
    *
    * Out-of-bounds is refused rather than clamped, like every other point a
    * client sends: a view at infinity would freeze the whole world.
+   *
+   * All three coordinates matter now that the floor is a ball: which way a
+   * camera lies from the Moon's centre is the whole of where it is looking,
+   * and no pair of them says it. A client that sends two is taken at its
+   * word - height zero - which puts its view on the equator, and is refused
+   * outright if it sends the origin.
    */
-  setView(token: string, point: { x: number; z: number }): boolean {
+  setView(token: string, point: { x: number; y?: number; z: number }): boolean {
     if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return false;
+    const height = point.y ?? 0;
+    if (!Number.isFinite(height)) return false;
 
-    const place = { x: point.x, y: 0, z: point.z };
-    if (!isInsideWorld(this.bounds, place)) {
-      // One room beyond the edge is walking out, which makes the next room.
-      // Further than that is not a step, it is a point out of the blue, and
-      // the world is not grown to meet it.
-      if (!this.makeRoomBeyond(point)) return false;
-    }
+    const place = { x: point.x, y: height, z: point.z };
 
-    this.viewByClient.set(token, { x: point.x, z: point.z });
-    this.remember(token, this.partition.keyOf(point));
+    // There are no walls to be outside of and no world to grow: the whole
+    // Moon is here. What is refused is a view with no direction at all - the
+    // Moon's own centre, which is not a place anybody can look from - and one
+    // beyond the coordinate limit, which is a number out of the blue rather
+    // than a camera.
+    const far = Math.hypot(place.x, place.y, place.z);
+    if (far < 1 || far > this.bounds.coordinateLimit) return false;
+
+    this.viewByClient.set(token, place);
+    this.remember(token, this.partition.keyOf(place));
     return true;
   }
 
@@ -1290,49 +1443,6 @@ export class SharedWorld {
     }
 
     return { rooms, total: been.length };
-  }
-
-  /**
-   * Makes the room just outside the world, and widens the world to hold it.
-   *
-   * One room at a time: a world that grew to wherever somebody pointed would
-   * be a world of empty floor with a wall at the horizon.
-   */
-  private makeRoomBeyond(point: { x: number; z: number }): boolean {
-    const step = AOI_CELL_SIZE;
-    if (
-      Math.abs(point.x) > this.bounds.halfExtent + step
-      || Math.abs(point.z) > this.bounds.halfExtent + step
-    ) {
-      return false;
-    }
-
-    const key = cellKeyOf(point.x, point.z);
-    const floor = cellOf(key);
-    const corner = Math.max(
-      Math.abs(floor.minX), Math.abs(floor.maxX), Math.abs(floor.minZ), Math.abs(floor.maxZ),
-    );
-    // The floor a jelly can reach stops two short of the wall, so the wall
-    // goes that far past the new room's far corner.
-    const wanted = Math.min(MAX_WORLD_HALF_EXTENT, corner + 2);
-    if (wanted > MAX_WORLD_HALF_EXTENT) return false;
-
-    this.rooms.enter(key);
-
-    if (wanted > this.bounds.halfExtent) {
-      this.bounds = createWorldBounds(wanted, {
-        walls: this.bounds.walls,
-        ceiling: this.bounds.ceiling,
-        interestRadius: this.bounds.interestRadius,
-        bodyRadius: this.bounds.bodyRadius,
-        nearRadius: this.bounds.nearRadius,
-        cellCapacity: this.bounds.cellCapacity,
-        roomCapacity: this.bounds.roomCapacity,
-      });
-      this.session.simulation.world.wallHalfExtent = this.bounds.halfExtent;
-    }
-
-    return true;
   }
 
   /** Forgets where a client was looking, so its jelly speaks for it again. */
@@ -1579,6 +1689,21 @@ function nearestParticle(
 }
 
 /** The middle of a body, which is where it counts as being. */
+/**
+ * A point on the ground, lifted this far clear of it.
+ *
+ * Where a jelly's middle goes to be standing here, which is `standing`'s job
+ * on the plane. The direction is kept and only the distance from the centre
+ * changes, so a jelly is put down over the ground it was offered and not
+ * over somewhere else.
+ */
+function lifted(round: RoundRoom, ground: Vector3, clearance: number): Vector3 {
+  const up = round.up(ground.x, ground.y, ground.z);
+  const far = Math.hypot(ground.x, ground.y, ground.z) + clearance;
+
+  return new Vector3(up.x * far, up.y * far, up.z * far);
+}
+
 function centreOf(
   particles: readonly { position: Vector3 }[],
 ): { x: number; y: number; z: number } {

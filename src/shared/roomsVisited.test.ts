@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld, VISITED_LIMIT } from "./SharedWorld";
-import { AOI_CELL_SIZE } from "./aoi";
+import { spherePartition } from "./partition";
+import { columnCount } from "./sphereCells";
+import { above } from "./roundTesting";
 
-/** The middle of the room this many rooms along the x axis. */
-function roomAt(along: number): { x: number; z: number } {
-  return { x: along * AOI_CELL_SIZE, z: 0 };
+/**
+ * The middle of a room this many columns east of the home one.
+ *
+ * Measured in rooms rather than units: a band's columns are about one room
+ * wide each, and what these tests need is "somewhere else", told apart by
+ * its own code.
+ */
+function roomAt(along: number): { x: number; y?: number; z: number } {
+  const rooms = spherePartition();
+  const [band, column] = rooms.keyOf(above(0, 0, 2)).split(":").map(Number);
+
+  return rooms.centreOf(`${band}:${column + along}`);
 }
 
 /** A world whose clock the test winds by hand. */
@@ -75,15 +86,18 @@ describe("the rooms a client has been in", () => {
       if (seen[seen.length - 1] !== last) seen.push(last);
     };
 
-    // Walking out of the world makes the next room, which is how a client
-    // gets to more rooms than the world starts with. Along one line first,
-    // which widens the world, and then over the rooms it now holds.
-    for (let along = 0; along < 200; along++) walkTo(roomAt(along));
+    // The whole Moon is 1,478 rooms, so there is no shortage of distinct
+    // ones to walk through: east along a band, then the band below. Each one
+    // visited once, or the oldest code would come round again and the list
+    // would be holding it legitimately.
+    const rooms = spherePartition();
+    const [home] = rooms.keyOf(above(0, 0, 2)).split(":").map(Number);
 
-    const across = Math.floor(world.bounds.halfExtent / AOI_CELL_SIZE);
-    for (let down = -across; down <= across && seen.length <= VISITED_LIMIT; down++) {
-      for (let along = -across; along <= across && seen.length <= VISITED_LIMIT; along++) {
-        walkTo({ x: along * AOI_CELL_SIZE, z: down * AOI_CELL_SIZE });
+    for (let band = home; band < home + 12 && seen.length <= VISITED_LIMIT; band++) {
+      const columns = columnCount(band);
+
+      for (let column = 0; column < columns && seen.length <= VISITED_LIMIT; column++) {
+        walkTo(rooms.centreOf(`${band}:${column}`));
       }
     }
 

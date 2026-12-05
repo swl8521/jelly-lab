@@ -1,12 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
+import { MOON_SPHERE_RADIUS, latLonOf } from "../world/moon";
+import { above } from "./roundTesting";
 
 /**
- * A room whose floor is a hillside: the ground rises a unit for every unit
- * east. Steeper than the Moon ever is, which is the point - a test that
- * cannot tell the ground from zero proves nothing.
+ * A Moon with a hill and a hollow eight units deep.
+ *
+ * The ground climbs towards 90 degrees east and falls away towards 90 west,
+ * which no real Moon does so steeply - that is the point. A test that cannot
+ * tell the ground from the nominal radius proves nothing about following it.
  */
-const slope = (x: number) => x;
+const hillside = (x: number, _y: number, z: number) =>
+  MOON_SPHERE_RADIUS + 8 * Math.sin(Math.atan2(x, z));
+
+/** How high the ground is where this point is, as the room reads it. */
+const groundUnder = (at: { x: number; y: number; z: number }) =>
+  hillside(at.x, at.y, at.z);
+
+/** How far off the ground a point is. */
+const clearance = (at: { x: number; y: number; z: number }) =>
+  Math.hypot(at.x, at.y, at.z) - groundUnder(at);
 
 /** Where each jelly's middle is. */
 function middles(world: SharedWorld): { x: number; y: number; z: number }[] {
@@ -23,90 +36,93 @@ function middles(world: SharedWorld): { x: number; y: number; z: number }[] {
   });
 }
 
-describe("a room whose floor is the ground", () => {
-  it("puts a newcomer down standing on the ground, not under or above it", () => {
-    const world = new SharedWorld({ ground: slope });
-    world.setView("east", { x: 12, z: 0 });
-    world.addJelly("east");
+/** A world with a jelly standing where the ground is high, or where it is low. */
+function on(side: "hill" | "hollow"): SharedWorld {
+  const world = new SharedWorld({ ground: hillside });
+  const lon = side === "hill" ? 85 : -85;
 
-    const flat = new SharedWorld();
-    flat.setView("east", { x: 12, z: 0 });
-    flat.addJelly("east");
+  world.setView("one", above(0, lon, 2));
+  world.addJelly("one");
+  for (let step = 0; step < 90; step++) world.advance(1 / 60);
+
+  return world;
+}
+
+describe("a room whose floor is the Moon's own shape", () => {
+  it("puts a newcomer down standing on the ground, not inside the hill", () => {
+    const world = new SharedWorld({ ground: hillside });
+    world.setView("one", above(0, 85, 2));
+
+    expect(world.addJelly("one")).not.toBeNull();
 
     const [jelly] = middles(world);
-    // The same height above the ground that a flat room starts one at, with
-    // the hillside added. Put down at zero it would have begun ten units
-    // inside the hill, and a jelly that starts inside the floor is thrown
-    // out of it.
-    expect(jelly.y - slope(jelly.x)).toBeCloseTo(middles(flat)[0].y, 6);
+    // Clear of the ground where it stands, not of a smooth ball: put down at
+    // the nominal radius it would have begun eight units inside the hill,
+    // and a jelly that starts inside the floor is thrown out of it.
+    expect(clearance(jelly)).toBeGreaterThan(0);
+    expect(clearance(jelly)).toBeLessThan(3);
+    // And the hill really is a hill, or this proves nothing.
+    expect(groundUnder(jelly) - MOON_SPHERE_RADIUS).toBeGreaterThan(5);
   });
 
-  it("leaves a jelly where it is put rather than dropping it down a hillside", () => {
-    const world = new SharedWorld({ ground: slope });
-    world.setView("east", { x: 12, z: 0 });
-    world.addJelly("east");
-    const before = middles(world)[0];
+  it("leaves a jelly on the hillside rather than dropping it through", () => {
+    const world = new SharedWorld({ ground: hillside });
+    world.setView("one", above(0, 85, 2));
+    world.addJelly("one");
+    const before = latLonOf(...Object.values(middles(world)[0]) as [number, number, number]);
 
-    for (let step = 0; step < 60; step++) world.advance(1 / 60);
+    for (let step = 0; step < 120; step++) world.advance(1 / 60);
     const after = middles(world)[0];
 
-    // It slides a little - that hillside is 45 degrees - but it does not
-    // fall through the ground, and it does not land on a floor at zero.
-    expect(after.y).toBeGreaterThan(1);
-    expect(after.y).toBeGreaterThan(slope(after.x) - 1);
-    expect(Math.abs(after.x - before.x)).toBeLessThan(4);
+    expect(clearance(after)).toBeGreaterThan(-0.5);
+    expect(clearance(after)).toBeLessThan(2);
+    // It may slide a little along the slope; it does not slide a room.
+    const place = latLonOf(after.x, after.y, after.z);
+    expect(Math.abs(place.lon - before.lon)).toBeLessThan(4);
   });
 
-  it("lays the morsels on the ground", () => {
-    const world = new SharedWorld({ ground: slope });
+  it("lays the morsels on the ground, whatever height the ground is", () => {
+    const world = on("hill");
 
     const pieces = world.snapshot().pieces;
     expect(pieces.length).toBeGreaterThan(0);
     for (const piece of pieces) {
       // On the ground, by its own radius: a morsel is a ball lying on it.
-      expect(piece.y - slope(piece.x)).toBeGreaterThan(0);
-      expect(piece.y - slope(piece.x)).toBeLessThan(1);
+      expect(clearance(piece), `${piece.id}`).toBeGreaterThan(0);
+      expect(clearance(piece), `${piece.id}`).toBeLessThan(1);
     }
   });
 
-  it("lets a jelly standing high up jump", () => {
-    const high = new SharedWorld({ ground: slope });
-    high.setView("east", { x: 12, z: 0 });
-    high.addJelly("east");
-    for (let step = 0; step < 60; step++) high.advance(1 / 60);
-
-    // Measured from the ground underfoot. From zero, a jelly on a highland
-    // is ten units up and could never jump again.
-    expect(high.jump("east")).toBe(true);
+  it("lets a jelly standing on the hill jump", () => {
+    // Measured from the ground underfoot. From the nominal radius, a jelly
+    // on a highland is eight units up and could never jump again.
+    expect(on("hill").jump("one")).toBe(true);
   });
 
-  it("takes hold of a jelly standing in a hollow", () => {
-    const world = new SharedWorld({ ground: slope });
-    world.setView("west", { x: -12, z: 0 });
-    world.addJelly("west");
-    for (let step = 0; step < 60; step++) world.advance(1 / 60);
-
+  it("takes hold of a jelly standing in the hollow", () => {
+    const world = on("hollow");
     const jelly = middles(world)[0];
-    // A click on a jelly below the datum is a click on a jelly, not a point
-    // outside the world.
-    expect(jelly.y).toBeLessThan(0);
-    expect(world.beginGrab("west", jelly)).toBe(true);
+
+    // A click on a jelly below the nominal surface is a click on a jelly,
+    // not a point outside the world.
+    expect(Math.hypot(jelly.x, jelly.y, jelly.z)).toBeLessThan(MOON_SPHERE_RADIUS);
+    expect(world.beginGrab("one", jelly)).toBe(true);
   });
 
-  it("holds a drag to the ground under the pointer, not to zero", () => {
-    const world = new SharedWorld({ ground: slope });
-    world.setView("west", { x: -12, z: 0 });
-    world.addJelly("west");
-    for (let step = 0; step < 60; step++) world.advance(1 / 60);
-
+  it("holds a drag to the ground under the pointer, not to the nominal radius", () => {
+    const world = on("hollow");
     const jelly = middles(world)[0];
-    expect(world.beginGrab("west", jelly)).toBe(true);
+
+    expect(world.beginGrab("one", jelly)).toBe(true);
     // Dragged far below the ground, the way a low camera makes a pointer do.
-    expect(world.moveGrab("west", { x: -10, y: -50, z: 0 })).toBe(true);
+    const down = { x: jelly.x * 0.2, y: jelly.y * 0.2, z: jelly.z * 0.2 };
+    expect(world.moveGrab("one", down)).toBe(true);
 
     for (let step = 0; step < 30; step++) world.advance(1 / 60);
-    // Pulled down to the ground of the hollow rather than stopped at zero,
-    // which is where a flat floor would have held it - ten units in the air.
-    expect(middles(world)[0].y).toBeLessThan(-5);
+    // Pulled down to the ground of the hollow rather than stopped at the
+    // nominal radius, which is where a smooth ball would have held it -
+    // eight units in the air.
+    expect(Math.hypot(...Object.values(middles(world)[0]) as number[]))
+      .toBeLessThan(MOON_SPHERE_RADIUS - 5);
   });
 });

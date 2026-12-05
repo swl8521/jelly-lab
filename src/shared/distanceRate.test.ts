@@ -2,13 +2,24 @@ import { describe, expect, it } from "vitest";
 import { SharedWorld, isSharedSnapshot, type SharedSnapshot } from "./SharedWorld";
 import { mergeSnapshot } from "./snapshotMerge";
 import { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
-import { cellKeyOf } from "./aoi";
+import { Rooms } from "./Rooms";
+import { HOME_ROOM } from "./roundTesting";
 import { createWorldBounds, DEFAULT_WORLD_BOUNDS } from "../physics/WorldBounds";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
 
-/** A world where the near ring is much shorter than the whole of sight. */
+/**
+ * A world where the near ring is much shorter than the whole of sight.
+ *
+ * Forty units of sight is two or three rooms each way, and one morsel to a
+ * room so that the whole of it still fits in one message: what this is for
+ * is the near ring, not how much a room holds.
+ */
 function tieredWorld(): SharedWorld {
   return new SharedWorld({
-    bounds: createWorldBounds(400, { interestRadius: 200, nearRadius: 2 }),
+    bounds: createWorldBounds(MOON_SPHERE_RADIUS + 24, {
+      walls: false, interestRadius: 40, nearRadius: 2,
+    }),
+    rooms: new Rooms({ random: () => 0 }),
     random: spread(),
   });
 }
@@ -22,7 +33,7 @@ function spread(): () => number {
   };
 }
 
-const middle = cellKeyOf(0, 0);
+const middle = HOME_ROOM;
 
 describe("what goes out every message and what goes out every fourth", () => {
   it("leaves the far ring out of a near message, and says it did", () => {

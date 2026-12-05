@@ -55,3 +55,47 @@ it("replaces the cached world when shared physics code changes", async () => {
     await server.close();
   }
 }, 60000);
+
+/**
+ * The one thing only the real wiring can say.
+ *
+ * Every test of the room builds its world by hand, and a world built by hand
+ * is given a ground function that is right. The servers build theirs from the
+ * height asset through `readMoonGround`, and the floor of a round room is
+ * **how far the surface is from the middle of the Moon** - not how high it is
+ * over a flat map, which is what the flat floor's builder answers and what
+ * all three entry points were still handing over. A room floored at two and a
+ * half units from the Moon's centre swallows every jelly in it: they fall a
+ * hundred and seventy units, out of sight under the ground the page draws.
+ *
+ * So this asks the dev server for a jelly and then where it is.
+ */
+it("stands a jelly on the Moon's surface, not near its centre", async () => {
+  const { MOON_SPHERE_RADIUS } = await import("../src/world/moon.ts");
+  const server = await createServer({ server: { port: 0, host: "127.0.0.1" } });
+  const controller = new AbortController();
+  try {
+    await server.listen();
+    const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+    const response = await fetch(`${base}/api/shared/events`, { signal: controller.signal });
+    await response.body.getReader().read();
+    const cookie = response.headers.get("set-cookie").split(";")[0];
+
+    const added = await fetch(`${base}/api/shared/jelly`, {
+      method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+    });
+    expect(added.status).toBe(204);
+
+    const mine = await (await fetch(`${base}/api/shared/mine`, { headers: { cookie } })).json();
+    const far = Math.hypot(mine.x, mine.y, mine.z);
+
+    // Within the relief and a jelly's own height of the nominal radius. The
+    // ground itself moves a few units up and down; the middle of the Moon is
+    // a hundred and seventy away.
+    expect(far).toBeGreaterThan(MOON_SPHERE_RADIUS - 8);
+    expect(far).toBeLessThan(MOON_SPHERE_RADIUS + 8);
+  } finally {
+    controller.abort();
+    await server.close();
+  }
+}, 60000);

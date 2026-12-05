@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
 import { ParticleLattice } from "../physics/ParticleLattice";
 import { Vector3 } from "../physics/math/Vector3";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
 
 /** How far apart every pair of a jelly's particles is when it is left alone. */
 const REST_PAIRS = (() => {
@@ -155,17 +156,24 @@ describe("a jelly dragged downwards", () => {
     const world = roomWithJelly();
     const from = middle(world);
 
-    world.beginGrab("mine", { ...from, y: from.y + 0.5 }, "down");
+    world.beginGrab("mine", from, "down");
+    // Dragged a fifth of the way to the Moon's centre, which is what "down"
+    // is on a ball: the whole way under the floor and then some.
+    const under = { x: from.x * 0.2, y: from.y * 0.2, z: from.z * 0.2 };
     for (let i = 0; i < 60; i++) {
-      world.moveGrab("mine", { x: from.x, y: -20, z: from.z }, "down");
+      world.moveGrab("mine", under, "down");
       world.advance(1 / 60);
     }
 
     const { positions } = world.snapshot().bodies[0];
     let lowest = Infinity;
-    for (let i = 1; i < positions.length; i += 3) lowest = Math.min(lowest, positions[i]);
+    for (let i = 0; i < positions.length; i += 3) {
+      lowest = Math.min(
+        lowest, Math.hypot(positions[i], positions[i + 1], positions[i + 2]),
+      );
+    }
 
-    expect(lowest).toBeGreaterThan(-0.3);
+    expect(lowest).toBeGreaterThan(MOON_SPHERE_RADIUS - 0.3);
   });
 
   it("still refuses a pull that is not a place", () => {
