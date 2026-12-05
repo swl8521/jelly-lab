@@ -93,7 +93,7 @@ export const TestModeMenu = memo(function TestModeMenu(
           ))}
         </ul>
         {pages > 1 && (
-          <div className="visited-paging">
+          <div className="test-paging">
             <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
               이전
             </button>

@@ -786,7 +786,11 @@ button:not(:disabled):active {
 
 /* Paging rather than a list that grows as it is scrolled: a page somebody
    can come back to beats a scroll position they cannot. */
-.visited-paging {
+/* Shared with the play-mode list, which turns pages the same way. Only
+   the space around it differs: there it sits between the list and the
+   button that turns the mode off, and needs air on both sides. */
+.visited-paging,
+.test-paging {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -796,7 +800,8 @@ button:not(:disabled):active {
   font-size: 11px;
 }
 
-.visited-paging button {
+.visited-paging button,
+.test-paging button {
   padding: 4px 9px;
   border: 1px solid #e6dfe4;
   border-radius: 999px;
@@ -806,7 +811,13 @@ button:not(:disabled):active {
   cursor: pointer;
 }
 
-.visited-paging button:disabled { color: #c6bec4; cursor: default; }
+.visited-paging button:disabled,
+.test-paging button:disabled { color: #c6bec4; cursor: default; }
+
+/* The list above it already carries fourteen under itself, so this only
+   has to put the same under the pager: without it the pager and the button
+   that turns the mode off were touching. */
+.test-paging { margin-bottom: 14px; }
 
 .visited-heading {
   display: flex;
