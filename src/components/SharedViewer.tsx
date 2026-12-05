@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import {
-  COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS, TRAVEL_PRICE,
+  COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS,
   type SharedSnapshot,
 } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
@@ -157,14 +157,10 @@ const VisitedRooms = memo(function VisitedRooms(
         <CloseIcon />
       </button>
     </div>
-    {/* "방을 누르면 50코인으로 그 방에 갑니다" was a sentence explaining a
-        button that is right underneath it. The price is all of it anybody
-        reads, and the coin says which currency, so this is the label on the
-        column rather than a line of prose about it. */}
-    <p className="visited-note">
-      바로이동<span className="coin-mark" aria-hidden="true" />{TRAVEL_PRICE}
-      <span className="visually-hidden">코인</span>
-    </p>
+    {/* The column label, not a sentence about the buttons under it. It
+        held the price until the trip became free; what is left is what the
+        buttons do. */}
+    <p className="visited-note">바로이동</p>
     <ol className="visited-list">
       {rooms.map((room) => (
         <li key={room.code}>
@@ -1131,7 +1127,7 @@ export default function SharedViewer() {
         body: JSON.stringify({ code }),
       });
       if (!response.ok) {
-        setError(`${code} 방으로 가려면 ${TRAVEL_PRICE}코인이 필요하고, 그 방에 설 자리도 있어야 해요.`);
+        setError(`${code} 방에 설 자리가 없어요.`);
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
   }, []);
@@ -1453,7 +1449,7 @@ export default function SharedViewer() {
         total={visitedTotal}
         page={onPage}
         here={room?.code}
-        canGo={connected && mine && wallet.coins >= TRAVEL_PRICE}
+        canGo={connected && mine}
         open={visitedOpen}
         onPage={setVisitedPage}
         onGo={goToRoom}

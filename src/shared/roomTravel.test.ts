@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SharedWorld, TRAVEL_PRICE } from "./SharedWorld";
+import { SharedWorld } from "./SharedWorld";
 import { spherePartition } from "./partition";
 import { above, settle } from "./roundTesting";
 
@@ -10,12 +10,6 @@ function nextRoomAlong(): { x: number; y?: number; z: number } {
   const [band, column] = rooms.keyOf(above(0, 0, 2)).split(":").map(Number);
 
   return rooms.centreOf(`${band}:${column + 1}`);
-}
-
-/** Puts coins in a client's purse, which eating is not what this tests. */
-function paid(world: SharedWorld, token: string, coins = TRAVEL_PRICE): void {
-  (world as unknown as { coinsByClient: Map<string, number> })
-    .coinsByClient.set(token, coins);
 }
 
 /** Where this client's jelly is standing. */
@@ -29,13 +23,12 @@ function standing(
   return { x: body.positions[0], y: body.positions[1], z: body.positions[2] };
 }
 
-/** A client with a jelly in the middle room and the fare in its purse. */
+/** A client with a jelly in the middle room and somewhere else it has been. */
 function traveller(): { world: SharedWorld; code: string } {
   const world = new SharedWorld({ random: () => 0.5 });
   world.setView("mine", above(0, 0, 2));
   world.addJelly("mine");
   settle(world, 1);
-  paid(world, "mine");
 
   // Somewhere else it has been: the next room along.
   world.setView("mine", nextRoomAlong());
@@ -46,13 +39,15 @@ function traveller(): { world: SharedWorld; code: string } {
 }
 
 describe("going to a room by its code", () => {
-  it("puts the jelly in that room and takes the fare", () => {
+  it("puts the jelly in that room, and costs nothing", () => {
     const { world, code } = traveller();
 
     expect(world.goTo("mine", code)).toBe(true);
 
     const there = rooms.keyOf(nextRoomAlong());
     expect(rooms.keyOf(standing(world, "mine"))).toBe(there);
+    // It cost fifty once. Going back somewhere already walked to is free,
+    // and an empty purse is no reason to be stuck in a room.
     expect(world.wallet("mine").coins).toBe(0);
     // The room it is sent now is the room it arrived in.
     expect(world.cellKeyOf("mine")).toBe(there);
@@ -96,30 +91,32 @@ describe("going to a room by its code", () => {
     for (let at = 0; at < was.length; at++) expect(now[at]).toBeCloseTo(was[at], 4);
   });
 
-  it("refuses a code no room answers to, and spends nothing", () => {
+  it("refuses a code no room answers to", () => {
     const { world } = traveller();
 
     expect(world.goTo("mine", "ZZZZZ")).toBe(false);
     expect(world.goTo("mine", "abc")).toBe(false);
     expect(world.goTo("mine", "")).toBe(false);
-    expect(world.wallet("mine").coins).toBe(TRAVEL_PRICE);
   });
 
-  it("refuses a purse that is short, and leaves the jelly where it is", () => {
-    const { world, code } = traveller();
-    paid(world, "mine", TRAVEL_PRICE - 1);
+  it("refuses a room this client has never been in", () => {
+    // What keeps the floor between rooms a floor now that the trip is free:
+    // somewhere nobody has walked to is still reached by walking there.
+    const { world } = traveller();
+    const far = rooms.centreOf("0:0");
+    const stranger = new SharedWorld({ random: () => 0.5 });
+    stranger.setView("other", far);
+    const code = stranger.visited("other")[0].code;
     const was = standing(world, "mine");
 
+    expect(world.visited("mine").some((room) => room.code === code)).toBe(false);
     expect(world.goTo("mine", code)).toBe(false);
-
     expect(standing(world, "mine")).toEqual(was);
-    expect(world.wallet("mine").coins).toBe(TRAVEL_PRICE - 1);
   });
 
   it("refuses a client with no jelly to send", () => {
     const world = new SharedWorld({ random: () => 0.5 });
     world.setView("mine", above(0, 0, 2));
-    paid(world, "mine");
     const code = world.snapshot(undefined).code ?? "";
 
     world.setView("mine", nextRoomAlong());
@@ -127,7 +124,6 @@ describe("going to a room by its code", () => {
 
     expect(world.goTo("mine", been[0].code)).toBe(false);
     expect(world.goTo("mine", code === "" ? "ZZZZZ" : code)).toBe(false);
-    expect(world.wallet("mine").coins).toBe(TRAVEL_PRICE);
   });
 
   it("lets go of a drag, so the hand does not pull the jelly back", () => {

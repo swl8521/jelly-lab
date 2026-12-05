@@ -562,7 +562,7 @@ it("hands out the rooms a client has been in, a page at a time", async () => {
     .toEqual({ rooms: [], total: 0 });
 });
 
-it("takes a jelly to a room by its code, and refuses it without the fare", async () => {
+it("takes a jelly to a room it has been in, and refuses a room it has not", async () => {
   const base = await start();
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
 
@@ -585,11 +585,14 @@ it("takes a jelly to a room by its code, and refuses it without the fare", async
     body: JSON.stringify(body),
   });
 
-  // No coins, so no travelling; a code of the wrong shape never reaches the
-  // room; and a request dressed as something else is refused before it does.
-  expect((await go({ code: rooms[0].code })).status).toBe(409);
+  // Free, and to somewhere it has been. A code of the wrong shape never
+  // reaches the room; a well-formed code of a room nobody has walked to is
+  // the room's own no; and a request dressed as something else is refused
+  // before it does.
+  expect((await go({ code: rooms[0].code })).status).toBe(204);
   expect((await go({ code: "abc" })).status).toBe(400);
   expect((await go({ code: 5 })).status).toBe(400);
+  expect((await go({ code: "ZZZZZ" })).status).toBe(409);
   expect((await go({ code: rooms[0].code }, "push")).status).toBe(403);
 });
 

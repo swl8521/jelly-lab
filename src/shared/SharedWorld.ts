@@ -268,16 +268,6 @@ export const SPEED_STEP = 0.25;
 export const COLOR_PRICE = 3;
 
 /**
- * Coins for going straight to a room by its code.
- *
- * Dear on purpose, and the dearest thing the room sells: walking is what a
- * world of rooms is, and a free way to skip it would make the floor between
- * rooms scenery. Fifty is many rooms' worth of food, so travelling is a
- * thing somebody saves up for.
- */
-export const TRAVEL_PRICE = 50;
-
-/**
  * How many of the rooms a client has been in are kept.
  *
  * Generous rather than a screenful: the list is read by scrolling, so a cap
@@ -945,12 +935,22 @@ export class SharedWorld {
    * down somewhere else - and the client's view goes with it so the next
    * payload is of the room it arrived in.
    *
-   * Refused, with nothing spent, when the code names no room, when there is
-   * nowhere free to stand in it, or when the purse is short.
+   * Free, and only to a room this client has already walked to. It cost
+   * fifty, because a free way to skip the floor between rooms would make
+   * that floor scenery - but what the price charged for was the walk back,
+   * which is a walk somebody has already done once. Somewhere nobody has
+   * been is still reached by walking there.
+   *
+   * Refused when the code names no room, when this client has not been in
+   * it, or when there is nowhere free to stand in it.
    */
   goTo(token: string, code: string): boolean {
     if (typeof code !== "string" || !/^[A-Z0-9]{5}$/.test(code)) return false;
-    if ((this.coinsByClient.get(token) ?? 0) < TRAVEL_PRICE) return false;
+    // Somewhere this client has been. That is what the list it is picked
+    // from holds, and now that the trip is free it is what keeps the floor
+    // between rooms a floor: a room nobody has walked to is still reached
+    // by walking to it.
+    if (!(this.visitedByClient.get(token) ?? []).some((room) => room.code === code)) return false;
 
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return false;
@@ -989,7 +989,6 @@ export class SharedWorld {
     world.wakeBody(bodyId);
 
     this.setView(token, middle);
-    this.spend(token, TRAVEL_PRICE);
     return true;
   }
 
