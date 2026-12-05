@@ -23,6 +23,13 @@ export function createSharedApi(
     readonly jellyCount?: number;
     ownerNumber(token: string): number;
     addJelly(token: string): string | null;
+    /**
+     * How many jellies this token owns, anywhere in the world.
+     *
+     * Only to tell a refused `addJelly` apart: a client that already has one
+     * is the usual refusal, and a full room is the one worth saying.
+     */
+    countOwnedBy?(token: string): number;
     removeJellies(token: string): number;
     beginGrab(
       token: string,

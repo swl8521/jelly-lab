@@ -514,11 +514,23 @@ button:not(:disabled):active {
 /* What the coins are for, under the thumbs. Centred, so it clears the panel
    in the bottom left corner; behind the panel in paint order, so an open
    panel covers it rather than fighting it. */
-.buy-bar {
+/* The row that buys, and the dials over it, as one stack.
+   Column-reverse, so the row that is first in the markup is the one at the
+   bottom: the thumb's row keeps its place whether or not there is anything
+   to dial, and the gap between the two is a gap rather than two heights
+   guessed and subtracted. */
+.buy-stack {
   position: absolute;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 10px;
+}
+
+.buy-bar {
   display: flex;
   /* The icons are shorter than the priced buttons and are not stretched to
      match: a row of unequal heights reads as a row when the bottoms line
@@ -531,10 +543,6 @@ button:not(:disabled):active {
    slider belongs with the button that raises its top end, and it only
    appears once there is a range to pick from. */
 .dials {
-  position: absolute;
-  left: 50%;
-  bottom: 86px;
-  transform: translateX(-50%);
   display: flex;
   gap: 8px;
   padding: 7px 12px;
@@ -651,7 +659,7 @@ button:not(:disabled):active {
    bottom of a narrow screen with it. The put-away panel that used to be
    down here is gone. */
 @media (max-width: 600px), (max-height: 500px) {
-  .buy-bar {
+  .buy-stack {
     bottom: 56px;
   }
 }

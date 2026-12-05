@@ -104,8 +104,12 @@ it("lets a client add and take back its own jelly", async () => {
   const withMine = await readSnapshot(reader, (s) => s.bodies.length === 1);
   expect(withMine.bodies[0].owner).toBe(hello.you);
 
-  // One each, so the room stays usable.
-  expect((await add()).status).toBe(409);
+  // One each, so the room stays usable. It says which no it is: a page that
+  // has just reloaded asks before its first snapshot has told it what it
+  // owns, and being told "you have one" is not something to put on screen.
+  const again = await add();
+  expect(again.status).toBe(409);
+  expect(await again.json()).toEqual({ why: "yours" });
 
   const remove = await fetch(`${base}/api/shared/jelly`, {
     method: "DELETE", headers: { cookie, "x-jelly-action": "jelly" },
@@ -115,6 +119,22 @@ it("lets a client add and take back its own jelly", async () => {
   await readSnapshot(reader, (s) => s.bodies.length === 0);
   await reader.cancel();
 }, 10000);
+
+it("says a full room is full, apart from saying you already have one", async () => {
+  // The page tells the two apart: only this one is worth reading.
+  const world = new SharedWorld();
+  Object.defineProperty(world, "addJelly", { value: () => null });
+  Object.defineProperty(world, "countOwnedBy", { value: () => 0 });
+  const base = await start(undefined, world);
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const refused = await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toEqual({ why: "full" });
+});
 
 it("refuses jelly changes without a token or from another site", async () => {
   const base = await start();

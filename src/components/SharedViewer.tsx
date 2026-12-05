@@ -1044,8 +1044,14 @@ export default function SharedViewer() {
     void fetch("/api/shared/jelly", {
       method: "POST",
       headers: { "x-jelly-action": "jelly" },
-    }).then((response) => {
-      if (response.status === 409) setError("방이 가득 차서 젤리를 놓을 자리가 없어요.");
+    }).then(async (response) => {
+      if (response.status !== 409) return;
+
+      // A reloaded page asks before its first snapshot has told it what it
+      // already owns, so "you have one" is the usual no and is not an error
+      // anybody needs to read. Only a room with nowhere left to stand is.
+      const why = await response.json().catch(() => null);
+      if (why?.why === "full") setError("방이 가득 차서 젤리를 놓을 자리가 없어요.");
     }).catch(() => {});
   }, [connected, mine]);
 
@@ -1359,66 +1365,69 @@ export default function SharedViewer() {
     )}
     {/* What the coins are for, where the thumbs already are. Buying is the
         other half of eating, so it belongs on the screen beside the purse
-        rather than inside a panel somebody has to open first. */}
-    <div className="buy-bar">
-      {/* Muting is not about your jelly, so it is here before you have one.
-          Two switches, not one: the jelly's own wobble and the note a morsel
-          sounds when it is eaten are different noises for different reasons. */}
-      <IconButton
-        label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
-        disabled={false}
-        onPress={toggleSound}
-      >
-        <SoundIcon on={soundOn} />
-      </IconButton>
-      <IconButton
-        label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
-        disabled={false}
-        onPress={toggleNotes}
-      >
-        <NoteIcon on={notesOn} />
-      </IconButton>
-      {/* What a jelly is drawn as. Yours alone: the body is the same
-          lattice either way, and nobody else's page is told. */}
-      <IconButton
-        label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
-        disabled={false}
-        onPress={toggleShape}
-      >
-        <ShapeIcon ball={shape === "ball"} />
-      </IconButton>
-      {/* In every room now: play mode is something a player turns on. The
-          probe is still asked, so a build whose room cannot lay notes at all
-          does not offer a button that only fails. */}
-      {notesTest && (
-        <button
-          type="button"
-          className={`buy-button${testLaid ? " is-on" : ""}`}
-          title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
-          disabled={!connected}
-          onClick={openTest}
+        rather than inside a panel somebody has to open first. The dials over
+        what has been bought stand in the same stack, so the space between
+        them is held by the stack and not by two heights guessed apart. */}
+    <div className="buy-stack">
+      <div className="buy-bar">
+        {/* Muting is not about your jelly, so it is here before you have one.
+            Two switches, not one: the jelly's own wobble and the note a morsel
+            sounds when it is eaten are different noises for different reasons. */}
+        <IconButton
+          label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
+          disabled={false}
+          onPress={toggleSound}
         >
-          <span className="buy-what">연주 모드</span>
-          <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
-        </button>
-      )}
-      {room && mine && <>
-        <BuyButton
-          what="크기"
-          price={SIZE_PRICE}
-          disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
-          onBuy={buySize}
-        />
-        <BuyButton
-          what="속도"
-          price={SPEED_PRICE}
-          disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
-          onBuy={buySpeed}
-        />
-        <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
-          <LocationIcon />
+          <SoundIcon on={soundOn} />
         </IconButton>
-      </>}
+        <IconButton
+          label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
+          disabled={false}
+          onPress={toggleNotes}
+        >
+          <NoteIcon on={notesOn} />
+        </IconButton>
+        {/* What a jelly is drawn as. Yours alone: the body is the same
+            lattice either way, and nobody else's page is told. */}
+        <IconButton
+          label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
+          disabled={false}
+          onPress={toggleShape}
+        >
+          <ShapeIcon ball={shape === "ball"} />
+        </IconButton>
+        {/* In every room now: play mode is something a player turns on. The
+            probe is still asked, so a build whose room cannot lay notes at all
+            does not offer a button that only fails. */}
+        {notesTest && (
+          <button
+            type="button"
+            className={`buy-button${testLaid ? " is-on" : ""}`}
+            title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
+            disabled={!connected}
+            onClick={openTest}
+          >
+            <span className="buy-what">연주 모드</span>
+            <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
+          </button>
+        )}
+        {room && mine && <>
+          <BuyButton
+            what="크기"
+            price={SIZE_PRICE}
+            disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
+            onBuy={buySize}
+          />
+          <BuyButton
+            what="속도"
+            price={SPEED_PRICE}
+            disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
+            onBuy={buySpeed}
+          />
+          <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
+            <LocationIcon />
+          </IconButton>
+        </>}
     </div>
     {room && mine && (
       <Dials
@@ -1431,6 +1440,7 @@ export default function SharedViewer() {
         onSize={dialSize}
       />
     )}
+    </div>
     {/* The panel that stood here is gone. It held a button that made a
         jelly, one that unmade it, a link out and a paragraph about the
         arrow keys - and it stood over the room while it did. The jelly is

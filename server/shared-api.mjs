@@ -296,7 +296,21 @@ export function createSharedApi(world, options = {}) {
 
         if (request.method === "POST") {
           const added = world.addJelly(token);
-          response.writeHead(added ? 204 : 409, { "cache-control": "no-store" }).end();
+
+          if (added) {
+            response.writeHead(204, { "cache-control": "no-store" }).end();
+            return true;
+          }
+
+          // Why it was no, because the page answers the two differently. A
+          // client that already has a jelly is the usual no: a page that has
+          // just reloaded asks before its first snapshot has told it what it
+          // owns, and that is nothing to put on the screen. A room with
+          // nowhere left to stand is the one worth saying out loud.
+          const yours = (world.countOwnedBy?.(token) ?? 0) > 0;
+          response
+            .writeHead(409, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ why: yours ? "yours" : "full" }));
           return true;
         }
 
