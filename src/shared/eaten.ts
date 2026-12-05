@@ -30,24 +30,46 @@ export interface EatenMorsel {
   readonly note: number;
   readonly tier: number;
   readonly bodyId: string;
+  /** Where the morsel was, so the page can say so over the spot. */
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
 }
 
-/** The middle of a jelly, from the particles the snapshot carries. */
-function middleOf(positions: readonly number[]): { x: number; z: number } | null {
+/**
+ * The middle of a jelly, from the particles the snapshot carries.
+ *
+ * All three coordinates. It used to drop the height and measure across the
+ * floor, which is what the flat world's floor was: a plane, where two things
+ * at the same (x, z) really were in the same place. On a ball they are not.
+ * The Moon's north and south poles are both at x = 0, z = 0, and a morsel
+ * near one measured as being right beside a jelly at the other - so a jelly
+ * that ate could have its morsel claimed by somebody three hundred units
+ * away, and then find nothing within reach itself and sound no note at all.
+ */
+function middleOf(
+  positions: readonly number[],
+): { x: number; y: number; z: number } | null {
   if (positions.length < 3) return null;
 
   let x = 0;
+  let y = 0;
   let z = 0;
   let counted = 0;
 
   for (let at = 0; at + 2 < positions.length; at += 3) {
-    if (!Number.isFinite(positions[at]) || !Number.isFinite(positions[at + 2])) continue;
+    if (![positions[at], positions[at + 1], positions[at + 2]].every(Number.isFinite)) {
+      continue;
+    }
     x += positions[at];
+    y += positions[at + 1];
     z += positions[at + 2];
     counted++;
   }
 
-  return counted === 0 ? null : { x: x / counted, z: z / counted };
+  return counted === 0
+    ? null
+    : { x: x / counted, y: y / counted, z: z / counted };
 }
 
 export function notesEaten(
@@ -87,7 +109,11 @@ export function notesEaten(
       .filter((piece) => !taken.has(piece.id))
       .map((piece) => ({
         piece,
-        away: Math.hypot(piece.x - middle.x, piece.z - middle.z),
+        // Straight-line, which over the few units a jelly can reach is the
+        // distance along the ground of a 174-unit ball to within a thousandth.
+        away: Math.hypot(
+          piece.x - middle.x, piece.y - middle.y, piece.z - middle.z,
+        ),
       }))
       .filter(({ away }) => away <= reach)
       .sort((a, b) => a.away - b.away);
@@ -98,7 +124,10 @@ export function notesEaten(
       if (left <= 0) break;
 
       taken.add(piece.id);
-      eaten.push({ note: piece.note, tier: piece.tier, bodyId: body.id });
+      eaten.push({
+        note: piece.note, tier: piece.tier, bodyId: body.id,
+        x: piece.x, y: piece.y, z: piece.z,
+      });
       left -= piece.tier;
     }
   }

@@ -10,6 +10,8 @@ import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
 import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
+import { NoteLabels } from "../objects/NoteLabels";
+import type { EatenMorsel } from "../shared/eaten";
 import { RoundGround, basisAt } from "./RoundGround";
 import { aimOrbitAxis } from "./orbitAxis";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
@@ -112,6 +114,7 @@ export class SceneManager {
     this.sharedOwners = "";
     this.enterRoom();
     this.growth.clear();
+    this.noteLabels.clear();
     this.pieces.clear();
     this.pieceVisualizer.update(this.pieces.pieces);
 
@@ -260,6 +263,8 @@ export class SceneManager {
   /** Whether the morsels' notes are wanted. Apart from the jelly's own sound. */
   private notesOn = true;
   private readonly deformation = new DeformationMeter();
+  /** The note names printed where morsels were eaten. */
+  private readonly noteLabels = new NoteLabels();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
   /**
@@ -424,6 +429,7 @@ export class SceneManager {
 
     this.pieceVisualizer = new PieceVisualizer(this.pieces.radius);
     this.scene.add(this.pieceVisualizer.mesh);
+    this.scene.add(this.noteLabels.group);
     this.pieces.refill();
     this.pieceVisualizer.update(this.pieces.pieces);
 
@@ -818,8 +824,26 @@ export class SceneManager {
    * Together is the point: two jellies eating on the same frame, or one
    * jelly taking two morsels, is a chord. See `audio/PianoVoices`.
    */
-  playNotes(keys: readonly number[]): void {
-    if (keys.length === 0 || !this.notesOn) return;
+  /**
+   * Sounds these notes, and prints each one over the morsel it came from.
+   *
+   * The two together on purpose. A player who hears nothing cannot tell
+   * whether the page failed to work out which morsel was eaten or failed to
+   * play it, and those are different faults in different places. The label
+   * appears when the morsel was found and says, by being struck through,
+   * whether it was played. See `objects/NoteLabels.ts`.
+   */
+  soundEaten(eaten: readonly EatenMorsel[]): void {
+    if (eaten.length === 0) return;
+
+    const sounded = this.playNotes(eaten.map((one) => one.note));
+
+    for (const one of eaten) this.noteLabels.show(one.note, one, sounded);
+  }
+
+  /** Whether the notes actually went out. */
+  playNotes(keys: readonly number[]): boolean {
+    if (keys.length === 0 || !this.notesOn) return false;
 
     // The jelly's sound engine owns the page's one audio context, and lends
     // it whether or not its own noise is wanted: the two switches are
@@ -828,11 +852,12 @@ export class SceneManager {
     const context = this.sound.audioContext();
     // Nothing before the page has been touched: a suspended context would
     // queue the notes and play them all at once when it woke.
-    if (!context || context.state !== "running") return;
+    if (!context || context.state !== "running") return false;
 
     if (!this.piano) this.piano = new PianoVoices(context);
 
     this.piano.playAll(keys);
+    return true;
   }
 
   /** Turns the morsels' notes on or off, leaving the jelly's own sound alone. */
@@ -947,6 +972,7 @@ export class SceneManager {
       }
 
       this.listenToJellies(deltaTime);
+      this.noteLabels.update(deltaTime);
       // Every frame, not every quarter second: "in the middle of the screen"
       // is a thing you see, and a jelly that catches up four times a second
       // reads as a stutter rather than as a camera.
@@ -982,6 +1008,7 @@ export class SceneManager {
     for (const jelly of this.jellies) jelly.dispose();
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
+    this.noteLabels.dispose();
     this.roundGround?.dispose();
     this.sound.dispose();
     this.piano?.dispose();

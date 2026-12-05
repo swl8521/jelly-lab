@@ -727,8 +727,9 @@ export default function SharedViewer() {
         // Every morsel carries a key of a piano, and eating it sounds that
         // key. Several eaten on one frame sound together, which is the whole
         // point of giving them notes: see `audio/PianoVoices`.
-        const eaten = notesEaten(heard.current, data);
-        if (eaten.length > 0) manager.playNotes(eaten.map((one) => one.note));
+        // Sounded and printed where it was eaten, so a morsel that goes
+        // quiet says which half of that dropped it.
+        manager.soundEaten(notesEaten(heard.current, data));
         heard.current = data;
         // Only the first message of a connection carries it. Dragging can
         // only be set up once this client knows which jelly is its own.
