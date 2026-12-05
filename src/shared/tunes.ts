@@ -126,6 +126,58 @@ export function gapAfter(beats: number): number {
   return Math.max(LEAST_GAP, beats * BEAT_UNITS);
 }
 
+/** Half steps above C, for every spelling of a note this file writes. */
+const SEMITONE: Readonly<Record<string, number>> = {
+  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, "E#": 5, Fb: 4, F: 5,
+  "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, Cb: 11,
+};
+
+/**
+ * The key a note's name stands for: `"C4"` is middle C, key 39.
+ *
+ * Throws on anything it cannot read, and on anything off the keyboard. A
+ * tune is written out by hand, so a slip is a typo, and a typo that threw
+ * when the module loaded is one somebody fixes - where a typo that quietly
+ * became key zero is a tune with a wrong note nobody can find.
+ */
+export function keyOfName(name: string): number {
+  const part = /^([A-G](?:#|b)?)(-?\d)$/.exec(name);
+  if (!part) throw new Error(`Not a note: ${name}`);
+
+  const key = 12 * (Number(part[2]) + 1) + SEMITONE[part[1]] - 21;
+  if (key < 0 || key >= PIANO_KEYS) throw new Error(`Off the keyboard: ${name}`);
+
+  return key;
+}
+
+/**
+ * A line of music written out: `"D5 G4~0.5 A4~0.5 C5&E4&G3~2"`.
+ *
+ * A note is its name, a beat long unless `~` says otherwise, and `&` puts
+ * other keys under it - the left hand, which goes beside it rather than
+ * after it. Written this way because the alternative is a page of `q(D5)`
+ * calls and a constant for every pitch, and the tune is then something you
+ * read through the helpers rather than something you read.
+ */
+export function written(line: string): TuneNote[] {
+  return line.trim().split(/\s+/).filter(Boolean).map((token) => {
+    const [names, length] = token.split("~");
+    const beats = length === undefined ? 1 : Number(length);
+    if (!Number.isFinite(beats) || beats <= 0) throw new Error(`Not a length: ${token}`);
+
+    const keys = names.split("&").map(keyOfName);
+
+    return keys.length === 1
+      ? { key: keys[0], beats }
+      : { key: keys[0], beats, with: keys.slice(1) };
+  });
+}
+
+/** The same line over again, which is what a repeat mark says. */
+function over(line: string, times: number): TuneNote[] {
+  return Array.from({ length: times }, () => written(line)).flat();
+}
+
 /** A quarter note. */
 const q = (key: number): TuneNote => ({ key, beats: 1 });
 /** A dotted quarter, and the eighth that follows it. */
@@ -567,9 +619,264 @@ const FANTAISIE_OPENING: Tune = {
   ]),
 };
 
+
+/*
+ * Ten more, written out with `written` above.
+ *
+ * Chosen for being known rather than for being hard, and for lying well on
+ * a line: a tune of even notes reads as an even row of morsels, and a hole
+ * in that row is a mistake somebody can see. Each says below how literal it
+ * is - some are the notes as written, some are a melody reduced to one line
+ * - and every pitch is listed in `tunes.test.ts`, so a wrong note is one
+ * line to fix there and here.
+ *
+ * All ten are long out of copyright: the latest of these composers died in
+ * 1904.
+ */
+
+/**
+ * Minuet in G (BWV Anh. 114), which is Christian Petzold's.
+ *
+ * The first strain as written, both times round, which is what the repeat
+ * mark asks for. Literal: a quarter and four eighths to the bar, and a
+ * dotted half to close each eight.
+ */
+const MINUET_STRAIN = `
+  D5 G4~0.5 A4~0.5 B4~0.5 C5~0.5
+  D5 G4 G4
+  E5 C5~0.5 D5~0.5 E5~0.5 F#5~0.5
+  G5 G4 G4
+  C5 D5~0.5 C5~0.5 B4~0.5 A4~0.5
+  B4 C5~0.5 B4~0.5 A4~0.5 G4~0.5
+  F#4 G4~0.5 A4~0.5 B4~0.5 G4~0.5
+  A4~3
+  D5 G4~0.5 A4~0.5 B4~0.5 C5~0.5
+  D5 G4 G4
+  E5 C5~0.5 D5~0.5 E5~0.5 F#5~0.5
+  G5 G4 G4
+  C5 D5~0.5 C5~0.5 B4~0.5 A4~0.5
+  B4 C5~0.5 B4~0.5 A4~0.5 G4~0.5
+  A4 B4~0.5 A4~0.5 G4~0.5 F#4~0.5
+  G4~3
+`;
+
+const MINUET: Tune = {
+  id: "minuet",
+  name: "미뉴에트 G장조 (페촐트)",
+  tempo: 120,
+  notes: over(MINUET_STRAIN, 2),
+};
+
+/**
+ * The first prelude of the Well-Tempered Clavier (BWV 846).
+ *
+ * Eight bars, and every bar is one five-note chord spread out: two in the
+ * left hand, three in the right, the three twice over, and the whole lot
+ * again. Literal - the piece really is this figure and nothing else, which
+ * is why it lies on a line better than anything else here.
+ *
+ * **A beat is an eighth**, so the sixteenths it is written in are half a
+ * beat each. Counted in sixteenths the pace would be out of reach; counted
+ * this way it is a brisk walk.
+ */
+const PRELUDE_BARS = [
+  "C3 E3 G3 C4 E4",
+  "C3 D3 A3 D4 F4",
+  "B2 D3 G3 D4 F4",
+  "C3 E3 G3 C4 E4",
+  "C3 E3 A3 E4 A4",
+  "C3 D3 F#3 A3 D4",
+  "B2 D3 G3 D4 G4",
+  "B2 C3 E3 G3 C4",
+];
+
+/** One bar of it: the two low notes, then the three above them, twice. */
+function preludeBar(bar: string): TuneNote[] {
+  const [low, next, ...above] = bar.split(" ");
+  const half = [low, next, ...above, ...above].map((note) => `${note}~0.5`).join(" ");
+
+  return written(`${half} ${half}`);
+}
+
+const PRELUDE: Tune = {
+  id: "prelude-c",
+  name: "프렐류드 1번 C장조 (바흐)",
+  // A quarter at about seventy-two, so an eighth at a hundred and forty-four.
+  tempo: 144,
+  notes: PRELUDE_BARS.flatMap(preludeBar),
+};
+
+/**
+ * The subject of the first two-part invention (BWV 772), and its sequence.
+ *
+ * The seven notes and the leap, from C, then the same shape from G, then
+ * from C above - which is how the invention itself opens, the subject
+ * handed up the keyboard. A reduction: one voice of two, and only the rise.
+ */
+const INVENTION_RISE = `
+  C4~0.5 D4~0.5 E4~0.5 F4~0.5 D4~0.5 E4~0.5 C4~0.5 G4~0.5
+  G4~0.5 A4~0.5 B4~0.5 C5~0.5 A4~0.5 B4~0.5 G4~0.5 D5~0.5
+  C5~0.5 D5~0.5 E5~0.5 F5~0.5 D5~0.5 E5~0.5 C5~0.5 G5~0.5
+`;
+
+const INVENTION: Tune = {
+  id: "invention-1",
+  name: "인벤션 1번 C장조 (바흐)",
+  tempo: 160,
+  notes: over(INVENTION_RISE, 4),
+};
+
+/**
+ * Pachelbel's Canon in D: the descant over its ground bass.
+ *
+ * Eight half notes, four times over. The bass is the famous one and is
+ * literal - D A B F sharp G D G A, which the piece repeats from end to end
+ * - and the line above it is the first violin's plain descent. Each bass
+ * note is laid beside its own melody note, so the two are eaten together.
+ */
+const CANON_ROUND = `
+  F#5&D3~2 E5&A2~2 D5&B2~2 C#5&F#2~2
+  B4&G2~2 A4&D2~2 B4&G2~2 C#5&A2~2
+`;
+
+const CANON: Tune = {
+  id: "canon-d",
+  name: "캐논 D장조 (파헬벨)",
+  tempo: 56,
+  notes: over(CANON_ROUND, 4),
+};
+
+/**
+ * The four notes the fifth symphony opens with, four times over.
+ *
+ * Literal, and the shortest tune here by a long way: three eighths and a
+ * held note, then the same a step down. The hold is a fermata, which is as
+ * long as the conductor likes; three beats is as long as a gap may be
+ * before the next morsel is out of sight, so three beats is what it gets.
+ */
+const FIFTH_CALL = `
+  G4~0.5 G4~0.5 G4~0.5 Eb4~3
+  F4~0.5 F4~0.5 F4~0.5 D4~3
+`;
+
+const FIFTH: Tune = {
+  id: "fifth",
+  name: "교향곡 5번 도입 (베토벤)",
+  // Allegro con brio: a half at a hundred and eight, so a quarter at 216.
+  tempo: 216,
+  notes: over(FIFTH_CALL, 4),
+};
+
+/**
+ * The theme of the Surprise symphony's slow movement (Haydn, no. 94).
+ *
+ * Literal: the tune is built out of thirds and nothing else, which is what
+ * makes the chord that interrupts it funny. Both times round - the joke is
+ * in the repeat, and this cannot play it, having no way to be loud.
+ */
+const SURPRISE_THEME = `
+  C5 C5 E5 E5 G5 G5 E5~2
+  F5 F5 D5 D5 B4 B4 G4~2
+`;
+
+const SURPRISE: Tune = {
+  id: "surprise",
+  name: "놀람 교향곡 2악장 (하이든)",
+  tempo: 80,
+  notes: over(SURPRISE_THEME, 2),
+};
+
+/**
+ * The Largo of the New World symphony (Dvorak, no. 9), as it is sung.
+ *
+ * A reduction, and moved to C: the cor anglais plays it in D flat, which
+ * puts it in the black keys for no gain here. The dotted rhythm is
+ * flattened to the beat - what carries this tune is its shape, which is
+ * five notes of a scale and a long way back down.
+ */
+const NEW_WORLD_PHRASE = `
+  E4 G4 G4~2 E4 D4 C4~3
+  D4 E4 G4 E4 D4~3
+`;
+
+const NEW_WORLD: Tune = {
+  id: "new-world",
+  name: "신세계로부터 2악장 (드보르자크)",
+  tempo: 52,
+  notes: over(NEW_WORLD_PHRASE, 2),
+};
+
+/**
+ * Brahms's lullaby (Op. 49 no. 4), the first half.
+ *
+ * The melody as it is sung, in E flat, with the upbeat pair that starts it.
+ * Three times over rather than its second half, which is where a lullaby
+ * is meant to have stopped working.
+ */
+const LULLABY_HALF = `
+  G4~0.5 G4~0.5 Bb4~2
+  G4~0.5 G4~0.5 Bb4~2
+  G4 Bb4 Eb5
+  D5 C5 C5
+  Bb4~3
+`;
+
+const LULLABY: Tune = {
+  id: "lullaby",
+  name: "자장가 (브람스)",
+  tempo: 100,
+  notes: over(LULLABY_HALF, 3),
+};
+
+/**
+ * The opening of the Blue Danube (Johann Strauss II, Op. 314).
+ *
+ * A reduction: the rising arpeggio and the two pairs of horn notes that
+ * answer it, then the same shape from the third above. The waltz's rests
+ * are folded into the note before them, this having no way to be silent.
+ */
+const DANUBE_TURN = `
+  D4 F#4 A4 A4~3
+  B4 B4~2 B4 B4~2
+  F#4 A4 D5 D5~3
+  E5 E5~2 E5 E5~2
+`;
+
+const DANUBE: Tune = {
+  id: "danube",
+  name: "아름답고 푸른 도나우 (요한 슈트라우스 2세)",
+  tempo: 160,
+  notes: over(DANUBE_TURN, 3),
+};
+
+/**
+ * The theme of Mozart's variations K. 265, which is a nursery tune.
+ *
+ * Literal, and here because it is the one tune on this list that everybody
+ * can check by ear without knowing they know it: a wrong note in this is a
+ * wrong note anybody will hear.
+ */
+const TWINKLE_THEME = `
+  C4 C4 G4 G4 A4 A4 G4~2
+  F4 F4 E4 E4 D4 D4 C4~2
+  G4 G4 F4 F4 E4 E4 D4~2
+  G4 G4 F4 F4 E4 E4 D4~2
+  C4 C4 G4 G4 A4 A4 G4~2
+  F4 F4 E4 E4 D4 D4 C4~2
+`;
+
+const TWINKLE: Tune = {
+  id: "twinkle",
+  name: "작은별 변주곡 주제 (모차르트)",
+  tempo: 120,
+  notes: written(TWINKLE_THEME),
+};
+
 export const TUNES: readonly Tune[] = [
   ODE_TO_JOY, FUR_ELISE, MOONLIGHT, MOONLIGHT_PRESTO,
   FANTAISIE_OPENING, FANTAISIE_IMPROMPTU,
+  MINUET, PRELUDE, INVENTION, CANON, FIFTH, SURPRISE, NEW_WORLD, LULLABY,
+  DANUBE, TWINKLE,
 ];
 
 /** The whole keyboard, which is a layout but not a tune. */

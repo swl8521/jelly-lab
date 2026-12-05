@@ -1247,7 +1247,13 @@ export default function SharedViewer() {
     });
   }, []);
 
-  const openTest = useCallback(() => setTestOpen(true), []);
+  const openTest = useCallback(() => {
+    // One popup at a time: whatever was in the middle of the screen gets
+    // out of the way rather than being covered up by this.
+    setNotice(null);
+    setColorMenu(null);
+    setTestOpen(true);
+  }, []);
   const closeTest = useCallback(() => setTestOpen(false), []);
 
   const buySize = useCallback(() => { void buy("size", setError); }, []);
@@ -1265,9 +1271,20 @@ export default function SharedViewer() {
     void dial("speed", to, setError);
   }, []);
 
+  /**
+   * Which one thing is in the middle of the screen, if any.
+   *
+   * They stood on top of each other: the play-mode list over the notice
+   * that says the room has let go of your jelly, which is a dialog asking
+   * to be read and a dialog asking to be used in the same place. One at a
+   * time, in this order - being out of the room beats everything, because
+   * nothing else on this list does anything until you are back in it.
+   */
+  const popup = idle ? "idle" : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
+
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
-    {testOpen && (
+    {popup === "test" && (
       <TestModeMenu
         laid={testLaid}
         back={testBack}
@@ -1277,7 +1294,7 @@ export default function SharedViewer() {
         onClose={closeTest}
       />
     )}
-    {colorMenu && (
+    {popup === "colour" && colorMenu && (
       <JellyColorMenu
         x={colorMenu.x}
         y={colorMenu.y}
@@ -1330,7 +1347,7 @@ export default function SharedViewer() {
       {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
     </p>
     {error && <p className="hud-badge error-badge" role="alert">{error}</p>}
-    {notice && (
+    {popup === "notice" && (
       /* Said once, in the middle, with one way out of it. The panel that
          used to hold this said it for the whole visit, to everybody,
          whether or not they had read it. */
@@ -1345,7 +1362,7 @@ export default function SharedViewer() {
         ask for nothing; the map this replaced came under ODbL, where the
         same line was a licence condition. See `src/world/moon.ts`. */}
     <p className="map-credit">{MAP_CREDIT}</p>
-    {idle && (
+    {popup === "idle" && (
       <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
         <p>조작이 없어 방에서 나왔어요.</p>
         <p className="lab-help">

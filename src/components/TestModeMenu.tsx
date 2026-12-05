@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { TEST_LAYOUTS } from "../shared/tunes";
 
@@ -25,10 +25,31 @@ interface TestModeMenuProps {
  * with the room's own morsels sounds notes between the notes of the tune,
  * and then a tune that came out wrong says nothing about anything.
  */
+/**
+ * How many are offered at a time.
+ *
+ * The list outgrew the popup: a dialog in the middle of the screen that is
+ * taller than a phone is a dialog whose way out is off the bottom. Six is
+ * what fits beside the checkbox and the button under it on the shortest
+ * screen the page is laid out for.
+ */
+export const TEST_PAGE = 6;
+
 export const TestModeMenu = memo(function TestModeMenu(
   { laid, back, disabled, onLay, onEnd, onClose }: TestModeMenuProps,
 ) {
   const [backwards, setBackwards] = useState(back);
+  /** Which page is up, counted from zero. The one holding what is laid. */
+  const [page, setPage] = useState(() => {
+    const at = TEST_LAYOUTS.findIndex((layout) => layout.id === laid);
+
+    return at < 0 ? 0 : Math.floor(at / TEST_PAGE);
+  });
+  const pages = Math.max(1, Math.ceil(TEST_LAYOUTS.length / TEST_PAGE));
+  const showing = useMemo(
+    () => TEST_LAYOUTS.slice(page * TEST_PAGE, page * TEST_PAGE + TEST_PAGE),
+    [page],
+  );
 
   return (
     <>
@@ -54,7 +75,7 @@ export const TestModeMenu = memo(function TestModeMenu(
           거꾸로 놓기
         </label>
         <ul className="test-menu-list">
-          {TEST_LAYOUTS.map((layout) => (
+          {showing.map((layout) => (
             <li key={layout.id}>
               <button
                 type="button"
@@ -71,6 +92,21 @@ export const TestModeMenu = memo(function TestModeMenu(
             </li>
           ))}
         </ul>
+        {pages > 1 && (
+          <div className="visited-paging">
+            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              이전
+            </button>
+            <span>{page + 1} / {pages}</span>
+            <button
+              type="button"
+              disabled={page + 1 >= pages}
+              onClick={() => setPage(page + 1)}
+            >
+              다음
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className="test-end"

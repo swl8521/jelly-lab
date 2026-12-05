@@ -2,10 +2,50 @@ import { describe, expect, it } from "vitest";
 import {
   BARE_WALK, BEAT_UNITS, HAND_SPREAD, KEYBOARD_LAYOUT, LEAST_GAP, TEST_LAYOUTS,
   TOP_WALK, TUNES, gapAfter, handOffsets, keysOf, layoutById, morselsOf,
-  paceOf, tuneById, tuneSpan,
+  keyOfName, paceOf, tuneById, tuneSpan, written,
 } from "./tunes";
 import { PIANO_KEYS, noteOf } from "./piano";
 import { ROOM_OVERLAP } from "../physics/WorldBounds";
+
+describe("writing a tune out by name", () => {
+  it("reads a note's name as a key of the piano", () => {
+    expect(keyOfName("A0")).toBe(0);
+    expect(keyOfName("C4")).toBe(39);
+    expect(keyOfName("C8")).toBe(PIANO_KEYS - 1);
+    // Spelled either way, the same key: a tune is written in the key it is
+    // in, and a piano has one note there whichever name it is given.
+    expect(keyOfName("A#3")).toBe(keyOfName("Bb3"));
+    expect(keyOfName("C#5")).toBe(keyOfName("Db5"));
+  });
+
+  it("throws on a name it cannot read, rather than guessing a key", () => {
+    // A tune is typed out by hand, so a name that is not a note is a typo.
+    // One that threw when the module loaded is one somebody fixes; one that
+    // quietly became key zero is a wrong note nobody can find.
+    expect(() => keyOfName("H4")).toThrow("Not a note");
+    expect(() => keyOfName("C")).toThrow("Not a note");
+    expect(() => keyOfName("")).toThrow("Not a note");
+    expect(() => keyOfName("C9")).toThrow("Off the keyboard");
+    expect(() => keyOfName("A-1")).toThrow("Off the keyboard");
+    expect(() => written("C4~0")).toThrow("Not a length");
+    expect(() => written("C4~fast")).toThrow("Not a length");
+  });
+
+  it("writes out a line of notes, their lengths and what is under them", () => {
+    expect(written("C4 E4~2")).toEqual([
+      { key: 39, beats: 1 }, { key: 43, beats: 2 },
+    ]);
+    // `&` is the left hand: beside the melody note, not after it.
+    expect(written("G4&C3&E3~1.5")).toEqual([
+      { key: 46, beats: 1.5, with: [27, 31] },
+    ]);
+    // Written across lines, which is how a tune is read.
+    expect(written(`
+      C4
+      D4
+    `)).toHaveLength(2);
+  });
+});
 
 describe("how far apart a tune's morsels go", () => {
   it("is how far a jelly walks while the note is held", () => {
@@ -75,7 +115,7 @@ describe("the tunes on offer", () => {
     expect(paceOf(tuneById("elise")!)).toBeLessThanOrEqual(TOP_WALK);
   });
 
-  it("owns up to the one tune no walk can reach", () => {
+  it("owns up to the tunes no walk can reach", () => {
     // Presto agitato is sixteenths at better than six hundred to the minute:
     // thirty-odd units of ground a second against a top walk of eight. The
     // shape is laid and heard at about a quarter speed, which is the price
@@ -85,8 +125,16 @@ describe("the tunes on offer", () => {
 
     const reachable = TUNES.filter((tune) => paceOf(tune) <= TOP_WALK);
 
-    expect(reachable.map((tune) => tune.id))
-      .toEqual(["ode", "elise", "moonlight", "fantaisie"]);
+    expect(reachable.map((tune) => tune.id)).toEqual([
+      "ode", "elise", "moonlight", "fantaisie",
+      "minuet", "prelude-c", "invention-1", "canon-d", "surprise",
+      "new-world", "lullaby", "danube", "twinkle",
+    ]);
+
+    // Which leaves the fifth as the other one out of reach, and only just:
+    // its four notes at Allegro con brio want a quarter more walk than
+    // there is to buy.
+    expect(paceOf(tuneById("fifth")!) / TOP_WALK).toBeLessThan(1.3);
 
     // The Fantaisie's opening is out of reach too, but only by half: a
     // jelly with the speed bought plays it at half tempo rather than a
