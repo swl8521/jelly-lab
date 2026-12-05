@@ -1,10 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { SimulationSession } from "./SimulationSession";
 import { GrabConstraint } from "../physics/constraints/GrabConstraint";
-import { createDemoSimulation } from "../physics/createDemoSimulation";
+import { JELLY_ROUNDNESS, createDemoSimulation } from "../physics/createDemoSimulation";
+import { towardsBall } from "../physics/ParticleLattice";
 import { PhysicsDiagnostics } from "../physics/diagnostics/PhysicsDiagnostics";
 import { RECORD_FORMAT_VERSION } from "../physics/diagnostics/RunMetadata";
 import { complianceLimits, materialOf } from "../physics/materialPresets";
+
+/**
+ * Where the lowest corner of a resting jelly is, three units up.
+ *
+ * Not 2.5: a jelly's corners are pulled in towards the ball its lattice
+ * fits inside, so the corner sits above the face it used to be level with.
+ */
+const CORNER_Y = 3 + towardsBall(-0.5, -0.5, -0.5, JELLY_ROUNDNESS).y;
 
 describe("Simulation session", () => {
   it.each(["push", "spin"] as const)("restarts %s experiments from identical positions and velocities", (kind) => {
@@ -22,7 +31,21 @@ describe("Simulation session", () => {
       expect(snapshot.angularMomentum.length()).toBeLessThan(1e-9);
     } else {
       expect(snapshot.linearMomentum.length()).toBeLessThan(1e-9);
-      expect(snapshot.angularMomentum.y).toBeCloseTo(320 / 9, 10);
+      // Spun at two radians a second about its own middle, so what it
+      // carries is twice its moment of inertia about that axis. Worked out
+      // from the particles rather than written down: the body is a rounded
+      // solid now, and its inertia is not the cube's 320/9.
+      const particles = session.simulation.lattice.getParticles();
+      const middle = PhysicsDiagnostics.calculateCenterOfMass(particles);
+      const massOf = (item: { inverseMass: number }) => (
+        item.inverseMass === 0 ? 0 : 1 / item.inverseMass
+      );
+      const inertia = particles.reduce((all, item) => all + massOf(item) * (
+        (item.position.x - middle.x) ** 2 + (item.position.z - middle.z) ** 2
+      ), 0);
+
+      expect(inertia).toBeLessThan(320 / 9);
+      expect(snapshot.angularMomentum.y).toBeCloseTo(2 * inertia, 10);
     }
     for (let frame = 0; frame < 120; frame++) session.advance(1 / 60);
     expect(session.startExperiment(kind)).toBe(true);
@@ -181,10 +204,10 @@ describe("Simulation session", () => {
     expect(world.angularMomentumCorrectionEnabled).toBe(true);
     expect(world.floorFriction).toBe(0);
     expect(constraints.structural[0].compliance).toBe(0.003);
-    expect(lattice.getParticle(0, 0, 0).position.y).toBe(2.5);
+    expect(lattice.getParticle(0, 0, 0).position.y).toBe(CORNER_Y);
     expect(lattice.getParticles().every((item) => item.velocity.length() === 0)).toBe(true);
     session.advance(1);
-    expect(lattice.getParticle(0, 0, 0).position.y).toBe(2.5);
+    expect(lattice.getParticle(0, 0, 0).position.y).toBe(CORNER_Y);
     session.reset();
     expect(session.preset).toBe("soft");
     expect(session.simulation.world).not.toBe(world);
@@ -193,7 +216,7 @@ describe("Simulation session", () => {
     expect(session.simulation.world.floorFriction).toBe(0.45);
     session.setPaused(false);
     session.advance(session.simulation.timestep.fixedDeltaTime);
-    expect(session.simulation.lattice.getParticle(0, 0, 0).position.y).toBeLessThan(2.5);
+    expect(session.simulation.lattice.getParticle(0, 0, 0).position.y).toBeLessThan(CORNER_Y);
   });
   it("describes each run with a fresh identifier and the active settings", () => {
     const session = new SimulationSession();

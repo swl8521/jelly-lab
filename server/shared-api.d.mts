@@ -41,7 +41,13 @@ export function createSharedApi(
     /** Says which of this client's jellies it is moving. Optional, as above. */
     choose?(token: string, body: string): boolean;
     /** What this client has to spend. Optional: an older room has no coins. */
-    wallet?(token: string): { coins: number; speed: number };
+    wallet?(token: string): {
+      coins: number;
+      speed: number;
+      speedUsing: number;
+      size: number;
+      sizeGrown: number;
+    };
     goTo?(token: string, code: string): boolean;
     /**
      * Where this client's jelly is. All three coordinates: the page points
@@ -49,15 +55,28 @@ export function createSharedApi(
      */
     whereIsJelly?(token: string): { x: number; y: number; z: number } | null;
     /**
-     * Lays one morsel of every key of the piano beside this client, and says
-     * how many. Optional: only a room that knows the piano has notes to lay.
+     * Lays a test on the floor beside this client - the whole keyboard, or
+     * a tune - and says how many morsels, or -1 for a layout it does not
+     * know. Optional: only a room that knows the piano has notes to lay.
      */
-    layEveryNote?(token: string): number;
+    layTest?(token: string, what: string, back?: boolean): number;
+    /** Takes the test away and lets the rooms grow their floors again. */
+    endTest?(): number;
+    /** Which test is laid out, or null for a room playing as usual. */
+    readonly testLaid?: string | null;
+    /** Whether what is laid was laid back to front. */
+    readonly testLaidBack?: boolean;
     visitedPage?(
       token: string,
       from: number,
       count: number,
     ): { rooms: { code: string; at: number }[]; total: number };
+    /**
+     * Turns speed or size down, or back up to what has been bought. Costs
+     * nothing: a dial over what is already paid for.
+     */
+    setSpeed?(token: string, steps: number): boolean;
+    setSize?(token: string, scale: number): boolean;
     /** Spends coins on a bigger or faster jelly. Optional, as above. */
     buy?(token: string, what: "size" | "speed"): boolean;
     /**

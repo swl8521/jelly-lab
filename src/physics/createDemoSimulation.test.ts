@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { createDemoSimulation } from "./createDemoSimulation";
+import {
+  DEMO_JELLY_VOLUME, JELLY_ROUNDNESS, createDemoSimulation,
+} from "./createDemoSimulation";
+import { towardsBall } from "./ParticleLattice";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 import { GrabConstraint } from "./constraints/GrabConstraint";
 import { Vector3 } from "./math/Vector3";
 import { materialPresets, type MaterialPreset } from "./materialPresets";
 import { LatticeDeformer } from "./deformation/LatticeDeformer";
+
+/** The volume of the body the demo builds: see `DEMO_JELLY_VOLUME`. */
+const BODY_VOLUME = DEMO_JELLY_VOLUME;
+
+/**
+ * Where the lowest corner of a resting jelly is, three units up.
+ *
+ * Not 2.5 any more: the lattice's corners are pulled in towards the ball
+ * it fits inside, so the corner sits above the face it used to be level
+ * with. The faces are still where they were.
+ */
+const CORNER_Y = 3 + towardsBall(-0.5, -0.5, -0.5, JELLY_ROUNDNESS).y;
 
 describe("Demo simulation integration", () => {
   it("includes the demo's bending and volume constraints with its XPBD material", () => {
@@ -33,14 +48,17 @@ describe("Demo simulation integration", () => {
     expect(snapshot.centerOfMass.x).toBeCloseTo(2);
     expect(snapshot.centerOfMass.y).toBeCloseTo(3);
     expect(snapshot.centerOfMass.z).toBeCloseTo(0);
-    expect(snapshot.totalRestVolume).toBeCloseTo(1);
+    // A unit cube with its corners taken off: `JELLY_ROUNDNESS` of the way
+    // to the ball that fits in it. The faces are where they were, so the
+    // jelly is still a unit across, and what it loses is the corners.
+    expect(snapshot.totalRestVolume).toBeCloseTo(BODY_VOLUME, 3);
   });
 
   it("creates independent worlds for resets and comparisons", () => {
     const first = createDemoSimulation();
     const second = createDemoSimulation();
     first.world.step(first.timestep.fixedDeltaTime);
-    expect(second.lattice.getParticle(0, 0, 0).position.y).toBe(2.5);
+    expect(second.lattice.getParticle(0, 0, 0).position.y).toBe(CORNER_Y);
     first.world.clear();
     expect(second.world.particleCount).toBe(64);
     expect(second.world.constraintCount).toBe(726);

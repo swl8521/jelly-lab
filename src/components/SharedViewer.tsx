@@ -7,13 +7,19 @@ import {
 import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
+import { CloseIcon } from "./CloseIcon";
+import { TestModeMenu } from "./TestModeMenu";
 import { JellyColorMenu } from "./JellyColorMenu";
 import {
   readNotePreference, readSoundPreference, writeNotePreference, writeSoundPreference,
 } from "../audio/soundPreference";
+import {
+  type JellyShape, readShapePreference, writeShapePreference,
+} from "../objects/jellyShape";
 import "../App.css";
 import { notesEaten } from "../shared/eaten";
 import { MAP_CREDIT } from "../world/moon";
+import { useButtonClicks } from "./useButtonClicks";
 
 /** How many rooms one page of the visited list holds. */
 /**
@@ -35,6 +41,30 @@ async function buy(what: "size" | "speed", said: (message: string) => void): Pro
         ? "코인이 모자라거나, 젤리가 더 커질 수 없어요."
         : "코인이 모자라거나, 속도를 더 올릴 수 없어요.");
     }
+  } catch { said("서버에 연결할 수 없습니다."); }
+}
+
+/**
+ * Turns speed or size down, or back up to what has been bought.
+ *
+ * No coins either way: this is a dial over what is already paid for. It is
+ * here because a tune is played by walking it at the right pace, and before
+ * this the only pace on offer was "as fast as I have bought".
+ */
+async function dial(
+  what: "size" | "speed",
+  to: number,
+  said: (message: string) => void,
+): Promise<void> {
+  said("");
+  sentAt.when = Date.now();
+  try {
+    const response = await fetch("/api/shared/dial", {
+      method: "POST",
+      headers: { "x-jelly-action": "dial", "content-type": "application/json" },
+      body: JSON.stringify({ what, to }),
+    });
+    if (!response.ok) said("지금은 조절할 수 없어요.");
   } catch { said("서버에 연결할 수 없습니다."); }
 }
 
@@ -112,12 +142,20 @@ const VisitedRooms = memo(function VisitedRooms(
     className={`visited-panel${open ? " is-open" : ""}`}
     aria-label="방문기록"
   >
+    {/* One way out at a time: the icon that opens the log is put away
+        while the log is up, and this takes its place. The two stood in the
+        same corner - the icon is fixed at the top right and the panel
+        starts two pixels under it - so with both there they overlapped. */}
     <div className="visited-heading">
       <h2>방문기록 {total}곳</h2>
-      {/* The way out is here as well as on the button that opened it: on a
-          narrow screen this is a sheet over the room, and the thing nearest
-          a thumb has to be the way back to the room. */}
-      <button type="button" className="visited-close" onClick={onClose}>닫기</button>
+      <button
+        type="button"
+        className="visited-close"
+        onClick={onClose}
+        aria-label="방문기록 닫기"
+      >
+        <CloseIcon />
+      </button>
     </div>
     {/* "방을 누르면 50코인으로 그 방에 갑니다" was a sentence explaining a
         button that is right underneath it. The price is all of it anybody
@@ -289,6 +327,70 @@ const BuyButton = memo(function BuyButton({ what, price, disabled, onBuy }: {
 });
 
 /**
+ * The dials over what has been bought: how fast, and how big.
+ *
+ * A slider rather than another button, because what it sets is a level and
+ * not an event, and because the point of it is to go back down. Nothing is
+ * spent or refunded here - buying raises the top of the slider, and this
+ * picks where on it to be.
+ *
+ * Shown only where there is something to pick: a client that has bought no
+ * speed has one choice of speed, and a slider with one stop on it is a
+ * control that lies about what it can do.
+ */
+const Dials = memo(function Dials({
+  speedSteps, speedUsing, size, sizeGrown, disabled, onSpeed, onSize,
+}: {
+  speedSteps: number;
+  speedUsing: number;
+  size: number;
+  sizeGrown: number;
+  disabled: boolean;
+  onSpeed: (to: number) => void;
+  onSize: (to: number) => void;
+}) {
+  const canSpeed = speedSteps > 0;
+  const canSize = sizeGrown > 1.001;
+
+  if (!canSpeed && !canSize) return null;
+
+  return (
+    <div className="dials">
+      {canSpeed && (
+        <label className="dial">
+          <span className="dial-what">속도</span>
+          <input
+            type="range"
+            min={0}
+            max={speedSteps}
+            step={1}
+            value={speedUsing}
+            disabled={disabled}
+            onChange={(event) => onSpeed(Number(event.target.value))}
+          />
+          <span className="dial-now">{speedUsing}/{speedSteps}</span>
+        </label>
+      )}
+      {canSize && (
+        <label className="dial">
+          <span className="dial-what">크기</span>
+          <input
+            type="range"
+            min={1}
+            max={sizeGrown}
+            step={0.05}
+            value={Math.min(size, sizeGrown)}
+            disabled={disabled}
+            onChange={(event) => onSize(Number(event.target.value))}
+          />
+          <span className="dial-now">{size.toFixed(2)}배</span>
+        </label>
+      )}
+    </div>
+  );
+});
+
+/**
  * One button that is a picture rather than a word.
  *
  * Muting and finding your own jelly are both things every map and every
@@ -352,6 +454,19 @@ const LocationIcon = memo(function LocationIcon() {
     <circle cx="12" cy="12" r="1.6" stroke="none" />
     <path d="M12 2.4v3.4M12 18.2v3.4M2.4 12h3.4M18.2 12h3.4" fill="none" strokeWidth="1.8" />
   </>;
+});
+
+/** A box or a ball: what a jelly is drawn as. */
+const ShapeIcon = memo(function ShapeIcon({ ball }: { ball: boolean }) {
+  return ball
+    ? <>
+      <circle cx="12" cy="12" r="7.6" fill="none" strokeWidth="1.8" />
+      <path d="M4.6 12a7.4 4 0 0 0 14.8 0a7.4 4 0 0 0-14.8 0" fill="none" strokeWidth="1.3" />
+    </>
+    : <>
+      <path d="M5 8.2l7-3.4 7 3.4v7.6l-7 3.4-7-3.4z" fill="none" strokeWidth="1.8" />
+      <path d="M5 8.2l7 3.4 7-3.4M12 11.6v7.6" fill="none" strokeWidth="1.3" />
+    </>;
 });
 
 /** A list with a clock hand: where this client has been. */
@@ -479,8 +594,14 @@ export default function SharedViewer() {
   const said = useRef({ controls: false, crowd: false });
   const [soundOn, setSoundOn] = useState(readSoundPreference);
   const [notesOn, setNotesOn] = useState(readNotePreference);
-  /** Whether this room will lay out a test keyboard. Asked once. */
+  const [shape, setShape] = useState<JellyShape>(readShapePreference);
+  /** Whether this room will lay out a test at all. Asked once. */
   const [notesTest, setNotesTest] = useState(false);
+  /** Which test is laid out, or null for a room playing as usual. */
+  const [testLaid, setTestLaid] = useState<string | null>(null);
+  /** Whether what is laid was laid back to front. */
+  const [testBack, setTestBack] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
   /**
    * Whether the camera keeps up with this player's own jelly.
    *
@@ -508,7 +629,9 @@ export default function SharedViewer() {
    * is cheaper than a payload per client, and the room does not count it as
    * activity - a page watching its own wallet is still a page nobody is at.
    */
-  const [wallet, setWallet] = useState({ coins: 0, speed: 0 });
+  const [wallet, setWallet] = useState({
+    coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1,
+  });
   /**
    * The rooms this client has been in, newest first, and how many there are.
    *
@@ -773,12 +896,24 @@ export default function SharedViewer() {
         .then((response) => (response.ok ? response.json() : null))
         .then((value) => {
           if (value && typeof value.coins === "number" && typeof value.speed === "number") {
-            // Twice a second, and almost always the same two numbers: a new
-            // object every time would redraw the page for nothing.
+            // Twice a second, and almost always the same numbers: a new
+            // object every time would redraw the page for nothing. Size is
+            // rounded to the hundredth, or a jelly part way through growing
+            // would redraw it on every reading.
+            const next = {
+              coins: value.coins,
+              speed: value.speed,
+              speedUsing: typeof value.speedUsing === "number" ? value.speedUsing : value.speed,
+              size: Math.round((value.size ?? 1) * 100) / 100,
+              sizeGrown: Math.round((value.sizeGrown ?? 1) * 100) / 100,
+            };
+
             setWallet((was) => (
-              was.coins === value.coins && was.speed === value.speed
+              was.coins === next.coins && was.speed === next.speed
+                && was.speedUsing === next.speedUsing
+                && was.size === next.size && was.sizeGrown === next.sizeGrown
                 ? was
-                : { coins: value.coins, speed: value.speed }
+                : next
             ));
           }
         })
@@ -1001,8 +1136,8 @@ export default function SharedViewer() {
 
   /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
   const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
+  const openVisited = useCallback(() => setVisitedOpen(true), []);
   const closeVisited = useCallback(() => setVisitedOpen(false), []);
-  const toggleVisited = useCallback(() => setVisitedOpen((open) => !open), []);
 
   /** Spends coins on a bigger or a faster jelly. */
   /**
@@ -1019,11 +1154,21 @@ export default function SharedViewer() {
 
     void fetch("/api/shared/notes")
       .then((response) => (response.ok ? response.json() : null))
-      .then((answer) => { if (!gone) setNotesTest(answer?.allowed === true); })
+      .then((answer) => {
+        if (gone) return;
+        setNotesTest(answer?.allowed === true);
+        // A page opened while a test is already laid out says so, rather
+        // than offering to turn off something it believes is off.
+        setTestLaid(typeof answer?.laid === "string" ? answer.laid : null);
+        setTestBack(answer?.back === true);
+      })
       .catch(() => {});
 
     return () => { gone = true; };
   }, []);
+
+  // A tap and a dim for every button of the page, with the sound.
+  useButtonClicks(soundOn);
 
   const goToMine = useCallback(() => {
     const own = scene.current?.getOwnCentre();
@@ -1057,20 +1202,79 @@ export default function SharedViewer() {
    * says whether it will do this at all - development yes, a room other
    * people are playing in no - and the button is only offered where it will.
    */
-  const layNotes = useCallback(() => {
+  const layTest = useCallback((lay: string, back: boolean) => {
     void fetch("/api/shared/notes", {
       method: "POST",
-      headers: { "x-jelly-action": "notes" },
+      headers: { "x-jelly-action": "notes", "content-type": "application/json" },
+      body: JSON.stringify({ lay, back }),
     }).then((response) => {
-      if (!response.ok) setError("음 놓기를 이 방은 받지 않아요.");
+      if (!response.ok) {
+        setError("테스트 놓기를 이 방은 받지 않아요.");
+        return;
+      }
+      setTestLaid(lay);
+      setTestBack(back);
     }).catch(() => {});
   }, []);
+
+  /** Takes the test away, which lets the rooms grow their floors again. */
+  const endTest = useCallback(() => {
+    void fetch("/api/shared/notes", {
+      method: "POST",
+      headers: { "x-jelly-action": "notes", "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }).then((response) => {
+      if (!response.ok) {
+        setError("테스트 모드를 끄지 못했어요.");
+        return;
+      }
+      setTestLaid(null);
+      setTestBack(false);
+    }).catch(() => {});
+  }, []);
+
+  /** Draws your jellies as boxes or as balls. Nothing is sent anywhere. */
+  const toggleShape = useCallback(() => {
+    setShape((was) => {
+      const next: JellyShape = was === "ball" ? "box" : "ball";
+
+      writeShapePreference(next);
+      scene.current?.setJellyShape(next);
+
+      return next;
+    });
+  }, []);
+
+  const openTest = useCallback(() => setTestOpen(true), []);
+  const closeTest = useCallback(() => setTestOpen(false), []);
 
   const buySize = useCallback(() => { void buy("size", setError); }, []);
   const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
 
+  const dialSize = useCallback((to: number) => {
+    // Shown at once rather than waiting for the next wallet reading: the
+    // jelly takes a moment to get there, and a slider that springs back
+    // under the finger is unusable.
+    setWallet((was) => ({ ...was, size: to }));
+    void dial("size", to, setError);
+  }, []);
+  const dialSpeed = useCallback((to: number) => {
+    setWallet((was) => ({ ...was, speedUsing: to }));
+    void dial("speed", to, setError);
+  }, []);
+
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
+    {testOpen && (
+      <TestModeMenu
+        laid={testLaid}
+        back={testBack}
+        disabled={!connected}
+        onLay={layTest}
+        onEnd={endTest}
+        onClose={closeTest}
+      />
+    )}
     {colorMenu && (
       <JellyColorMenu
         x={colorMenu.x}
@@ -1102,14 +1306,14 @@ export default function SharedViewer() {
       <span className="coin-mark" aria-hidden="true" />
       <span>{wallet.coins}</span>
     </p>
-    {visitedTotal > 0 && (
-      /* The way in and out of the log, beside the log itself. It was a
-         button in the corner panel, which is gone. */
+    {visitedTotal > 0 && !visitedOpen && (
+      /* The way in to the log. Gone while the log is open: it stands in
+         the log's own top right corner, and the way out is there. */
       <div className="history-toggle">
         <IconButton
-          label={visitedOpen ? "방문기록 닫기" : `방문기록 ${visitedTotal}곳`}
+          label={`방문기록 ${visitedTotal}곳`}
           disabled={false}
-          onPress={toggleVisited}
+          onPress={openVisited}
         >
           <HistoryIcon />
         </IconButton>
@@ -1174,18 +1378,27 @@ export default function SharedViewer() {
       >
         <NoteIcon on={notesOn} />
       </IconButton>
-      {/* Only where the room will do it. Eighty-eight morsels is a free
+      {/* What a jelly is drawn as. Yours alone: the body is the same
+          lattice either way, and nobody else's page is told. */}
+      <IconButton
+        label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
+        disabled={false}
+        onPress={toggleShape}
+      >
+        <ShapeIcon ball={shape === "ball"} />
+      </IconButton>
+      {/* Only where the room will do it. A floor of chosen notes is a free
           meal, so a live room refuses and then there is no button. */}
       {notesTest && (
         <button
           type="button"
-          className="buy-button"
-          title="피아노 88건반을 하나씩, 이 방 중앙에 둘러 놓습니다. 다시 누르면 새로 놓습니다."
+          className={`buy-button${testLaid ? " is-on" : ""}`}
+          title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
           disabled={!connected}
-          onClick={layNotes}
+          onClick={openTest}
         >
-          <span className="buy-what">음 88개</span>
-          <span className="buy-price">다시 놓기</span>
+          <span className="buy-what">테스트 모드</span>
+          <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
         </button>
       )}
       {room && mine && <>
@@ -1206,6 +1419,17 @@ export default function SharedViewer() {
         </IconButton>
       </>}
     </div>
+    {room && mine && (
+      <Dials
+        speedSteps={wallet.speed}
+        speedUsing={wallet.speedUsing}
+        size={wallet.size}
+        sizeGrown={wallet.sizeGrown}
+        disabled={!connected}
+        onSpeed={dialSpeed}
+        onSize={dialSize}
+      />
+    )}
     {/* The panel that stood here is gone. It held a button that made a
         jelly, one that unmade it, a link out and a paragraph about the
         arrow keys - and it stood over the room while it did. The jelly is

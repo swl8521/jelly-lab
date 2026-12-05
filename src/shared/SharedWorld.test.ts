@@ -532,11 +532,15 @@ describe("growing on the morsels in the room", () => {
     expect(world.snapshot().bodies[0].scale).toBe(1);
     expect(world.wallet("mine").coins).toBeGreaterThan(0);
     expect(before).toContain(eaten?.id);
-    // Eating costs five minutes a morsel, so the floor is one short rather
-    // than topped up - and the rest are the ones that were already there,
-    // in their places. A floor scattered afresh would be no room at all.
-    expect(after.length).toBeLessThan(before.length);
-    expect(after.every((piece) => before.includes(piece.id))).toBe(true);
+    // Eating costs five minutes a morsel, so the floor it ate from is left
+    // short rather than topped up. Counted among the morsels that were
+    // already out, not against everything in sight: hauling a jelly to the
+    // far corner carries it over a hundred units, and a room it arrives in
+    // stocking its own floor is the room working rather than this floor
+    // growing back.
+    const stayed = after.filter((piece) => before.includes(piece.id));
+
+    expect(stayed.length).toBeLessThan(before.length);
     expect(after.some((piece) => piece.id === eaten?.id)).toBe(false);
   }, 20000);
 

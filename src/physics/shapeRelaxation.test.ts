@@ -1,7 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { PhysicsWorld } from "./PhysicsWorld";
-import { createDemoSimulation } from "./createDemoSimulation";
+import {
+  DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS, DEMO_JELLY_VOLUME,
+  createDemoSimulation,
+} from "./createDemoSimulation";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
+
+/**
+ * How far along x the second demo jelly is moved to be just barely against
+ * the first: their nearest particles a hair inside the reach of contact, so
+ * the pair bonds without the pop that resolving a deep overlap would give.
+ *
+ * Worked out from the body rather than written down. It came to 1.21 while a
+ * jelly was a cube - the two centres start 2.4 apart, and contact holds the
+ * surfaces half a width plus the contact diameter apart - and a jelly's
+ * surface has moved in since: the lattice is pulled towards the ball it fits
+ * inside, so the front of it is nearer the middle than half a width.
+ */
+const BARELY_TOUCHING = (() => {
+  const { bodies } = createDemoSimulation("standard", 1);
+  const particles = bodies[0].lattice.getParticles();
+  const middle = particles.reduce((all, one) => all + one.position.x, 0) / particles.length;
+  const front = Math.max(...particles.map((one) => one.position.x)) - middle;
+  const apart = DEMO_JELLY_CENTERS[0].x - DEMO_JELLY_CENTERS[1].x;
+
+  return apart - (2 * front + 2 * DEMO_BODY_COLLISION_RADIUS - 0.01);
+})();
+
 
 const DELTA_TIME = 1 / 60;
 
@@ -25,8 +50,8 @@ function createMergedPair(relaxing: boolean) {
   sim.world.shapeRelaxationEnabled = relaxing;
 
   for (const particle of sim.bodies[1].lattice.getParticles()) {
-    particle.position.x += 1.21;
-    particle.predictedPosition.x += 1.21;
+    particle.position.x += BARELY_TOUCHING;
+    particle.predictedPosition.x += BARELY_TOUCHING;
   }
 
   return sim;
@@ -102,14 +127,18 @@ describe("clay behaviour", () => {
     const elasticExtent = extent(elastic.world);
     const clayExtent = extent(clay.world);
 
-    // Two jellies side by side are twice as long as they are deep. Flowing
-    // together pulls that ratio down toward one lump.
+    // Two jellies side by side are getting on for twice as long as they are
+    // deep - not quite twice, since a rounded body is shorter across than
+    // the cube was. Flowing together pulls that ratio down toward one lump.
     const elasticRatio = elasticExtent.x / elasticExtent.z;
     const clayRatio = clayExtent.x / clayExtent.z;
 
-    expect(elasticRatio).toBeGreaterThan(1.9);
+    expect(elasticRatio).toBeGreaterThan(1.85);
     expect(clayRatio).toBeLessThan(1.75);
-    expect(clayExtent.z).toBeGreaterThan(elasticExtent.z + 0.2);
+    // As a share of the elastic depth rather than a fixed 0.2 of a unit: the
+    // rounded body is narrower to start with, so the same flow moves less of
+    // it. It measures about a tenth deeper.
+    expect(clayExtent.z).toBeGreaterThan(elasticExtent.z * 1.1);
   }, 30000);
 
   it("should hold its volume and stay sound while flowing", () => {
@@ -132,8 +161,8 @@ describe("clay behaviour", () => {
 
     // Rest volumes never creep, which is what stops the smoothing from
     // collapsing the lump. A few percent of give is the solver's.
-    expect(snapshot.totalCurrentSignedVolume).toBeGreaterThan(1.9);
-    expect(snapshot.totalCurrentSignedVolume).toBeLessThan(2.05);
+    expect(snapshot.totalCurrentSignedVolume).toBeGreaterThan(2 * DEMO_JELLY_VOLUME - 0.1);
+    expect(snapshot.totalCurrentSignedVolume).toBeLessThan(2 * DEMO_JELLY_VOLUME + 0.05);
     expect(snapshot.invertedTetrahedronCount).toBe(0);
 
     for (const particle of clay.world.getParticles()) {

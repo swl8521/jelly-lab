@@ -1,8 +1,17 @@
 import { createDemoSimulation } from "../createDemoSimulation";
 import { PhysicsDiagnostics } from "./PhysicsDiagnostics";
 
-export function measureDemoBaseline(correctionEnabled: boolean) {
-  const { world, lattice, timestep, constraints } = createDemoSimulation();
+/**
+ * `roundness` is which body is being measured. It defaults to the cube the
+ * saved baselines were taken on rather than to the body the game now uses:
+ * a baseline is a record of a run, and a record whose subject changed
+ * under it is not one. A measurement of the round body goes in its own
+ * file beside the old ones - see `docs/physics/README.md`.
+ */
+export function measureDemoBaseline(correctionEnabled: boolean, roundness: number = 0) {
+  const { world, lattice, timestep, constraints } = createDemoSimulation(
+    "standard", 1, roundness,
+  );
   world.angularMomentumCorrectionEnabled = correctionEnabled;
   // Measurements must keep stepping the jelly for the whole run, or the
   // samples after it settles would just repeat the moment it fell asleep and

@@ -173,6 +173,22 @@ describe("names that would land on one another", () => {
     expect(namesThatFit([at("sea", 0, 0), at("crater", 0, 4)], wide)).toHaveLength(2);
   });
 
+  it("measures east-west in ground, not in map, where the two differ", () => {
+    // Six map units apart clears four units of letters on the flat map. On
+    // the ball at sixty degrees the same six units of map is three units of
+    // ground, and the two names land on one another.
+    expect(namesThatFit([at("sea", 0, 0), at("crater", 6, 0)], wide)).toHaveLength(2);
+    expect(namesThatFit(
+      [at("sea", 0, 0), at("crater", 6, 0)], wide, undefined, undefined, () => 0.5,
+    )).toHaveLength(1);
+
+    // North-south is the same distance either way, so the squeeze leaves it
+    // alone: a name due north of another is no further off for it.
+    expect(namesThatFit(
+      [at("sea", 0, 0), at("crater", 0, 4)], wide, undefined, undefined, () => 0.5,
+    )).toHaveLength(2);
+  });
+
   it("drops a name only against what was kept, not against what was dropped", () => {
     // The middle one is lost to the first; the last one clears the first,
     // and the one in between is not there to block it.

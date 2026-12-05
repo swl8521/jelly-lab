@@ -115,6 +115,27 @@ describe("sounding the notes", () => {
     }
   });
 
+  it("sounds every key of the keyboard, the top ones included", () => {
+    // Asked for because one key came back from play as silent. A high key's
+    // upper partials run past hearing and are left out, so the check is
+    // that the key itself is still struck - every one of the eighty-eight.
+    const context = fakeContext();
+    context.state = "running";
+    const piano = voicesOn(context);
+
+    for (let key = 0; key < PIANO_KEYS; key++) {
+      context.started.length = 0;
+      piano.play(key);
+      // One note at a time, so nothing is lost to the voice limit.
+      context.advance(decaySeconds(key) + 1);
+
+      const pitches = context.started.map((one) => one.hertz);
+      expect(pitches.length, noteOf(key).name).toBeGreaterThan(0);
+      expect(pitches[0], noteOf(key).name).toBeCloseTo(noteOf(key).hertz, 2);
+      expect(voiceGain(key), noteOf(key).name).toBeGreaterThan(0);
+    }
+  });
+
   it("holds the number of voices down and takes the oldest for the newest", () => {
     const context = fakeContext();
     const piano = voicesOn(context);

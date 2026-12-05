@@ -4,6 +4,7 @@ import { Vector3 } from "../physics/math/Vector3";
 import { SnapshotBuffer } from "../shared/SnapshotBuffer";
 import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
 import { Jelly } from "../objects/Jelly";
+import { type JellyShape, readShapePreference } from "../objects/jellyShape";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { jellyAppearanceOf, type JellyAppearance } from "../objects/Jelly";
@@ -262,6 +263,11 @@ export class SceneManager {
   private piano: PianoVoices | null = null;
   /** Whether the morsels' notes are wanted. Apart from the jelly's own sound. */
   private notesOn = true;
+  /**
+   * What the jellies are drawn as. A view setting: the bodies are the same
+   * lattice either way, and nobody else's page is told.
+   */
+  private jellyShape: JellyShape = readShapePreference();
   private readonly deformation = new DeformationMeter();
   /** The note names printed where morsels were eaten. */
   private readonly noteLabels = new NoteLabels();
@@ -529,7 +535,7 @@ export class SceneManager {
 
   private setupJellies(): void {
     this.jellies = this.bodies.map((body, index) => {
-      const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));
+      const jelly = new Jelly(body.lattice, jellyAppearanceOf(index), this.jellyShape);
       this.scene.add(jelly.mesh);
       return jelly;
     });
@@ -664,7 +670,7 @@ export class SceneManager {
     if (!placed) return false;
 
     const body = this.bodies[index];
-    const jelly = new Jelly(body.lattice, jellyAppearanceOf(index));
+    const jelly = new Jelly(body.lattice, jellyAppearanceOf(index), this.jellyShape);
     this.scene.add(jelly.mesh);
     this.jellies.push(jelly);
     this.growth.add(body.bodyId, body);
@@ -858,6 +864,28 @@ export class SceneManager {
 
     this.piano.playAll(keys);
     return true;
+  }
+
+  /**
+   * Draws the jellies as boxes or as balls, and says whether that changed.
+   *
+   * Only the skin: the lattice, the physics and what is sent to anybody
+   * else are all untouched, so this is safe to flip at any moment.
+   */
+  setJellyShape(shape: JellyShape): boolean {
+    if (shape === this.jellyShape) return false;
+
+    this.jellyShape = shape;
+    for (const jelly of this.jellies) jelly.setShape(shape);
+    this.repaintJellies();
+    this.render();
+
+    return true;
+  }
+
+  /** What the jellies are drawn as now. */
+  getJellyShape(): JellyShape {
+    return this.jellyShape;
   }
 
   /** Turns the morsels' notes on or off, leaving the jelly's own sound alone. */

@@ -6,7 +6,7 @@ import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces, type JellyPiece, type MorselRegion } from "../physics/JellyPieces";
 import {
   DEFAULT_SHARED_ROOM_BOUNDS, DEFAULT_WORLD_BOUNDS,
-  MAX_VISIBLE_BODIES, MAX_WORLD_HALF_EXTENT,
+  MAX_VISIBLE_BODIES, MAX_VISIBLE_PIECES, MAX_WORLD_HALF_EXTENT,
   coordinateLimitFor, createWorldBounds,
   type WorldBounds,
 } from "../physics/WorldBounds";
@@ -20,6 +20,9 @@ import { RoundRoom } from "./roundRoom";
 import { SPHERE_CELL_SIZE, sphereCellOf } from "./sphereCells";
 import type { Particle } from "../physics/Particle";
 import { MORSEL_TIERS, Rooms } from "./Rooms";
+import {
+  KEYBOARD_LAYOUT, type TuneNote, gapAfter, handOffsets, keysOf, tuneById,
+} from "./tunes";
 import { PIANO_KEYS } from "./piano";
 import { SNAPSHOT_FORMAT } from "./snapshotCodec";
 
@@ -137,14 +140,14 @@ export const IDLE_MS = 5 * 60 * 1000;
 const SPAWN_SPACING = 1.2;
 
 /**
- * How far apart the morsels of `layEveryNote` are laid, in units.
+ * How far apart the keys of the test keyboard are laid, in units.
  *
  * Wider than a jelly can eat from, which is its own width plus the morsel's -
- * under a unit. At this spacing eighty-eight of them reach six and a half
- * units out, which keeps the whole keyboard inside a room sixteen wide
- * whichever way it is laid.
+ * under a unit - so the keys go down one at a time and are heard as a scale
+ * rather than as a chord. Eighty-eight of them in a line is a hundred and
+ * thirteen units long, which is several rooms.
  */
-const NOTE_TEST_SPACING = 1.3;
+export const NOTE_TEST_SPACING = 1.3;
 
 /** Where a client with nowhere of its own is shown. See `homePlace`. */
 const MIDDLE: Place = homePlace();
@@ -219,6 +222,19 @@ const MORSEL_DENSITY = 6 / 10 ** 2;
 
 /** However wide a room is, this many morsels at most: a message carries them all. */
 const MAX_MORSELS = 48;
+
+/**
+ * How far over the ground a morsel floats, on top of its own radius.
+ *
+ * The Moon's floor is not flat, and a morsel lying on it can be out of reach:
+ * a jelly is a unit wide and its underside bridges anything narrower than
+ * that, so food in a dip passes below the body without ever coming within
+ * reach of a particle. A fifth of a unit puts the middle of a morsel at about
+ * a third of a jelly's height, which is both reachable from standing on it
+ * and tolerant of standing that much above it. Only this round floor floats
+ * its food: the lab's floor is flat, so there is nothing to tolerate.
+ */
+const MORSEL_HOVER = 0.2;
 
 /** How many morsels a floor of this reach holds, at the density above. */
 function morselsFor(extent: number): number {
@@ -354,8 +370,24 @@ export class SharedWorld {
   private readonly chosenByClient = new Map<string, string>();
   /** What each client has earned and not yet spent. */
   private readonly coinsByClient = new Map<string, number>();
+  /**
+   * Which test is laid out on the floor, or null for a room playing as
+   * usual. While it is set the rooms do not stock: see `layTest`.
+   */
+  private testing: string | null = null;
+  /** Whether what is laid was laid back to front. */
+  private testingBack = false;
+
   /** How many steps of speed each client has bought. */
   private readonly speedByClient = new Map<string, number>();
+  /**
+   * Steps of speed in use, where a client has turned itself down.
+   *
+   * Absent means "all of what was bought", which is what everybody wants
+   * until they want to play something slow. Nothing is refunded by turning
+   * it down and nothing is charged by turning it back up.
+   */
+  private readonly speedUsedByClient = new Map<string, number>();
   /** What each jelly has earned in its life, so the viewer can show it. */
   private readonly earnedByBody = new Map<string, number>();
   /**
@@ -452,6 +484,7 @@ export class SharedWorld {
       // world thousands wide the cap is what makes food vanish, and that cap
       // is about one message's size, not about how thickly a floor is fed.
       density: MORSEL_DENSITY,
+      hover: MORSEL_HOVER,
       random: options.random,
     });
 
@@ -683,6 +716,7 @@ export class SharedWorld {
     this.clearView(token);
     this.coinsByClient.delete(token);
     this.speedByClient.delete(token);
+    this.speedUsedByClient.delete(token);
     this.chosenByClient.delete(token);
     this.visitedByClient.delete(token);
 
@@ -815,7 +849,7 @@ export class SharedWorld {
     // A direction, whatever was sent: the strength is not the caller's to pick.
     // Speed is bought a step at a time, and it is the client's rather than
     // the jelly's: what they paid for is how fast they get about.
-    const bought = 1 + (this.speedByClient.get(token) ?? 0) * SPEED_STEP;
+    const bought = 1 + this.speedStepsUsed(token) * SPEED_STEP;
     const ceiling = MAX_PUSH_SPEED * bought;
     const world = this.session.simulation.world;
     this.shoveRound(this.round, world.getBodyParticles(bodyId),
@@ -983,69 +1017,186 @@ export class SharedWorld {
   }
 
   /**
-   * Lays one morsel of every key of the piano round this client.
+   * Lays a test on the floor beside this client, and says how many morsels.
    *
-   * For hearing the whole keyboard in one go, which is the only way to find
-   * out whether a note is missing: a morsel's note is drawn from its id, so
-   * the floor a room grows on its own offers whatever notes it happens to
-   * offer, and a note that never sounds is indistinguishable from a note
-   * that never came up.
+   * A morsel's note comes from its id, so the floor a room grows on its own
+   * offers whatever notes it happened to offer: a note that never sounds is
+   * indistinguishable from a note that never came up. A test lays chosen
+   * notes instead - the whole keyboard, or a tune.
    *
-   * Lowest at the middle and rising outward, in rings far enough apart to be
-   * eaten one at a time: the whole thing is then a scale a player walks out
-   * along. Anything laid by an earlier press goes first, so pressing again
-   * gives a clean keyboard rather than a heap.
+   * **It puts the rooms' own floors away while it runs.** Food scattered
+   * between the test's morsels would be heard as part of it, and a wrong
+   * note in a tune everybody knows is exactly the thing this is for
+   * finding. The floors come back when the test is let go: a room grows
+   * its own on its own clock, and nothing of it was spent.
    *
-   * Round the **middle of the room** this client is in, not round the client
-   * itself. A room sends its own floor and three units past its boundary
-   * (`ROOM_OVERLAP`), so a keyboard laid round somebody standing at a room's
-   * edge would have a third of its keys off the end of what that player is
-   * sent - which is the one thing this is for. From the middle it is always
-   * whole, and at worst a short walk away inside the room they are already
-   * standing in.
+   * **Laid in one line, running east.** A ring round the player held the
+   * whole keyboard inside one room, but the order of it was only the order
+   * the rings were laid in, so a key heard out of place said nothing about
+   * which key it was. In a line a player walks the order. The line is
+   * longer than a room - each room sends the part of it that room holds, so
+   * the far end arrives as the player gets to it.
    *
-   * These belong to no room (see `JellyPieces.laid`), so the floors the room
-   * grows on its own clock carry on as if this had not happened.
+   * The gaps are the test's own. The keyboard is evenly spaced; a tune's
+   * gaps are **the rhythm** (`gapAfter`), because the morsels have no clock
+   * and the sound is struck when one is eaten. Walk at a steady pace and
+   * the tune comes out in time.
+   *
+   * Laid step by step rather than all measured from one point: a step out
+   * along the tangent and back down to the ball shortens as it goes, and
+   * measured from one end the far morsels would land under a unit apart and
+   * be eaten in handfuls.
+   *
+   * It starts from the **middle of the room** this client is in rather than
+   * from the client itself, so the start is somewhere a player can find
+   * again. Anything an earlier test laid goes first.
    */
-  layEveryNote(token: string): number {
+  layTest(token: string, what: string = KEYBOARD_LAYOUT, back = false): number {
+    const tune = tuneById(what);
+    if (tune === null && what !== KEYBOARD_LAYOUT) return -1;
+
+    const written: readonly TuneNote[] = tune
+      ? tune.notes
+      : Array.from({ length: PIANO_KEYS }, (_, key) => ({ key, beats: 0 }));
+    // Back to front, which is a retrograde and not a mirror: the gap after
+    // a note is that note's own length, so reversing the list carries each
+    // note's length with it and the rhythm comes out backwards too. For the
+    // keyboard it is the eighty-eight walked downhill instead of up.
+    const notes = back ? [...written].reverse() : written;
+
     const middle = this.partition.centreOf(this.cellKeyOf(token));
     const at = this.round.placeOf(middle.x, middle.y ?? 0, middle.z);
-    const from = this.round.surfaceAt(at.lat, at.lon);
 
+    // On before the morsels go down: laying is the thing that turns the
+    // mode on, and `restock` must already be held off when it does.
+    this.testing = what;
+    this.testingBack = back;
     this.pieces.clearLaid();
+    this.pieces.clearGrown();
+
+    let ground = this.round.surfaceAt(at.lat, at.lon);
     let laid = 0;
 
-    for (let ring = 1; laid < PIANO_KEYS; ring++) {
-      const radius = ring * NOTE_TEST_SPACING;
-      const around = Math.max(6, Math.round((2 * Math.PI * radius) / NOTE_TEST_SPACING));
+    for (const note of notes) {
+      const keys = keysOf(note);
+      const across = handOffsets(keys.length);
 
-      for (let step = 0; step < around && laid < PIANO_KEYS; step++) {
-        const angle = (2 * Math.PI * step) / around;
-        const ground = this.round.stepFrom(
-          from, radius * Math.cos(angle), radius * Math.sin(angle),
-        );
+      for (let hand = 0; hand < keys.length; hand++) {
+        // A chord goes across the line, not along it: distance along the
+        // line is time, and these are meant to sound together. The whole
+        // handful is inside a jelly's width, so one pass takes them all.
+        const spot = keys.length === 1
+          ? ground
+          : this.round.stepFrom(ground, 0, across[hand]);
 
         if (this.pieces.layNote(
-          ground, this.round.up(ground.x, ground.y, ground.z), laid,
+          spot, this.round.up(spot.x, spot.y, spot.z), keys[hand],
         ) !== null) {
           laid++;
         }
       }
-    }
 
-    // The ones just laid are in rooms nobody said they were watching, so
-    // they would not be sent until the next time somebody moved.
-    this.restock();
+      ground = this.round.stepFrom(
+        ground, tune ? gapAfter(note.beats) : NOTE_TEST_SPACING, 0,
+      );
+    }
 
     return laid;
   }
 
-  /** What this client has to spend, and what it has bought. */
-  wallet(token: string): { coins: number; speed: number } {
+  /** Which test is laid out, or null for a room playing as usual. */
+  get testLaid(): string | null {
+    return this.testing;
+  }
+
+  /** Whether what is laid was laid back to front. */
+  get testLaidBack(): boolean {
+    return this.testingBack;
+  }
+
+  /**
+   * Takes the test away and lets the rooms grow their floors again.
+   *
+   * The morsels the test laid go with it. What a player ate of them is
+   * theirs - the coins were paid when it was eaten - and the rooms start
+   * from whatever they were holding when the test began.
+   */
+  endTest(): number {
+    if (this.testing === null) return 0;
+
+    this.testingBack = false;
+
+    this.testing = null;
+    const gone = this.pieces.clearLaid();
+    this.restock();
+
+    return gone;
+  }
+
+  /** Steps of speed this client is actually moving at. */
+  private speedStepsUsed(token: string): number {
+    const bought = this.speedByClient.get(token) ?? 0;
+    const used = this.speedUsedByClient.get(token);
+
+    return used === undefined ? bought : Math.min(bought, Math.max(0, used));
+  }
+
+  /**
+   * What this client has to spend, what it has bought, and what it is using.
+   *
+   * The size dial's two numbers ride here rather than in the snapshot: the
+   * snapshot is a packed byte format shared by everybody in the room, and
+   * this is one client's own business asked for over HTTP.
+   */
+  wallet(token: string): {
+    coins: number;
+    speed: number;
+    speedUsing: number;
+    size: number;
+    sizeGrown: number;
+  } {
+    const bodyId = this.chosenBody(token);
+
     return {
       coins: this.coinsByClient.get(token) ?? 0,
       speed: this.speedByClient.get(token) ?? 0,
+      speedUsing: this.speedStepsUsed(token),
+      size: bodyId === null ? 1 : this.growth.scaleOf(bodyId),
+      sizeGrown: bodyId === null ? 1 : this.growth.peakOf(bodyId),
     };
+  }
+
+  /**
+   * Turns this client's speed down, or back up to what it has paid for.
+   *
+   * Nothing is spent either way. A tune is played by walking it at the
+   * right pace, and the only pace a player could pick before was "as fast
+   * as I have bought" - which makes a slow piece unplayable for anyone who
+   * had bought the speed for something else.
+   */
+  setSpeed(token: string, steps: number): boolean {
+    if (!Number.isFinite(steps)) return false;
+
+    const bought = this.speedByClient.get(token) ?? 0;
+    this.speedUsedByClient.set(
+      token, Math.min(bought, Math.max(0, Math.round(steps))),
+    );
+    return true;
+  }
+
+  /**
+   * Turns this client's jelly down in size, or back up to what it has grown.
+   *
+   * As with speed, nothing is spent or refunded: what it ate stays eaten.
+   * A smaller jelly reaches less far, which is the point - a grown one
+   * takes two morsels of a close-laid tune in the pass where a small one
+   * takes only the note it is standing on.
+   */
+  setSize(token: string, scale: number): boolean {
+    const bodyId = this.chosenBody(token);
+    if (bodyId === null) return false;
+
+    return this.growth.setScale(bodyId, scale);
   }
 
   /**
@@ -1268,6 +1419,11 @@ export class SharedWorld {
    * is put out beyond the wall where nothing could ever eat it.
    */
   private restock(): void {
+    // Test mode holds the floors where they are: what is on the ground has
+    // to be what the test laid, or a note heard between two notes of a tune
+    // is a room's own food and reads as the tune being wrong.
+    if (this.testing !== null) return;
+
     const now = this.now();
     const held = this.morselsByRoom();
 
@@ -1642,12 +1798,15 @@ export class SharedWorld {
         this.partition,
         room,
       ).slice(0, MAX_VISIBLE_BODIES).map((entry) => entry.body),
+      // Cut to what a message may carry, so a room that somehow holds more
+      // sends fewer morsels rather than a payload the page throws away
+      // whole. It once did throw them away, and the page stopped dead.
       pieces: (room === null
         ? this.pieces.pieces
         : this.pieces.pieces.filter(
           (piece) => isWithinRoom(this.partition, room, piece, radius),
         )
-      ).map((piece) => ({ ...piece })),
+      ).slice(0, MAX_VISIBLE_PIECES).map((piece) => ({ ...piece })),
       piecesToFull: this.growth.piecesToFull(this.pieces.volumeFraction),
       scaleLimit: this.growth.limit,
       halfExtent: this.bounds.halfExtent,
@@ -1718,7 +1877,7 @@ export function isSharedSnapshot(value: unknown): value is SharedSnapshot {
  && Array.isArray(snapshot.bodies)
  && snapshot.bodies.length <= MAX_VISIBLE_BODIES
  && snapshot.bodies.every((body) => isBody(body, limit))
- && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= 64
+ && Array.isArray(snapshot.pieces) && snapshot.pieces.length <= MAX_VISIBLE_PIECES
  && snapshot.pieces.every((piece) => isPiece(piece, limit))
  && Number.isSafeInteger(snapshot.piecesToFull) && snapshot.piecesToFull > 0
  && Number.isFinite(snapshot.scaleLimit) && snapshot.scaleLimit >= 1

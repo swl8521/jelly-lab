@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ParticleLattice } from "../physics/ParticleLattice";
 import type { Particle } from "../physics/Particle";
+import { type JellyShape, shapedVertex } from "./jellyShape";
 import { Vector3 } from "../physics/math/Vector3";
 import {
   LatticeDeformer,
@@ -48,6 +49,14 @@ export class Jelly {
 
   private readonly deformer: LatticeDeformer;
   private readonly bindings: VertexBinding[] = [];
+  /**
+   * The surface at rest, as a box, whatever shape is being drawn.
+   *
+   * Every other shape is made from this one, so switching back and forth
+   * is exact rather than a rounding of a rounding.
+   */
+  private readonly restBox: Float32Array;
+  private shape: JellyShape;
   private readonly targetPosition = new Vector3();
   private geometryInitialized = false;
 
@@ -61,6 +70,7 @@ export class Jelly {
   constructor(
     lattice: ParticleLattice,
     appearance: JellyAppearance = jellyAppearances[0],
+    shape: JellyShape = "box",
   ) {
     const box = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
     const boxPositions = box.attributes.position;
@@ -80,16 +90,9 @@ export class Jelly {
     geometry.computeVertexNormals();
     this.deformer = new LatticeDeformer(lattice);
     const positions = geometry.attributes.position;
-
-    for (let i = 0; i < positions.count; i++) {
-      const u = positions.getX(i) + 0.5;
-      const v = positions.getY(i) + 0.5;
-      const w = positions.getZ(i) + 0.5;
-
-      this.bindings.push(
-        this.deformer.createBinding(u, v, w),
-      );
-    }
+    this.restBox = Float32Array.from(positions.array as ArrayLike<number>);
+    this.shape = shape;
+    this.bindTo(geometry, shape);
 
     const position = geometry.getAttribute("position") as THREE.BufferAttribute;
     position.setUsage(THREE.DynamicDrawUsage);
@@ -139,6 +142,50 @@ export class Jelly {
   /** The colour of this jelly's own particles, before any mixing. */
   get appearanceColor(): Rgb {
     return { r: this.pigmentColor.r, g: this.pigmentColor.g, b: this.pigmentColor.b };
+  }
+
+  /** What this jelly is drawn as. */
+  get drawnAs(): JellyShape {
+    return this.shape;
+  }
+
+  /**
+   * Draws it as a box or as a ball, keeping everything else as it is.
+   *
+   * The mesh is not rebuilt: the same vertices are moved to where that
+   * shape puts them and bound to the lattice again. So the colours on the
+   * surface, the material, and anything holding on to this jelly survive
+   * the change - and the body itself never hears about it.
+   */
+  setShape(shape: JellyShape): boolean {
+    if (shape === this.shape) return false;
+
+    this.shape = shape;
+    this.bindTo(this.mesh.geometry, shape);
+    this.geometryInitialized = false;
+    this.update();
+
+    return true;
+  }
+
+  /** Puts the rest surface where this shape wants it, and binds it there. */
+  private bindTo(geometry: THREE.BufferGeometry, shape: JellyShape): void {
+    const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
+
+    this.bindings.length = 0;
+
+    for (let i = 0; i < positions.count; i++) {
+      const at = shapedVertex(
+        shape, this.restBox[i * 3], this.restBox[i * 3 + 1], this.restBox[i * 3 + 2],
+      );
+
+      positions.setXYZ(i, at.x, at.y, at.z);
+      // The lattice is the unit box about the middle, so the surface's own
+      // coordinates are the binding's once they are moved into [0, 1].
+      this.bindings.push(this.deformer.createBinding(at.x + 0.5, at.y + 0.5, at.z + 0.5));
+    }
+
+    positions.needsUpdate = true;
   }
 
   /**

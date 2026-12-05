@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { SharedWorld } from "./SharedWorld";
+import { NOTE_TEST_SPACING, SharedWorld, isSharedSnapshot } from "./SharedWorld";
+import { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
 import { PIANO_KEYS } from "./piano";
+import {
+  HAND_SPREAD, KEYBOARD_LAYOUT, TUNES, gapAfter, keysOf, morselsOf, tuneById,
+  tuneSpan,
+} from "./tunes";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import { spherePartition } from "./partition";
 import { HOME_ROOM, above, eatSomething, settle } from "./roundTesting";
+
+/** How long the whole keyboard is, end to end, in units. */
+const NOTE_TEST_SPAN = (PIANO_KEYS - 1) * NOTE_TEST_SPACING;
 
 /** The notes of every morsel on the floor, in the order they were laid. */
 function notesOn(world: SharedWorld): number[] {
@@ -31,7 +39,7 @@ describe("laying out the whole keyboard", () => {
     const world = new SharedWorld();
     world.setView("one", above(0, 0, 2));
 
-    expect(world.layEveryNote("one")).toBe(PIANO_KEYS);
+    expect(world.layTest("one")).toBe(PIANO_KEYS);
 
     const notes = notesOn(world);
     expect(new Set(notes).size).toBe(PIANO_KEYS);
@@ -39,32 +47,101 @@ describe("laying out the whole keyboard", () => {
       .toEqual(Array.from({ length: PIANO_KEYS }, (_, key) => key));
   });
 
-  it("keeps the whole keyboard inside the room, wherever the player stands", () => {
-    // A room sends its own floor and three units past its edge, so a
-    // keyboard laid round somebody standing at the edge would have a third
-    // of its keys off the end of what that player is sent.
-    const rooms = spherePartition();
-
-    for (const at of [above(0, 0, 2), above(-2.6, 2.6, 2), above(-80, 170, 2)]) {
+  it("lays them in one line, in order, climbing as the player walks east", () => {
+    // The point of a line rather than a ring: a key heard out of place says
+    // which key it was. The keyboard is longer than a room, so this is the
+    // whole floor rather than one room's payload.
+    for (const at of [above(0, 0, 2), above(-2.6, 2.6, 2), above(-40, 170, 2)]) {
       const world = new SharedWorld();
       world.setView("one", at);
-      world.layEveryNote("one");
+      world.layTest("one");
 
-      const key = rooms.keyOf(at);
-      expect(world.snapshot().pieces.length).toBe(PIANO_KEYS);
+      const pieces = [...world.snapshot().pieces].sort((a, b) => a.note - b.note);
+      expect(pieces.length).toBe(PIANO_KEYS);
 
-      for (const place of placesOn(world)) {
-        expect(rooms.keyOf(place), `${key}: ${place.x},${place.y},${place.z}`)
-          .toBe(key);
+      const from = pieces[0];
+      const along = pieces.map((piece) => Math.hypot(
+        piece.x - from.x, piece.y - from.y, piece.z - from.z,
+      ));
+
+      // Each key further from the bottom one than the key below it, and by
+      // about the spacing: a line, in order, not a heap in note order.
+      for (let key = 1; key < pieces.length; key++) {
+        expect(along[key], `key ${key}`).toBeGreaterThan(along[key - 1]);
       }
-      // And near enough to walk to from the middle of that room.
-      const middle = rooms.centreOf(key);
-      for (const place of placesOn(world)) {
-        expect(Math.hypot(
-          place.x - middle.x, place.y - (middle.y ?? 0), place.z - middle.z,
-        )).toBeLessThan(8);
+      // Straight-line across a ball bends a little; over a hundred units of
+      // a one-hundred-and-seventy-unit ball that is a few units of chord.
+      expect(along[PIANO_KEYS - 1]).toBeGreaterThan(0.85 * NOTE_TEST_SPAN);
+      expect(along[PIANO_KEYS - 1]).toBeLessThan(NOTE_TEST_SPAN);
+    }
+  });
+
+  it("walks the line downhill when it is laid back to front", () => {
+    // The same eighty-eight, the other way round: east now falls instead of
+    // climbing. A retrograde and not a mirror - for a tune this reverses
+    // the rhythm with the notes, because the gap after a note is that
+    // note's own length and travels with it.
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+
+    expect(world.layTest("one", KEYBOARD_LAYOUT, true)).toBe(PIANO_KEYS);
+    expect(world.testLaidBack).toBe(true);
+
+    const pieces = [...world.snapshot().pieces].sort((a, b) => a.note - b.note);
+    const top = pieces[pieces.length - 1];
+    const along = pieces.map((piece) => Math.hypot(
+      piece.x - top.x, piece.y - top.y, piece.z - top.z,
+    ));
+
+    // Measured from the highest key: every key below it is further away
+    // than the key above it, which is the line turned round.
+    for (let key = pieces.length - 2; key >= 0; key--) {
+      expect(along[key], `key ${key}`).toBeGreaterThan(along[key + 1]);
+    }
+    expect(along[0]).toBeGreaterThan(0.85 * NOTE_TEST_SPAN);
+  });
+
+  it("turns a tune round with its rhythm, and forgets it was turned", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+
+    const tune = tuneById("ode")!;
+    world.layTest("one", "ode", true);
+
+    const laid = world.snapshot().pieces;
+    const first = tune.notes[tune.notes.length - 1];
+
+    // The tune's last note is the first one down now, bass and all.
+    expect(laid.slice(0, keysOf(first).length).map((piece) => piece.note).sort())
+      .toEqual([...keysOf(first)].sort());
+
+    // And the mode forgets the direction when it is turned off.
+    world.endTest();
+    expect(world.testLaidBack).toBe(false);
+  });
+
+  it("gives each room the part of the line it holds, and all of it in all", () => {
+    // A line this long is several rooms, so a player walks into the rest of
+    // it. What matters is that no key is lost between the rooms.
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.layTest("one");
+
+    const rooms = spherePartition();
+    const keys = new Set(world.snapshot().pieces.map((piece) => piece.note));
+    expect(keys.size).toBe(PIANO_KEYS);
+
+    const held = new Set<string>();
+    for (const piece of world.snapshot().pieces) held.add(rooms.keyOf(piece));
+    expect(held.size).toBeGreaterThan(1);
+
+    const sent = new Set<number>();
+    for (const [, payload] of world.snapshotsByCell([...held])) {
+      for (const piece of (payload as ReturnType<SharedWorld["snapshot"]>).pieces) {
+        sent.add(piece.note);
       }
     }
+    expect(sent.size).toBe(PIANO_KEYS);
   });
 
   it("spaces them so they are eaten one at a time", () => {
@@ -73,7 +150,7 @@ describe("laying out the whole keyboard", () => {
     // notes come out as a chord nobody asked for.
     const world = new SharedWorld();
     world.setView("one", above(0, 0, 2));
-    world.layEveryNote("one");
+    world.layTest("one");
 
     for (const away of nearest(world)) expect(away).toBeGreaterThan(1);
   });
@@ -83,7 +160,7 @@ describe("laying out the whole keyboard", () => {
       MOON_SPHERE_RADIUS + 6 * Math.sin(Math.atan2(x, z));
     const world = new SharedWorld({ ground: hill });
     world.setView("one", above(0, 70, 2));
-    world.layEveryNote("one");
+    world.layTest("one");
 
     for (const place of placesOn(world)) {
       const over = Math.hypot(place.x, place.y, place.z)
@@ -98,30 +175,84 @@ describe("laying out the whole keyboard", () => {
     const world = new SharedWorld();
     world.setView("one", above(0, 0, 2));
 
-    world.layEveryNote("one");
+    world.layTest("one");
     const first = world.snapshot().pieces.length;
-    world.layEveryNote("one");
+    world.layTest("one");
 
     expect(world.snapshot().pieces.length).toBe(first);
   });
 
-  it("leaves the room's own floor to grow as it was going to", () => {
-    // The hand-laid ones belong to no room. A room that counted them as its
-    // floor would read itself as already grown and stop putting food out.
+  it("sweeps the rooms' own food away and stops them growing more", () => {
+    // What is on the floor has to be what the test laid. A morsel of the
+    // room's own between two notes of a tune sounds as part of it, and
+    // then a tune that came out wrong says nothing about anything.
     const world = new SharedWorld();
     world.setView("one", above(0, 0, 2));
     world.setWatchedCells([HOME_ROOM]);
     world.advance(1 / 60);
 
-    const grown = world.snapshot().pieces.length;
-    expect(grown).toBeGreaterThan(0);
+    expect(world.snapshot().pieces.length).toBeGreaterThan(0);
+    expect(world.testLaid).toBeNull();
 
-    world.layEveryNote("one");
-    expect(world.snapshot().pieces.length).toBe(grown + PIANO_KEYS);
+    world.layTest("one");
+    expect(world.testLaid).toBe(KEYBOARD_LAYOUT);
+    expect(world.snapshot().pieces.length).toBe(PIANO_KEYS);
 
-    // And a tick later they are all still there: stocking steps over them.
+    // And it stays that way: time passing does not put the floor back.
+    for (let step = 0; step < 600; step++) world.advance(1 / 60);
+    expect(world.snapshot().pieces.length).toBe(PIANO_KEYS);
+  });
+
+  it("gives the rooms their floors back when the test is let go", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.setWatchedCells([HOME_ROOM]);
     world.advance(1 / 60);
-    expect(world.snapshot().pieces.length).toBe(grown + PIANO_KEYS);
+    expect(world.snapshot().pieces.length).toBeGreaterThan(0);
+
+    world.layTest("one");
+    expect(world.endTest()).toBe(PIANO_KEYS);
+    expect(world.testLaid).toBeNull();
+    // The keyboard goes with the mode.
+    expect(world.snapshot().pieces.length).toBe(0);
+
+    // And the rooms stock again. The one that was swept does not fill back
+    // at once - a room grows its floor back on its own clock, a morsel at a
+    // time - so what says stocking is running again is a room arrived at
+    // now, which lays its first floor the moment it is looked at.
+    const far = spherePartition().keyOf({ x: 0, y: 0, z: -MOON_SPHERE_RADIUS });
+    world.setWatchedCells([far]);
+    world.advance(1 / 60);
+
+    expect(world.snapshot().pieces.length).toBeGreaterThan(0);
+  });
+
+  it("sends a payload the page will accept, keyboard and all", () => {
+    // What the old limit of sixty-four morsels did: a payload over it was
+    // thrown away whole by the page's check, and the room froze rather than
+    // drawing fewer morsels. A limit on how much is drawn must not be a
+    // limit on what is read.
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.setWatchedCells([HOME_ROOM]);
+    world.advance(1 / 60);
+    world.layTest("one");
+
+    const whole = world.snapshot();
+    // Over the old limit of sixty-four, which is the point of the test.
+    expect(whole.pieces.length).toBeGreaterThan(64);
+    expect(isSharedSnapshot(whole)).toBe(true);
+
+    // And over the wire, where the count is two bytes and the same check
+    // runs on the far side.
+    const back = decodeSnapshot(encodeSnapshot(whole));
+    expect(back).not.toBeNull();
+    expect(back!.pieces.length).toBe(whole.pieces.length);
+    expect(isSharedSnapshot(back)).toBe(true);
+
+    // The room's own payload goes through as well, keyboard and floor.
+    const payload = world.snapshotsByCell([HOME_ROOM]).get(HOME_ROOM);
+    expect(isSharedSnapshot(payload)).toBe(true);
   });
 
   it("can be eaten, and what is eaten does not come back", () => {
@@ -130,7 +261,7 @@ describe("laying out the whole keyboard", () => {
     world.addJelly("one");
     settle(world, 1);
 
-    world.layEveryNote("one");
+    world.layTest("one");
     // By id rather than by count. The room goes on growing its own floor
     // while time passes, so the number of morsels on the floor says nothing
     // about what was eaten.
@@ -148,5 +279,129 @@ describe("laying out the whole keyboard", () => {
     // so nothing counts it as one and nothing puts it out again.
     for (let step = 0; step < 300; step++) world.advance(1 / 60);
     expect(standing().some((piece) => piece.id === eaten!.id)).toBe(false);
+  });
+});
+
+describe("laying out a tune", () => {
+  const tune = TUNES[0];
+  const morsels = morselsOf(tune);
+
+  /** Where each note's morsels are, the melody's first. */
+  function byNote(world: SharedWorld) {
+    const places = placesOn(world);
+    const groups: { x: number; y: number; z: number }[][] = [];
+    let at = 0;
+
+    for (const note of tune.notes) {
+      const wide = keysOf(note).length;
+      groups.push(places.slice(at, at + wide));
+      at += wide;
+    }
+
+    return groups;
+  }
+
+  /**
+   * How far apart two morsels are as the ground between them is walked.
+   *
+   * Morsels float a little over the floor, so measuring from one to the other
+   * reads a hair long - the arc at their height, not at the walker's. Both are
+   * dropped to the surface first, which is where the pace the rhythm asks for
+   * is walked.
+   */
+  const apart = (
+    one: { x: number; y: number; z: number }, other: { x: number; y: number; z: number },
+  ) => {
+    const onGround = (at: { x: number; y: number; z: number }) => {
+      const out = Math.hypot(at.x, at.y, at.z) / MOON_SPHERE_RADIUS;
+
+      return { x: at.x / out, y: at.y / out, z: at.z / out };
+    };
+    const first = onGround(one);
+    const second = onGround(other);
+
+    return Math.hypot(first.x - second.x, first.y - second.y, first.z - second.z);
+  };
+
+  it("puts out one morsel for each note of it, in the tune's own order", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+
+    expect(world.layTest("one", tune.id)).toBe(morsels);
+    expect(world.testLaid).toBe(tune.id);
+    // In the order they were laid, which is the order of the tune: a
+    // morsel's note is chosen here rather than drawn from its id.
+    expect(notesOn(world)).toEqual(tune.notes.flatMap(keysOf));
+  });
+
+  it("spaces them by the rhythm, so walking at a pace plays it in time", () => {
+    // The morsels have no clock: the sound is struck when one is eaten, so
+    // the only place the rhythm can live is the distance between them.
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.layTest("one", tune.id);
+
+    const melody = byNote(world).map((group) => group[0]);
+    const gaps = melody.slice(1).map((one, i) => apart(one, melody[i]));
+
+    for (let i = 0; i < gaps.length; i++) {
+      expect(gaps[i], `note ${i}`).toBeCloseTo(gapAfter(tune.notes[i].beats), 2);
+    }
+    // A half note is twice the walk of a quarter, which is the whole point.
+    expect(Math.max(...gaps)).toBeGreaterThan(1.9 * Math.min(...gaps));
+    // End to end, as the list the page shows says it is.
+    const span = apart(melody[0], melody[melody.length - 1]);
+    expect(span).toBeGreaterThan(0.9 * tuneSpan(tune));
+    expect(span).toBeLessThanOrEqual(tuneSpan(tune));
+  });
+
+  it("puts the left hand across the line, not along it", () => {
+    // Distance along the line is time; distance across it is not. A chord
+    // has to be within one pass of a jelly, which is about a unit wide, or
+    // it is rolled or missed instead of struck.
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.layTest("one", tune.id);
+
+    const groups = byNote(world);
+    const chords = groups.filter((group) => group.length > 1);
+    expect(chords.length).toBeGreaterThan(0);
+
+    for (const group of chords) {
+      for (const other of group.slice(1)) {
+        expect(apart(group[0], other)).toBeLessThan(1);
+        expect(apart(group[0], other)).toBeCloseTo(HAND_SPREAD, 2);
+      }
+    }
+
+    // And one note's handful is clear of the next note's, so the chords
+    // are still eaten one after another.
+    for (let at = 1; at < groups.length; at++) {
+      const nearest = Math.min(...groups[at].flatMap(
+        (one) => groups[at - 1].map((before) => apart(one, before)),
+      ));
+
+      expect(nearest, `note ${at}`).toBeGreaterThan(1);
+    }
+  });
+
+  it("swaps one test for another rather than piling them up", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+
+    world.layTest("one");
+    world.layTest("one", tune.id);
+
+    expect(world.snapshot().pieces.length).toBe(morsels);
+    expect(world.testLaid).toBe(tune.id);
+  });
+
+  it("says no to a layout it does not know, and lays nothing", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+
+    expect(world.layTest("one", "no-such-tune")).toBe(-1);
+    expect(world.testLaid).toBeNull();
+    expect(world.snapshot().pieces.length).toBe(0);
   });
 });

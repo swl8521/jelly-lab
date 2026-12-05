@@ -450,7 +450,7 @@ it("tells a client its own purse, and spends it only on its own asking", async (
   const purse = async () => (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json();
 
   // Nothing eaten yet.
-  expect(await purse()).toEqual({ coins: 0, speed: 0 });
+  expect(await purse()).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
 
   const buy = (body, action = "buy") => fetch(`${base}/api/shared/buy`, {
     method: "POST",
@@ -467,7 +467,40 @@ it("tells a client its own purse, and spends it only on its own asking", async (
 
   // A stranger with no cookie is told about an empty purse, not somebody
   // else's.
-  expect(await (await fetch(`${base}/api/shared/wallet`)).json()).toEqual({ coins: 0, speed: 0 });
+  expect(await (await fetch(`${base}/api/shared/wallet`)).json()).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
+});
+
+it("turns a bought size or speed down and back up again", async () => {
+  // The dial is not a purchase: it says how much of what was bought to use,
+  // so there is nothing to refund and nothing to check a purse for.
+  const base = await start();
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const dial = (body, action = "dial") => fetch(`${base}/api/shared/dial`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  // Nothing bought yet, so a speed of none is all there is to ask for, and
+  // asking for it is allowed.
+  expect((await dial({ what: "speed", to: 0 })).status).toBe(204);
+
+  // The room sells two dials and no others, and a dial needs a number.
+  expect((await dial({ what: "wings", to: 1 })).status).toBe(400);
+  expect((await dial({ what: "speed", to: "fast" })).status).toBe(400);
+
+  // Size belongs to a jelly, and this client has none in the room yet.
+  expect((await dial({ what: "size", to: 1 })).status).toBe(409);
+
+  // A request dressed as something else, or from no page at all, is refused
+  // before the room hears it.
+  expect((await dial({ what: "speed", to: 0 }, "push")).status).toBe(403);
+  expect((await fetch(`${base}/api/shared/dial`, {
+    method: "POST",
+    headers: { "x-jelly-action": "dial", "content-type": "application/json" },
+    body: JSON.stringify({ what: "speed", to: 0 }),
+  })).status).toBe(403);
 });
 
 it("hands out the rooms a client has been in, a page at a time", async () => {
@@ -692,30 +725,63 @@ it("sends everyone in the default room the same whole world", async () => {
   await secondReader.cancel();
 }, 10000);
 
-it("lays out the whole keyboard where the room is a testing one", async () => {
-  // For hearing every note in one go: a morsel's note comes from its id, so
-  // a floor the room grew offers whatever notes it happened to offer, and a
-  // note that never sounds cannot be told from one that never came up.
+it("lays out a test where the room is a testing one, and takes it away", async () => {
+  // For hearing chosen notes: a morsel's note comes from its id, so a floor
+  // the room grew offers whatever notes it happened to offer, and a note
+  // that never sounds cannot be told from one that never came up.
   const base = await start({ testing: true });
 
   const asked = await fetch(`${base}/api/shared/notes`);
-  expect(await asked.json()).toEqual({ allowed: true });
+  expect(await asked.json()).toEqual({ allowed: true, laid: null, back: false });
 
   const stream = await fetch(`${base}/api/shared/events`);
   const cookie = cookieOf(stream);
-
-  const laid = await fetch(`${base}/api/shared/notes`, {
+  const ask = (body) => fetch(`${base}/api/shared/notes`, {
     method: "POST",
-    headers: { cookie, "x-jelly-action": "notes" },
+    headers: { cookie, "x-jelly-action": "notes", "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 
-  expect(laid.status).toBe(200);
-  expect(await laid.json()).toEqual({ laid: 88 });
+  const keys = await ask({ lay: "keys" });
+  expect(keys.status).toBe(200);
+  expect(await keys.json()).toEqual({ laid: 88, test: "keys", back: false });
+
+  // A page opened now is told what is already on the floor.
+  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+    .toEqual({ allowed: true, laid: "keys", back: false });
+
+  const tune = await ask({ lay: "ode" });
+  expect(tune.status).toBe(200);
+  // Ninety-four notes, forty-eight of them with a bass note beside them.
+  expect(await tune.json()).toEqual({ laid: 142, test: "ode", back: false });
+
+  // The same layout the other way round: the room remembers which way, so a
+  // page opened later knows what it is looking at.
+  const backwards = await ask({ lay: "ode", back: true });
+  expect(backwards.status).toBe(200);
+  expect(await backwards.json()).toEqual({ laid: 142, test: "ode", back: true });
+  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+    .toEqual({ allowed: true, laid: "ode", back: true });
+
+  // Which way is a yes or a no, not a number.
+  expect((await ask({ lay: "ode", back: 1 })).status).toBe(400);
+
+  // A name the room does not know is not a refusal: the asking was allowed.
+  const unknown = await ask({ lay: "no-such-tune" });
+  expect(unknown.status).toBe(404);
+
+  // Nothing to lay takes the test away, which is how the mode goes off.
+  const off = await ask({});
+  expect(off.status).toBe(200);
+  expect(await off.json()).toEqual({ laid: 0, cleared: 142, test: null });
+  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+    .toEqual({ allowed: true, laid: null, back: false });
 
   // Not from somebody else's page, like every other action.
   const forged = await fetch(`${base}/api/shared/notes`, {
     method: "POST",
     headers: { cookie },
+    body: JSON.stringify({ lay: "keys" }),
   });
   expect(forged.status).toBe(403);
 
@@ -723,12 +789,13 @@ it("lays out the whole keyboard where the room is a testing one", async () => {
 });
 
 it("refuses it in a room people are playing in", async () => {
-  // Eighty-eight morsels is a free meal. The page asks first, so that it
+  // A floor of chosen notes is a free meal, and the mode stops the room
+  // growing its own food for everybody in it. The page asks first, so that it
   // does not offer a button whose only answer is no.
   const base = await start();
 
   const asked = await fetch(`${base}/api/shared/notes`);
-  expect(await asked.json()).toEqual({ allowed: false });
+  expect(await asked.json()).toEqual({ allowed: false, laid: null, back: false });
 
   const stream = await fetch(`${base}/api/shared/events`);
   const refused = await fetch(`${base}/api/shared/notes`, {

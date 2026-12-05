@@ -6,6 +6,7 @@ import type { PlaybackSpeed, ExperimentKind } from "../engine/SimulationSession"
 import type { RunMetadata } from "../physics/diagnostics/RunMetadata";
 import type { RunSummary } from "../physics/diagnostics/RunSummaryAccumulator";
 import type { JellyAppearance } from "../objects/Jelly";
+import type { JellyShape } from "../objects/jellyShape";
 
 export interface JellyCanvasHandle {
   setPerformanceOptions(enabled: boolean, physicsExcluded: boolean, reducedQuality: boolean): void;
@@ -15,6 +16,8 @@ export interface JellyCanvasHandle {
   setDiagnosticsEnabled(enabled: boolean): void;
   setParticlesVisible(visible: boolean): void;
   setSoundEnabled(enabled: boolean): void;
+  /** Draws the jellies as boxes or as balls. The skin only. */
+  setJellyShape(shape: JellyShape): void;
   exportDiagnostics(): string;
   describeRun(): RunMetadata | null;
   getRunSummary(): RunSummary | null;
@@ -67,6 +70,7 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     setDiagnosticsEnabled: (enabled) => managerRef.current?.setDiagnosticsEnabled(enabled),
     setParticlesVisible: (visible) => managerRef.current?.setParticlesVisible(visible),
     setSoundEnabled: (enabled) => managerRef.current?.setSoundEnabled(enabled),
+    setJellyShape: (shape) => { managerRef.current?.setJellyShape(shape); },
     exportDiagnostics: () => managerRef.current?.exportDiagnostics() ?? "",
     describeRun: () => managerRef.current?.describeRun() ?? null,
     getRunSummary: () => managerRef.current?.getRunSummary() ?? null,

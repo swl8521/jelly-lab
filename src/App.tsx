@@ -4,7 +4,11 @@ import { materialPresets, type MaterialPreset } from "./physics/materialPresets"
 import { deriveAttenuation } from "./objects/colorPreview";
 import { PanelGrip } from "./components/PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "./audio/soundPreference";
+import {
+  type JellyShape, readShapePreference, writeShapePreference,
+} from "./objects/jellyShape";
 import { JellyColorMenu } from "./components/JellyColorMenu";
+import { useButtonClicks } from "./components/useButtonClicks";
 import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import "./App.css";
@@ -16,11 +20,14 @@ function App() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
   const [clayMode, setClayMode] = useState(false);
+  const [shape, setShape] = useState<JellyShape>(readShapePreference);
   const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
   // Small screens have little room left once the panel is open.
   const [panelOpen, setPanelOpen] = useState(true);
   const [soundOn, setSoundOn] = useState(readSoundPreference);
 
+  // A tap and a dim for every button of the page, with the sound.
+  useButtonClicks(soundOn);
 
   function togglePaused() {
     const next = !paused;
@@ -32,6 +39,14 @@ function App() {
     if (next === preset) return;
     canvasRef.current?.reset(next);
     setPreset(next);
+  }
+
+  function selectShape(next: JellyShape) {
+    if (next === shape) return;
+
+    setShape(next);
+    writeShapePreference(next);
+    canvasRef.current?.setJellyShape(next);
   }
 
   function selectClay(next: boolean) {
@@ -137,6 +152,32 @@ function App() {
             ? "눌린 모양을 기억해요. 젤리끼리 붙어 하나로 뭉치고 색도 섞여요."
             : "눌러도 원래 모양으로 돌아와요. 서로 부딪히지만 붙지는 않아요."}
         </p>
+        <fieldset className="material-picker">
+          <legend>젤리의 모양</legend>
+          <div className="preset-options">
+            {([
+              ["상자", "box"],
+              ["공", "ball"],
+            ] as const).map(([label, option]) => (
+              <label
+                className={`preset-option${shape === option ? " is-selected" : ""}`}
+                key={option}
+              >
+                <input
+                  type="radio"
+                  name="jelly-shape"
+                  checked={shape === option}
+                  onChange={() => selectShape(option)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {/* Said because it is the thing somebody would otherwise test for:
+            the body is the same either way, so nothing about how it falls
+            or squashes changes with this. */}
+        <p className="material-description">보이는 껍질만 바뀌어요. 물리는 그대로예요.</p>
         <div className="lab-actions">
           <button type="button" onClick={() => {
             const next = !soundOn;

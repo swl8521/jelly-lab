@@ -7,6 +7,7 @@ import {
   MOON_SPHERE_RADIUS, degreesOf, latLonOf, namesIn, placeOf, towards,
 } from "../world/moon";
 import { type Heights, loadHeights, radiusAt } from "../world/moonHeight";
+import { type MoonPlace } from "../world/moonPlaces";
 
 /**
  * The Moon a shared room is standing on, drawn.
@@ -178,11 +179,7 @@ export class RoundGround {
 
   private rebuildNames(to: THREE.Vector3): void {
     const place = latLonOf(to.x, to.y, to.z);
-    // The gazetteer is held as flat floor coordinates, so the names near a
-    // point are still found on the flat map and then put back on the ball.
-    // `namesThatFit` measures in units too, and a unit of ground is a unit of
-    // ground whichever shape the world is.
-    const wanted = namesThatFit(namesIn(boxAround(placeOf(place.lat, place.lon))));
+    const wanted = namesForView(place.lat, place.lon);
     const keep = new Set(wanted.map((one) => one.name));
 
     for (const [name, label] of this.drawn) {
@@ -215,6 +212,28 @@ export class RoundGround {
     }
     this.drawn.clear();
   }
+}
+
+/**
+ * The names to draw on the ball around a point, and where each one goes.
+ *
+ * The gazetteer is held as flat floor coordinates, so the names near a point
+ * are found on the flat map and then put back on the ball. North-south
+ * survives that move unchanged, but east-west does not: the meridians come
+ * together going north, so a unit of map east is only `cos(latitude)` of a
+ * unit of ground. The fit has to be measured in ground, because the letters
+ * are drawn at a fixed size on the ground, and the squeeze is taken at the
+ * latitude of the pair being compared, not of the viewer. Measured flat,
+ * Longomontanus and
+ * Longomontanus Z were eleven units apart and both kept - and then drawn
+ * one across the other, seven units apart, at fifty degrees south.
+ */
+export function namesForView(lat: number, lon: number): MoonPlace[] {
+  return namesThatFit(
+    namesIn(boxAround(placeOf(lat, lon))),
+    undefined, undefined, undefined,
+    (z) => Math.cos((degreesOf(0, z).lat * Math.PI) / 180),
+  );
 }
 
 export { basisAt, PATCH_SLACK };

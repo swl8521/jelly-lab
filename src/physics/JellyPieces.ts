@@ -65,6 +65,20 @@ export interface JellyPiecesOptions {
    * the lab and every test that does not ask otherwise.
    */
   floorAt?: (x: number, z: number) => number;
+  /**
+   * How far above the floor a morsel floats, on top of its own radius.
+   *
+   * Zero means lying on the ground, which is where food belongs on a floor
+   * that is flat. The Moon's is not: a morsel in a dip is below the underside
+   * of a jelly that bridges the dip, and the jelly walks over it without ever
+   * coming within reach. Lifting every morsel the same amount buys that much
+   * tolerance for uneven ground without changing anything about how a morsel
+   * is found - it is still a point with a reach around it.
+   *
+   * Flat and lying down where this is not given, which is the lab and every
+   * test that does not ask otherwise.
+   */
+  hover?: number;
 }
 
 /**
@@ -97,8 +111,9 @@ export interface MorselRegion {
    * this is asked instead.
    *
    * It answers with a point *on* the ground and which way is up there; the
-   * morsel is then lifted by its own radius, exactly as a flat one is, so
-   * how a morsel rests on the floor stays in one place. Asked once per
+   * morsel is then lifted along it the same amount a flat one is lifted - its
+   * own radius, and `hover` - so how high a morsel sits over the floor is
+   * settled in one place for every floor. Asked once per
    * morsel and before the worth is rolled, which is the order the plane has
    * always drawn in - place, then worth.
    *
@@ -127,6 +142,7 @@ export class JellyPieces {
   private readonly extent: number;
   private readonly random: () => number;
   private readonly floorAt: (x: number, z: number) => number;
+  private readonly hover: number;
   readonly radius: number;
   readonly volumeFraction: number;
 
@@ -149,8 +165,8 @@ export class JellyPieces {
   /**
    * Morsels put out by hand rather than by a region, and their notes.
    *
-   * There is one caller: the test that lays a morsel of every piano key
-   * beside you, so every note can be heard in one go. They are kept apart
+   * The caller is the test mode: a morsel of every piano key, or a tune
+   * laid out as a row to walk. They are kept apart
    * from the regions on purpose. A region owns a count of morsels and
    * scatters whatever notes fall out of the ids, so eighty-eight chosen
    * notes are neither something it can place nor something it would leave
@@ -170,6 +186,7 @@ export class JellyPieces {
     this.volumeFraction = options.volumeFraction ?? 0.12;
     this.random = options.random ?? Math.random;
     this.floorAt = options.floorAt ?? (() => 0);
+    this.hover = Number.isFinite(options.hover) ? Math.max(0, options.hover as number) : 0;
     this.density = options.density ?? this.count / (2 * this.extent) ** 2;
     this.tiers = options.tiers ?? 1;
 
@@ -199,11 +216,22 @@ export class JellyPieces {
     return this.radius * morselScale(tier);
   }
 
-  /** How high a morsel of this size sits when it is lying on the floor there. */
+  /**
+   * How far above the ground the middle of a morsel of this size goes.
+   *
+   * Its own radius, so it rests on the floor, plus `hover` if this world
+   * floats its food. Every way of putting a morsel out asks this, so they
+   * all sit at the same height over whatever is under them.
+   */
+  private liftOf(tier: number): number {
+    return this.radiusOf(tier) + this.hover;
+  }
+
+  /** How high a morsel of this size sits when it is put down on the floor there. */
   private restingOn(x: number, z: number, tier: number): number {
     const floor = this.floorAt(x, z);
 
-    return (Number.isFinite(floor) ? floor : 0) + this.radiusOf(tier);
+    return (Number.isFinite(floor) ? floor : 0) + this.liftOf(tier);
   }
 
   /** Puts out as many as are missing, at fresh places on the floor. */
@@ -294,7 +322,7 @@ export class JellyPieces {
         const x = ground ? ground.x : region.minX + this.random() * wide;
         const z = ground ? ground.z : region.minZ + this.random() * deep;
         const tier = this.rollTier();
-        const lift = this.radiusOf(tier);
+        const lift = this.liftOf(tier);
         const at = ground
           ? {
             x: ground.x + ground.up.x * lift,
@@ -319,9 +347,9 @@ export class JellyPieces {
   /**
    * Puts out one morsel of a chosen note, lying on the ground at a place.
    *
-   * `up` is which way is out of the ground there, so the morsel rests on it
-   * by its own radius - the same lift a region's own morsels are given, and
-   * the reason this takes a direction rather than a height.
+   * `up` is which way is out of the ground there, so the morsel sits over it
+   * by its own radius and `hover` - the same lift a region's own morsels are
+   * given, and the reason this takes a direction rather than a height.
    *
    * It belongs to no region. See `laid`: it stays until it is eaten or until
    * `clearLaid`, and the rooms' own floors go on as if it were not there.
@@ -336,7 +364,7 @@ export class JellyPieces {
     if (!Number.isFinite(note)) return null;
 
     const held = Math.min(this.tiers, Math.max(1, Math.round(tier)));
-    const lift = this.radiusOf(held);
+    const lift = this.liftOf(held);
     const id = this.nextId++;
 
     this.live.push({
@@ -350,6 +378,34 @@ export class JellyPieces {
     this.laid.add(id);
 
     return id;
+  }
+
+  /**
+   * Takes away everything the rooms grew, hand-laid morsels left standing.
+   *
+   * For a test: what is on the floor should be what the test put there, or
+   * a note heard between two notes of a tune is a room's own food and not a
+   * fault in the tune. The rooms grow their floors back on their own clock
+   * once stocking is let go again, so this is not a loss of anything.
+   */
+  clearGrown(): number {
+    let gone = 0;
+
+    for (let i = this.live.length - 1; i >= 0; i--) {
+      const piece = this.live[i];
+      if (this.laid.has(piece.id)) continue;
+
+      this.regionById.delete(piece.id);
+      this.live.splice(i, 1);
+      gone++;
+    }
+
+    // The ones set aside while nobody was watching are the rooms' floors
+    // too, and would walk back in with the first player who looked.
+    for (const [, waiting] of this.dormant) gone += waiting.length;
+    this.dormant.clear();
+
+    return gone;
   }
 
   /** Takes away the hand-laid morsels still standing. */

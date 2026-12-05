@@ -182,6 +182,18 @@ export const MAX_ROOM_CAPACITY = 1024;
  */
 export const MAX_VISIBLE_BODIES = 64;
 
+/**
+ * The most morsels one message may carry.
+ *
+ * Not the same budget as a jelly: a morsel is one opaque instance of a shared
+ * mesh, so a hundred cost the renderer about as much as one. The number is
+ * set by what a room can actually hold at once - its own scattered food plus
+ * a hand-laid keyboard of `PIANO_KEYS` for the note test - with room to
+ * spare. A payload over this used to be thrown away whole by the snapshot
+ * check, which stopped the page dead rather than drawing fewer morsels.
+ */
+export const MAX_VISIBLE_PIECES = 192;
+
 export function coordinateLimitFor(halfExtent: number): number {
   return Math.max(MIN_COORDINATE_LIMIT, halfExtent * 2);
 }

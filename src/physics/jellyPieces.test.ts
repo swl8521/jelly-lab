@@ -56,6 +56,36 @@ describe("scattering pieces", () => {
     }
   });
 
+  it("floats them over the floor by the same amount, however they are put out", () => {
+    // A morsel lying on an uneven floor can be under the whole underside of a
+    // jelly that bridges a dip, and so never within reach of a particle. The
+    // lift is one number for every way of putting a morsel out, so a scattered
+    // morsel and a chosen one are the same height over the ground they are on.
+    const pieces = new JellyPieces({
+      count: 4, extent: 5, radius: 0.2, hover: 0.3, tiers: 1,
+      random: sequence([0.5]),
+    });
+
+    pieces.refill();
+    for (const piece of pieces.pieces) expect(piece.y).toBeCloseTo(0.5, 10);
+
+    pieces.stock([{
+      key: "patch", minX: 20, maxX: 21, minZ: 0, maxZ: 1, quota: 1,
+      place: () => ({ x: 20.5, y: 7, z: 0.5, up: { x: 0, y: 1, z: 0 } }),
+    }]);
+    const stocked = pieces.pieces.find((piece) => piece.x === 20.5);
+    expect(stocked?.y).toBeCloseTo(7.5, 10);
+
+    pieces.layNote({ x: -3, y: 2, z: 1 }, { x: 0, y: 1, z: 0 }, 39);
+    const laid = pieces.pieces.find((piece) => piece.x === -3);
+    expect(laid?.y).toBeCloseTo(2.5, 10);
+
+    // Not given, a morsel lies on the floor as it always did.
+    const lying = new JellyPieces({ count: 1, extent: 5, radius: 0.2, random: sequence([0.5]) });
+    lying.refill();
+    expect(lying.pieces[0].y).toBe(0.2);
+  });
+
   it("gives each one an id of its own, including after a refill", () => {
     const pieces = new JellyPieces({ count: 3, random: sequence([0.5]) });
 

@@ -3,13 +3,36 @@ import { PhysicsWorld } from "./PhysicsWorld";
 import { Particle } from "./Particle";
 import { Vector3 } from "./math/Vector3";
 import {
-  bondSettingsFor, createDemoSimulation, DEMO_BOND_MATURITY_SECONDS,
+  bondSettingsFor, createDemoSimulation, DEMO_BODY_COLLISION_RADIUS,
+  DEMO_BOND_MATURITY_SECONDS, DEMO_JELLY_CENTERS, DEMO_JELLY_VOLUME,
 } from "./createDemoSimulation";
 import { materialOf } from "./materialPresets";
 import { BondConstraint, defaultBondSettings } from "./constraints/BondConstraint";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 
 const DELTA_TIME = 1 / 60;
+
+/**
+ * How far along x the second demo jelly is moved to be just barely against
+ * the first: their nearest particles a hair inside the reach of contact, so
+ * the pair bonds without the pop that resolving a deep overlap would give.
+ *
+ * Worked out from the body rather than written down. It came to 1.21 while a
+ * jelly was a cube - the two centres start 2.4 apart, and contact holds the
+ * surfaces half a width plus the contact diameter apart - and a jelly's
+ * surface has moved in since: the lattice is pulled towards the ball it fits
+ * inside, so the front of it is nearer the middle than half a width.
+ */
+const BARELY_TOUCHING = (() => {
+  const { bodies } = createDemoSimulation("standard", 1);
+  const particles = bodies[0].lattice.getParticles();
+  const middle = particles.reduce((all, one) => all + one.position.x, 0) / particles.length;
+  const front = Math.max(...particles.map((one) => one.position.x)) - middle;
+  const apart = DEMO_JELLY_CENTERS[0].x - DEMO_JELLY_CENTERS[1].x;
+
+  return apart - (2 * front + 2 * DEMO_BODY_COLLISION_RADIUS - 0.01);
+})();
+
 
 /**
  * Two just-touching particles of different bodies, with no gravity in the way.
@@ -391,8 +414,8 @@ describe("closing the seam", () => {
     const { world, bodies } = createDemoSimulation("standard", 2);
 
     for (const particle of bodies[1].lattice.getParticles()) {
-      particle.position.x += 1.21;
-      particle.predictedPosition.x += 1.21;
+      particle.position.x += BARELY_TOUCHING;
+      particle.predictedPosition.x += BARELY_TOUCHING;
     }
 
     const spanAndGap = () => {
@@ -420,7 +443,7 @@ describe("closing the seam", () => {
 
     const snapshot = PhysicsDiagnostics.capture(world.getParticles(), world.getConstraints());
     // Volume is the sum of the two jellies, as it was before they met.
-    expect(snapshot.totalCurrentSignedVolume).toBeCloseTo(2, 2);
+    expect(snapshot.totalCurrentSignedVolume).toBeCloseTo(2 * DEMO_JELLY_VOLUME, 2);
     expect(snapshot.invertedTetrahedronCount).toBe(0);
   }, 20000);
 });
@@ -446,8 +469,8 @@ describe("bonded bodies and the angular momentum correction", () => {
     // Park the second jelly just barely against the first, so they bond
     // without the pop that resolving a deep overlap would produce.
     for (const particle of bodies[1].lattice.getParticles()) {
-      particle.position.x += 1.21;
-      particle.predictedPosition.x += 1.21;
+      particle.position.x += BARELY_TOUCHING;
+      particle.predictedPosition.x += BARELY_TOUCHING;
     }
 
     for (let i = 0; i < 60; i++) world.step(DELTA_TIME);
@@ -468,11 +491,14 @@ describe("bonded bodies and the angular momentum correction", () => {
     const { world, bodies } = createDemoSimulation("standard", 2);
 
     for (const particle of bodies[1].lattice.getParticles()) {
-      particle.position.x += 1.21;
-      particle.predictedPosition.x += 1.21;
+      particle.position.x += BARELY_TOUCHING;
+      particle.predictedPosition.x += BARELY_TOUCHING;
     }
 
-    for (let i = 0; i < 60 * 4; i++) world.step(DELTA_TIME);
+    // Six seconds against a maturity of three. A curved surface comes into
+    // contact a little at a time, so bonds keep being made well after the
+    // first ones: the mean maturity only climbs once that has stopped.
+    for (let i = 0; i < 60 * 6; i++) world.step(DELTA_TIME);
 
     const matured = [...world.getBonds()];
     expect(matured.length).toBeGreaterThan(0);

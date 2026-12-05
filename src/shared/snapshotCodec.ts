@@ -1,4 +1,4 @@
-import { MAX_VISIBLE_BODIES } from "../physics/WorldBounds";
+import { MAX_VISIBLE_BODIES, MAX_VISIBLE_PIECES } from "../physics/WorldBounds";
 import type { JellyPiece } from "../physics/JellyPieces";
 import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
 
@@ -267,6 +267,7 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
 
   if (!left(2)) return null;
   const pieceCount = view.getUint16(at, true); at += 2;
+  if (pieceCount > MAX_VISIBLE_PIECES) return null;
   if (!left(pieceCount * PIECE_SIZE)) return null;
 
   const pieces: JellyPiece[] = [];

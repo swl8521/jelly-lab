@@ -216,29 +216,40 @@ const NAME_GAP = 0.4;
  * matters, so a crater loses to the sea it is in rather than the other way
  * round. A name dropped here is dropped only from this square - walk a room
  * over and the crowding is different.
+ *
+ * `squashEast` says, for a north-south coordinate, how much of a unit of
+ * ground a unit of the map's east-west is there. On the flat map that is
+ * one everywhere. On the ball it is the cosine of the latitude: the
+ * meridians come together going north, so two names eleven units apart on
+ * the map stand seven units apart on the ground at fifty degrees - and a
+ * name measured flat was kept and then drawn across its neighbour. It is
+ * asked about the point half way between the two names being compared,
+ * which is where the gap between them actually lies. The names themselves
+ * do not shrink with it: a name is drawn at a fixed size on the ground.
  */
 export function namesThatFit(
   places: readonly MoonPlace[],
   widthOf: (name: string) => number = nameWidth,
   depth: number = NAME_SIZE,
   gap: number = NAME_GAP,
+  squashEast: (z: number) => number = () => 1,
 ): MoonPlace[] {
-  const kept: MoonPlace[] = [];
-  const taken: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  const kept: { place: MoonPlace; half: number }[] = [];
 
   for (const place of places) {
-    const half = widthOf(place.name) / 2 + gap / 2;
-    const deep = depth / 2 + gap / 2;
-    const box = {
-      minX: place.x - half, maxX: place.x + half,
-      minZ: place.z - deep, maxZ: place.z + deep,
-    };
-    if (taken.some((other) => box.minX < other.maxX && box.maxX > other.minX
-      && box.minZ < other.maxZ && box.maxZ > other.minZ)) continue;
+    const half = widthOf(place.name) / 2;
+    const across = kept.some((other) => {
+      const north = Math.abs(place.z - other.place.z);
+      if (north >= depth + gap) return false;
 
-    taken.push(box);
-    kept.push(place);
+      const east = Math.abs(place.x - other.place.x)
+        * squashEast((place.z + other.place.z) / 2);
+
+      return east < half + other.half + gap;
+    });
+
+    if (!across) kept.push({ place, half });
   }
 
-  return kept;
+  return kept.map((one) => one.place);
 }

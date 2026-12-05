@@ -11,6 +11,14 @@ interface Growing {
   /** Applied so far, so each step only has to apply the difference. */
   applied: number;
   wanted: number;
+  /**
+   * The biggest it has ever been asked for: what has been paid for.
+   *
+   * Kept apart from `wanted` so a jelly can be turned down without losing
+   * it. Eating and buying raise this; the dial only moves `wanted`, between
+   * the size it was built at and this.
+   */
+  peak: number;
   /** How many morsels it has taken, for telling the eater how it is going. */
   fed: number;
 }
@@ -46,7 +54,7 @@ export class JellyGrowth {
   /** Starts tracking a jelly at its built size. */
   add(bodyId: string, body: JellyBody): void {
     if (this.growing.has(bodyId)) return;
-    this.growing.set(bodyId, { body, applied: 1, wanted: 1, fed: 0 });
+    this.growing.set(bodyId, { body, applied: 1, wanted: 1, peak: 1, fed: 0 });
   }
 
   forget(bodyId: string): void {
@@ -61,6 +69,7 @@ export class JellyGrowth {
     scaleRest(state.body, scale / state.applied);
     state.applied = scale;
     state.wanted = scale;
+    state.peak = scale;
     state.fed = 0;
   }
 
@@ -71,6 +80,27 @@ export class JellyGrowth {
   /** Edge length relative to the size the jelly was built at. */
   scaleOf(bodyId: string): number {
     return this.growing.get(bodyId)?.applied ?? 1;
+  }
+
+  /** The biggest it has been asked for: as big as the dial may go. */
+  peakOf(bodyId: string): number {
+    return this.growing.get(bodyId)?.peak ?? 1;
+  }
+
+  /**
+   * Turns a jelly down, or back up to what it has already paid for.
+   *
+   * Nothing is spent and nothing is lost: `peak` stays where it is, so the
+   * dial goes back up again. A smaller jelly reaches less far, which is the
+   * point of being able to do it - a grown one takes two morsels of a tune
+   * in a pass where a small one takes the one it is standing on.
+   */
+  setScale(bodyId: string, scale: number): boolean {
+    const state = this.growing.get(bodyId);
+    if (!state || !Number.isFinite(scale)) return false;
+
+    state.wanted = Math.min(state.peak, Math.max(1, scale));
+    return true;
   }
 
   /** Morsels taken so far. */
@@ -99,7 +129,7 @@ export class JellyGrowth {
 
   isFull(bodyId: string): boolean {
     const state = this.growing.get(bodyId);
-    return state !== undefined && state.wanted >= this.maxScale;
+    return state !== undefined && state.peak >= this.maxScale;
   }
 
   /**
@@ -110,10 +140,11 @@ export class JellyGrowth {
   addVolume(bodyId: string, volumeFraction: number): boolean {
     const state = this.growing.get(bodyId);
     if (!state || !Number.isFinite(volumeFraction) || volumeFraction <= 0) return false;
-    if (state.wanted >= this.maxScale) return false;
+    if (state.peak >= this.maxScale) return false;
 
-    const wanted = state.wanted * Math.cbrt(1 + volumeFraction);
-    state.wanted = Math.min(this.maxScale, wanted);
+    const wanted = state.peak * Math.cbrt(1 + volumeFraction);
+    state.peak = Math.min(this.maxScale, wanted);
+    state.wanted = state.peak;
     state.fed++;
 
     return true;

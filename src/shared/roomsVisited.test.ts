@@ -121,7 +121,7 @@ describe("the rooms a client has been in", () => {
     const world = new SharedWorld();
     world.setView("mine", roomAt(0));
 
-    expect(world.wallet("mine")).toEqual({ coins: 0, speed: 0 });
+    expect(world.wallet("mine")).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
   });
 });
 

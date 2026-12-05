@@ -81,6 +81,14 @@ export function notesEaten(
   // compared across it.
   if (!before || before.epoch !== after.epoch) return [];
 
+  // Nor can it be compared across a move between rooms. A payload carries
+  // one room's floor and three units past it, so the tick a player walks
+  // into the next room every morsel behind them goes missing at once - and
+  // any of those within reach would be read as the one that was eaten, and
+  // sound a note that belongs to a morsel still lying there. A note lost at
+  // the boundary is better than the wrong note sounded there.
+  if (before.code !== after.code) return [];
+
   const standing = new Set(after.pieces.map((piece) => piece.id));
   const gone = new Map<number, JellyPiece>();
 

@@ -78,7 +78,11 @@ describe("food as money", () => {
   it("has nothing for a client that has eaten nothing", () => {
     const world = new SharedWorld();
 
-    expect(world.wallet("stranger")).toEqual({ coins: 0, speed: 0 });
+    expect(world.wallet("stranger")).toEqual({
+      coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1,
+    });
+    // Nothing to turn down either: a client with no jelly has no size.
+    expect(world.setSize("stranger", 1.5)).toBe(false);
     expect(world.buy("stranger", "size")).toBe(false);
     expect(world.buy("stranger", "speed")).toBe(false);
   });
@@ -150,6 +154,87 @@ describe("spending it", () => {
     expect(eastwardSpeed(quick) - before)
       .toBeGreaterThan(eastwardSpeed(slow) - before);
   }, 30000);
+
+  it("turns bought speed down, and back up, for nothing", () => {
+    const world = feeding();
+    paid(world, "mine", SPEED_PRICE * 2);
+    expect(world.buy("mine", "speed")).toBe(true);
+    expect(world.buy("mine", "speed")).toBe(true);
+
+    const coins = world.wallet("mine").coins;
+    expect(world.wallet("mine").speedUsing).toBe(2);
+
+    // Down to a stroll, which is what a slow tune is walked at.
+    expect(world.setSpeed("mine", 0)).toBe(true);
+    expect(world.wallet("mine").speedUsing).toBe(0);
+    // Still bought, and still not spent.
+    expect(world.wallet("mine").speed).toBe(2);
+    expect(world.wallet("mine").coins).toBe(coins);
+
+    // And back up again, no further than what was paid for.
+    expect(world.setSpeed("mine", 9)).toBe(true);
+    expect(world.wallet("mine").speedUsing).toBe(2);
+    expect(world.setSpeed("mine", -3)).toBe(true);
+    expect(world.wallet("mine").speedUsing).toBe(0);
+    expect(world.setSpeed("mine", Number.NaN)).toBe(false);
+  }, 60000);
+
+  it("walks at what it is using, not at what it has bought", () => {
+    const fast = feeding();
+    const dialled = feeding();
+    paid(fast, "mine", SPEED_PRICE);
+    paid(dialled, "mine", SPEED_PRICE);
+    expect(fast.buy("mine", "speed")).toBe(true);
+    expect(dialled.buy("mine", "speed")).toBe(true);
+    dialled.setSpeed("mine", 0);
+
+    const eastward = (world: SharedWorld) => {
+      const internal = world as unknown as {
+        session: { simulation: { bodies: {
+          lattice: { getParticles(): {
+            position: { x: number; y: number; z: number };
+            velocity: { x: number; y: number; z: number };
+          }[] };
+        }[] } };
+      };
+      const particles = internal.session.simulation.bodies[0].lattice.getParticles();
+      const at = particles[0].position;
+      const { east } = new RoundRoom().basis(at.x, at.y, at.z);
+      const speed = particles[0].velocity;
+
+      return speed.x * east.x + speed.y * east.y + speed.z * east.z;
+    };
+
+    const was = eastward(dialled);
+    fast.push("mine", 1, 0);
+    dialled.push("mine", 1, 0);
+
+    expect(eastward(fast) - was).toBeGreaterThan(eastward(dialled) - was);
+  }, 60000);
+
+  it("turns a grown jelly down, and back up to what it grew to", () => {
+    const world = feeding();
+    paid(world, "mine", SIZE_PRICE * 3);
+    for (let step = 0; step < 3; step++) expect(world.buy("mine", "size")).toBe(true);
+
+    const grown = world.wallet("mine").sizeGrown;
+    expect(grown).toBeGreaterThan(1);
+
+    // Down to the size it was built at, and the body follows over a moment
+    // rather than at once - a rest volume that jumps turns a tetrahedron
+    // inside out, which is why growing was spread over time to begin with.
+    expect(world.setSize("mine", 1)).toBe(true);
+    settle(world, 2);
+    expect(world.wallet("mine").size).toBeCloseTo(1, 2);
+    // Nothing was refunded and nothing was lost.
+    expect(world.wallet("mine").coins).toBe(0);
+    expect(world.wallet("mine").sizeGrown).toBeCloseTo(grown, 6);
+
+    // And back up, no further than it has grown.
+    expect(world.setSize("mine", 99)).toBe(true);
+    settle(world, 4);
+    expect(world.wallet("mine").size).toBeCloseTo(grown, 2);
+  }, 90000);
 
   it("buys a colour, and refuses one there is no money for", () => {
     const world = feeding();

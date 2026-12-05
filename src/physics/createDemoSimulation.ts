@@ -1,4 +1,4 @@
-import { FixedTimestep } from "./FixedTimestep";
+﻿import { FixedTimestep } from "./FixedTimestep";
 import { ParticleLattice } from "./ParticleLattice";
 import { PhysicsWorld } from "./PhysicsWorld";
 import { LatticeConstraintBuilder } from "./constraints/LatticeConstraintBuilder";
@@ -90,13 +90,44 @@ export function demoBodyId(index: number): string {
   return index === 0 ? DEMO_BODY_ID : `${DEMO_BODY_ID}-${index + 1}`;
 }
 
+/**
+ * How round a jelly's body is: see `towardsBall`.
+ *
+ * Half way from the cube the lattice was to the ball it fits in. The
+ * corners come in from 0.87 of the body's half-width to 0.68, which is
+ * plainly round to look at and to squash, while the faces stay where they
+ * were - so the jelly is still a unit across, still sits on the ground
+ * where it did, and still has enough of a corner not to roll off a slope.
+ *
+ * It is not a ball on purpose. A ball rolls, and the correction that stops
+ * a landed jelly spinning would be fighting the rolling it is supposed to
+ * do. That is a game design question, not a rounding one.
+ *
+ * **The baselines are measured on the cube.** `docs/physics/*.json` from
+ * before this are a different body; anything measured on this one is a new
+ * file beside them.
+ */
+export const JELLY_ROUNDNESS: number = 0.5;
+
+/**
+ * The volume one jelly holds, in cubic units.
+ *
+ * A unit cube was one. At `JELLY_ROUNDNESS` the faces stay where they were
+ * and the corners come in, so it loses about three tenths. Written down
+ * rather than measured here, and `createDemoSimulation.test.ts` holds a
+ * fresh body to it: a change of roundness that moves this is meant to be
+ * noticed and written down again, not quietly followed.
+ */
+export const DEMO_JELLY_VOLUME = 0.6955;
+
 export function addJellyBody(
   world: PhysicsWorld,
   bodyId: string,
   center: Vector3,
   material: MaterialSettings,
+  roundness: number = JELLY_ROUNDNESS,
 ): JellyBody {
-  const lattice = new ParticleLattice(4, 1, center);
+  const lattice = new ParticleLattice(4, 1, center, 1, roundness);
 
   // One named body per jelly, so the angular momentum correction and the grab
   // stay scoped to this lattice.
@@ -123,6 +154,12 @@ export function addJellyBody(
 export function createDemoSimulation(
   source: MaterialPreset | MaterialSettings = "standard",
   jellyCount: number = 1,
+  /**
+   * How round the bodies are. The game's own shape unless said otherwise:
+   * the saved baselines were measured on the cube, and a measurement that
+   * is to be compared with them has to ask for the body they used.
+   */
+  roundness: number = JELLY_ROUNDNESS,
 ) {
   if (!Number.isInteger(jellyCount) || jellyCount < 1 || jellyCount > MAX_DEMO_JELLY_COUNT) {
     throw new Error(`Jelly count must be an integer from 1 to ${MAX_DEMO_JELLY_COUNT}`);
@@ -147,7 +184,9 @@ export function createDemoSimulation(
   const bodies: JellyBody[] = [];
 
   for (let i = 0; i < jellyCount; i++) {
-    bodies.push(addJellyBody(world, demoBodyId(i), DEMO_JELLY_CENTERS[i], material));
+    bodies.push(
+      addJellyBody(world, demoBodyId(i), DEMO_JELLY_CENTERS[i], material, roundness),
+    );
   }
 
   // Clay mode forgets its shape along the lattice's own structural links.

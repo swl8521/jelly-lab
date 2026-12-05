@@ -57,6 +57,22 @@ describe("working out which morsels were eaten", () => {
     expect(sounded(notesEaten(before, after))).toEqual([{ note: 42, tier: 1, bodyId: "a" }]);
   });
 
+  it("says nothing across a move from one room to the next", () => {
+    // The tick a player walks into the next room, the payload changes to
+    // that room's floor and everything behind them goes missing at once.
+    // One of those would otherwise be read as the morsel that was eaten,
+    // and a note sounded for food still lying on the ground.
+    const before = {
+      ...snapshot([jelly("a", 0, 0, 5)], [morsel(1, 0.4, 0, 1, 42)]), code: "AAAAA",
+    };
+    const after = { ...snapshot([jelly("a", 0, 0, 6)], []), code: "BBBBB" };
+
+    expect(notesEaten(before, after)).toEqual([]);
+    // The same two payloads inside one room are read as they were.
+    expect(sounded(notesEaten({ ...before, code: "BBBBB" }, after)))
+      .toEqual([{ note: 42, tier: 1, bodyId: "a" }]);
+  });
+
   it("says nothing when a morsel only left the part of the world being sent", () => {
     // The gate. A morsel disappears when it goes out of range as well as
     // when it is eaten, and sounding a note for that would be a note for

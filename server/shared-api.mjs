@@ -378,7 +378,9 @@ export function createSharedApi(world, options = {}) {
        */
       if (path === "/api/shared/wallet" && request.method === "GET") {
         const token = readToken(request);
-        const wallet = token && world.wallet ? world.wallet(token) : { coins: 0, speed: 0 };
+        const wallet = token && world.wallet
+          ? world.wallet(token)
+          : { coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 };
 
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
@@ -449,6 +451,45 @@ export function createSharedApi(world, options = {}) {
           // is the one that knows, and the page asks it again either way.
           const bought = world.buy?.(token, what) ?? false;
           response.writeHead(bought ? 204 : 409, { "cache-control": "no-store" }).end();
+        });
+
+        return true;
+      }
+
+      /**
+       * Turns this client's speed or size down, or back up to what it has.
+       *
+       * Costs nothing and refunds nothing - it is a dial, not a purchase -
+       * but it changes the world, so it is checked for origin and counts as
+       * activity like a push does.
+       */
+      if (path === "/api/shared/dial" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "dial")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const what = value?.what;
+          const to = value?.to;
+
+          if ((what !== "size" && what !== "speed") || typeof to !== "number"
+            || !Number.isFinite(to)) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          const set = what === "speed"
+            ? world.setSpeed?.(token, to) ?? false
+            : world.setSize?.(token, to) ?? false;
+
+          // 409 for a client with no jelly to resize: the room knows, and
+          // the page asks it again either way.
+          response.writeHead(set ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 
         return true;
@@ -647,15 +688,20 @@ export function createSharedApi(world, options = {}) {
       if (path === "/api/shared/notes") {
         const allowed = Boolean(
           (testing || (adminToken && request.headers["x-jelly-admin"] === adminToken))
-          && world.layEveryNote,
+          && world.layTest && world.endTest,
         );
 
         // The page asks before it offers the button, so that it is not shown
-        // where pressing it would only be refused.
+        // where pressing it would only be refused. It is told what is laid
+        // as well, so a page opened while a test is running says so.
         if (request.method === "GET") {
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({ allowed }));
+            .end(JSON.stringify({
+              allowed,
+              laid: allowed ? world.testLaid ?? null : null,
+              back: allowed ? Boolean(world.testLaidBack) : false,
+            }));
           return true;
         }
 
@@ -677,10 +723,44 @@ export function createSharedApi(world, options = {}) {
           return true;
         }
 
-        const laid = world.layEveryNote(token);
-        response
-          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-          .end(JSON.stringify({ laid }));
+        readBody(request).then((value) => {
+          const lay = value?.lay;
+          // Back to front: the same layout walked the other way.
+          const back = value?.back;
+
+          if (lay !== undefined && lay !== null && typeof lay !== "string") {
+            response.writeHead(400).end();
+            return;
+          }
+          if (back !== undefined && typeof back !== "boolean") {
+            response.writeHead(400).end();
+            return;
+          }
+
+          // Nothing to lay means take the test away, which is how the page
+          // turns the mode off.
+          if (lay === undefined || lay === null) {
+            const gone = world.endTest();
+            response
+              .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+              .end(JSON.stringify({ laid: 0, cleared: gone, test: null }));
+            return;
+          }
+
+          const laid = world.layTest(token, lay, back === true);
+
+          // A layout this room does not know. Said apart from a refusal:
+          // the asking was allowed, the name was not one of them.
+          if (laid < 0) {
+            response.writeHead(404).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ laid, test: lay, back: back === true }));
+        });
+
         return true;
       }
 

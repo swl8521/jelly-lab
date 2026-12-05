@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { morselScale, type JellyPiece } from "../physics/JellyPieces";
 import { MORSEL_TIERS } from "../shared/Rooms";
+import { MAX_VISIBLE_PIECES } from "../physics/WorldBounds";
 import { noteColour } from "../shared/piano";
 
 /**
@@ -54,7 +55,7 @@ export class PieceVisualizer {
   private readonly tint = new THREE.Color();
   private readonly capacity: number;
 
-  constructor(radius: number, capacity: number = 64) {
+  constructor(radius: number, capacity: number = MAX_VISIBLE_PIECES) {
     this.capacity = capacity;
 
     const geometry = new THREE.SphereGeometry(radius, 12, 10);

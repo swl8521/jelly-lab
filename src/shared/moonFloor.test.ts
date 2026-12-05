@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
 import { MOON_SPHERE_RADIUS, latLonOf } from "../world/moon";
+import { DEMO_JELLY_CENTERS } from "../physics/createDemoSimulation";
 import { above } from "./roundTesting";
 
 /**
@@ -60,7 +61,10 @@ describe("a room whose floor is the Moon's own shape", () => {
     // the nominal radius it would have begun eight units inside the hill,
     // and a jelly that starts inside the floor is thrown out of it.
     expect(clearance(jelly)).toBeGreaterThan(0);
-    expect(clearance(jelly)).toBeLessThan(3);
+    // The drop height the lab uses, measured from the ground it stands over
+    // rather than from the nominal radius. Exactly it: a newcomer is lifted
+    // clear of the floor, not placed on it.
+    expect(clearance(jelly)).toBeCloseTo(DEMO_JELLY_CENTERS[0].y, 6);
     // And the hill really is a hill, or this proves nothing.
     expect(groundUnder(jelly) - MOON_SPHERE_RADIUS).toBeGreaterThan(5);
   });
