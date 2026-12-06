@@ -676,6 +676,17 @@ export default function SharedViewer() {
     () => window.matchMedia?.("(min-width: 951px)").matches ?? true,
   );
 
+  /**
+   * Whether the purse is open, which is where buying lives now.
+   *
+   * Shut to begin with, everywhere. Buying is something a player goes
+   * looking for once they have coins to spend, and the row it used to sit
+   * in ran off the side of a phone (the user's report) - the coin badge is
+   * already the thing they look at to see what they can afford, so it is
+   * the thing they press.
+   */
+  const [walletOpen, setWalletOpen] = useState(false);
+
   useEffect(() => {
     if (!container.current) return;
     let manager: SceneManager;
@@ -1134,8 +1145,21 @@ export default function SharedViewer() {
 
   /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
   const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
-  const openVisited = useCallback(() => setVisitedOpen(true), []);
+  const openVisited = useCallback(() => {
+    // The two panels stand in the same corner, so one of them is up at a
+    // time rather than one over the other.
+    setWalletOpen(false);
+    setVisitedOpen(true);
+  }, []);
   const closeVisited = useCallback(() => setVisitedOpen(false), []);
+
+  const toggleWallet = useCallback(() => {
+    setWalletOpen((was) => {
+      if (!was) setVisitedOpen(false);
+      return !was;
+    });
+  }, []);
+  const closeWallet = useCallback(() => setWalletOpen(false), []);
 
   /** Spends coins on a bigger or a faster jelly. */
   /**
@@ -1248,6 +1272,7 @@ export default function SharedViewer() {
     // out of the way rather than being covered up by this.
     setNotice(null);
     setColorMenu(null);
+    setWalletOpen(false);
     setTestOpen(true);
   }, []);
   const closeTest = useCallback(() => setTestOpen(false), []);
@@ -1298,10 +1323,14 @@ export default function SharedViewer() {
         onPick={pickColor}
       />
     )}
-    {/* The middle of the top is where a player's eye already is, so it
-        holds the one thing that says where they are. A room's code is its
-        name: walk into the next one and this changes. */}
-    <p className="hud-badge room-badge">{room?.code ? `현재 #${room.code}` : "공유 방"}</p>
+    {/* A room's code is its name: walk into the next one and this changes.
+        Down in the bottom left corner facing the connection light in the
+        other one, because the middle of the top is where the eye goes for
+        the room itself and a code is something to read when asked for it.
+        The word for what it is came off: a hash and five letters is the
+        shape of a room code and nothing else on this screen looks like
+        one. */}
+    <p className="hud-badge room-badge">{room?.code ? `#${room.code}` : "공유 방"}</p>
     {room && (
       <p
         className="hud-badge count-badge"
@@ -1315,16 +1344,72 @@ export default function SharedViewer() {
         <span className="count-all" aria-hidden="true">전체 {room.all}</span>
       </p>
     )}
-    {/* Money is what the room is played with, so it belongs on the screen
-        rather than inside a panel somebody has to open. */}
-    <p className="hud-badge coin-badge" aria-label={`코인 ${wallet.coins}`}>
+    {/* Money is what the room is played with, so the number stays on the
+        screen - but what it buys is behind it rather than beside it. The
+        purse is the thing a player already looks at to see what they can
+        afford, so it is the thing they press to spend it. */}
+    <button
+      type="button"
+      className={`hud-badge coin-badge${walletOpen ? " is-on" : ""}`}
+      aria-label={`코인 ${wallet.coins}. 크기와 속도`}
+      aria-expanded={walletOpen}
+      onClick={toggleWallet}
+    >
       <span className="coin-mark" aria-hidden="true" />
       <span>{wallet.coins}</span>
-    </p>
-    {visitedTotal > 0 && !visitedOpen && (
-      /* The way in to the log. Gone while the log is open: it stands in
-         the log's own top right corner, and the way out is there. */
-      <div className="history-toggle">
+    </button>
+    {walletOpen && (
+      <aside className="visited-panel wallet-panel is-open" aria-label="크기와 속도">
+        <div className="visited-heading">
+          <h2>크기와 속도</h2>
+          <button
+            type="button"
+            className="visited-close"
+            onClick={closeWallet}
+            aria-label="닫기"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+        {room && mine ? <>
+          <div className="wallet-buys">
+            <BuyButton
+              what="크기"
+              price={SIZE_PRICE}
+              disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
+              onBuy={buySize}
+            />
+            <BuyButton
+              what="속도"
+              price={SPEED_PRICE}
+              disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
+              onBuy={buySpeed}
+            />
+          </div>
+          {/* The dials under what raised their top end, which is the one
+              place the two belong together. */}
+          <Dials
+            speedSteps={wallet.speed}
+            speedUsing={wallet.speedUsing}
+            size={wallet.size}
+            sizeGrown={wallet.sizeGrown}
+            disabled={!connected}
+            onSpeed={dialSpeed}
+            onSize={dialSize}
+          />
+        </> : (
+          <p className="visited-note">방에 젤리가 있어야 살 수 있어요.</p>
+        )}
+      </aside>
+    )}
+    {/* Every switch that is a picture, in one column down the right under
+        the purse. They were a row along the bottom with the priced buttons,
+        which on a phone ran off the side of the screen; a column has the
+        height a phone has to spare and leaves the bottom to the stick. */}
+    <div className="side-rail">
+      {visitedTotal > 0 && !visitedOpen && (
+        /* The way in to the log. Gone while the log is open: it stands in
+           the log's own top right corner, and the way out is there. */
         <IconButton
           label={`방문기록 ${visitedTotal}곳`}
           disabled={false}
@@ -1332,8 +1417,39 @@ export default function SharedViewer() {
         >
           <HistoryIcon />
         </IconButton>
-      </div>
-    )}
+      )}
+      {/* Muting is not about your jelly, so it is here before you have one.
+          Two switches, not one: the jelly's own wobble and the note a morsel
+          sounds when it is eaten are different noises for different reasons. */}
+      <IconButton
+        label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
+        disabled={false}
+        onPress={toggleSound}
+      >
+        <SoundIcon on={soundOn} />
+      </IconButton>
+      <IconButton
+        label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
+        disabled={false}
+        onPress={toggleNotes}
+      >
+        <NoteIcon on={notesOn} />
+      </IconButton>
+      {/* What a jelly is drawn as. Yours alone: the body is the same
+          lattice either way, and nobody else's page is told. */}
+      <IconButton
+        label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
+        disabled={false}
+        onPress={toggleShape}
+      >
+        <ShapeIcon ball={shape === "ball"} />
+      </IconButton>
+      {room && mine && (
+        <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
+          <LocationIcon />
+        </IconButton>
+      )}
+    </div>
     {/* Down here rather than over the room: a connection is something to
         glance at, and the middle of the top is the room's own name. */}
     <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
@@ -1372,84 +1488,23 @@ export default function SharedViewer() {
         </div>
       </div>
     )}
-    {/* What the coins are for, where the thumbs already are. Buying is the
-        other half of eating, so it belongs on the screen beside the purse
-        rather than inside a panel somebody has to open first. The dials over
-        what has been bought stand in the same stack, so the space between
-        them is held by the stack and not by two heights guessed apart. */}
-    <div className="buy-stack">
-      <div className="buy-bar">
-        {/* Muting is not about your jelly, so it is here before you have one.
-            Two switches, not one: the jelly's own wobble and the note a morsel
-            sounds when it is eaten are different noises for different reasons. */}
-        <IconButton
-          label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
-          disabled={false}
-          onPress={toggleSound}
-        >
-          <SoundIcon on={soundOn} />
-        </IconButton>
-        <IconButton
-          label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
-          disabled={false}
-          onPress={toggleNotes}
-        >
-          <NoteIcon on={notesOn} />
-        </IconButton>
-        {/* What a jelly is drawn as. Yours alone: the body is the same
-            lattice either way, and nobody else's page is told. */}
-        <IconButton
-          label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
-          disabled={false}
-          onPress={toggleShape}
-        >
-          <ShapeIcon ball={shape === "ball"} />
-        </IconButton>
-        {/* In every room now: play mode is something a player turns on. The
-            probe is still asked, so a build whose room cannot lay notes at all
-            does not offer a button that only fails. */}
-        {notesTest && (
-          <button
-            type="button"
-            className={`buy-button${testLaid ? " is-on" : ""}`}
-            title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
-            disabled={!connected}
-            onClick={openTest}
-          >
-            <span className="buy-what">연주 모드</span>
-            <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
-          </button>
-        )}
-        {room && mine && <>
-          <BuyButton
-            what="크기"
-            price={SIZE_PRICE}
-            disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
-            onBuy={buySize}
-          />
-          <BuyButton
-            what="속도"
-            price={SPEED_PRICE}
-            disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
-            onBuy={buySpeed}
-          />
-          <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
-            <LocationIcon />
-          </IconButton>
-        </>}
-    </div>
-    {room && mine && (
-      <Dials
-        speedSteps={wallet.speed}
-        speedUsing={wallet.speedUsing}
-        size={wallet.size}
-        sizeGrown={wallet.sizeGrown}
+    {/* In every room now: play mode is something a player turns on. The
+        probe is still asked, so a build whose room cannot lay notes at all
+        does not offer a button that only fails. Bottom left, over the room's
+        code: the middle of the bottom is the stick's, and this is the one
+        control down here that says its state in words. */}
+    {notesTest && (
+      <button
+        type="button"
+        className={`buy-button play-toggle${testLaid ? " is-on" : ""}`}
+        title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
         disabled={!connected}
-        onSpeed={dialSpeed}
-        onSize={dialSize}
-      />
+        onClick={openTest}
+      >
+        <span className="buy-what">연주 모드</span>
+        <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
+      </button>
     )}
-    </div>
     {/* The panel that stood here is gone. It held a button that made a
         jelly, one that unmade it, a link out and a paragraph about the
         arrow keys - and it stood over the room while it did. The jelly is

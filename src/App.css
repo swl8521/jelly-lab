@@ -442,10 +442,15 @@ button:not(:disabled):active {
   white-space: nowrap;
 }
 
-/* The room's name is what the middle of the top is for. */
+/* The room's code, in the bottom left corner facing the connection light in
+   the bottom right: two small readouts, one in each corner, with the stick
+   between them and the top left for the count. */
 .room-badge {
-  left: 50%;
-  transform: translateX(-50%);
+  top: auto;
+  bottom: 30px;
+  left: 12px;
+  height: 28px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;
 }
@@ -462,8 +467,7 @@ button:not(:disabled):active {
   height: 28px;
 }
 
-/* Give the top readouts one box and one font, including Korean text and numerals. */
-.room-badge,
+/* Give the readouts one box and one font, including Korean text and numerals. */
 .count-badge,
 .coin-badge {
   height: 34px;
@@ -472,7 +476,7 @@ button:not(:disabled):active {
   font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
 }
 
-/* The count on the left, the purse on the right, the room's name between. */
+/* The count on the left of the top, the purse on the right of it. */
 .count-badge {
   left: 12px;
 }
@@ -485,19 +489,26 @@ button:not(:disabled):active {
   color: #6b788c;
 }
 
-/* The way into the log, under the purse it is paid out of. */
-.history-toggle {
+/* Every picture-button in one column down the right, under the purse.
+   A phone has height to spare on the right and none along the bottom,
+   which is where these used to be - and the bottom is the stick's now. */
+.side-rail {
   position: fixed;
   z-index: 13;
   top: 54px;
   right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* An alarm, where an alarm can be read: over the thumb stick and the buy
    bar rather than inside a panel that no longer exists. */
 .error-badge {
   top: auto;
-  bottom: 96px;
+  /* Over the stick rather than behind it: the pad stands 132 tall off a
+     bottom of 24. */
+  bottom: 170px;
   left: 50%;
   transform: translateX(-50%);
   max-width: min(92vw, 420px);
@@ -535,6 +546,13 @@ button:not(:disabled):active {
 .coin-badge {
   right: 12px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+/* Open, and what it opened stands under it. */
+.coin-badge.is-on {
+  border-color: rgba(176, 122, 153, 0.75);
+  background: #fbf2f6;
 }
 
 .coin-badge .coin-mark {
@@ -542,83 +560,29 @@ button:not(:disabled):active {
   height: 16px;
 }
 
-/* What the coins are for, under the thumbs. Centred, so it clears the panel
-   in the bottom left corner; behind the panel in paint order, so an open
-   panel covers it rather than fighting it. */
-/* The row that buys, and the dials over it, as one stack.
-   Column-reverse, so the row that is first in the markup is the one at the
-   bottom: the thumb's row keeps its place whether or not there is anything
-   to dial, and the gap between the two is a gap rather than two heights
-   guessed and subtracted. */
-.buy-stack {
+/* The one control along the bottom that says its state in words, in the
+   corner over the room's code. The row of buttons that used to run across
+   the bottom is gone: the icons went up the right-hand rail, buying went
+   behind the purse, and the middle of the bottom is the stick's. */
+.play-toggle {
   position: absolute;
-  left: 0;
-  right: 0;
-  /* Eight less than it was, because the scrolling row carries that much
-     padding under it now for its shadows. */
-  bottom: 16px;
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 10px;
-  /* The stack reaches across the screen so the row inside it can scroll the
-     whole width; nothing here takes a touch but the two rows themselves,
-     or it would swallow drags meant for the room. */
-  pointer-events: none;
+  z-index: 12;
+  left: 12px;
+  bottom: 64px;
 }
 
-/* The row never leaves the screen. On a narrow phone the buttons add up to
-   more than the width (the user's report: the right-hand ones were off the
-   edge), so the row scrolls sideways under the finger instead of being cut
-   off. It still sits in the middle while it fits - `safe center` is what
-   keeps the left end reachable once it does not, which plain centring in a
-   scroller does not. */
-.buy-bar {
-  display: flex;
-  max-width: 100%;
-  /* The shadows live outside the buttons; without the padding the scroller
-     would cut them off. */
-  padding: 8px 12px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  /* The icons are shorter than the priced buttons and are not stretched to
-     match: a row of unequal heights reads as a row when the bottoms line
-     up, which is where the thumb is anyway. */
-  align-items: flex-end;
-  justify-content: safe center;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.buy-bar::-webkit-scrollbar { display: none; }
-
-/* A button is as wide as it is; the row scrolls rather than squeezing them
-   into something the thumb misses. */
-.buy-bar > * { flex: none; }
-
-/* The dials over what has been bought, under the row that buys it: the
-   slider belongs with the button that raises its top end, and it only
-   appears once there is a range to pick from. */
+/* The dials under what has been bought, inside the purse: the slider
+   belongs with the button that raises its top end, and it only appears once
+   there is a range to pick from. */
 .dials {
   display: flex;
-  max-width: calc(100% - 24px);
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: 8px;
-  pointer-events: auto;
-  padding: 7px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 6px 18px rgba(61, 38, 49, 0.1);
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
 }
-
-.dials::-webkit-scrollbar { display: none; }
 
 .dial {
   display: flex;
-  flex: none;
   gap: 7px;
   align-items: center;
   color: #5e525a;
@@ -627,7 +591,10 @@ button:not(:disabled):active {
 }
 
 .dial input {
-  width: 84px;
+  /* Whatever is left of the panel's width once the name and the reading
+     have taken theirs. */
+  flex: 1;
+  min-width: 0;
   accent-color: #b07a99;
   cursor: pointer;
 }
@@ -720,15 +687,6 @@ button:not(:disabled):active {
   outline-offset: 3px;
 }
 
-/* Clear of the connection badge and the map's credit, which share the
-   bottom of a narrow screen with it. The put-away panel that used to be
-   down here is gone. */
-@media (max-width: 600px), (max-height: 500px) {
-  .buy-stack {
-    bottom: 48px;
-  }
-}
-
 /* Who the map belongs to. Small and out of the way, but always there:
    the licence asks for it wherever the map is drawn. */
 .map-credit {
@@ -777,7 +735,9 @@ button:not(:disabled):active {
   /* Below the badges along the top, not over them: the connection light and
      the jelly count are fixed at 12 and stand about thirty tall. */
   top: 56px;
-  right: 24px;
+  /* Clear of the rail of icons down the right, which is 42 wide with 12 of
+     air outside it: a panel over them is a panel over the buttons. */
+  right: 66px;
   width: 190px;
   max-height: calc(100% - 80px);
   display: flex;
@@ -923,6 +883,36 @@ button:not(:disabled):active {
   outline-offset: 2px;
 }
 
+/* What the coins are for, hanging off the purse that pays for it. Borrows
+   the log's box, because it is the same thing in the same corner: a panel
+   under a badge, opened by pressing that badge. */
+.wallet-panel {
+  /* Under the purse, which is fixed 12 from the right and 34 tall. Not the
+     full-width sheet the log becomes on a phone: two buttons and two
+     sliders do not need the screen. */
+  position: fixed;
+  top: 54px;
+  right: 66px;
+  left: auto;
+  width: 212px;
+  max-width: calc(100vw - 78px);
+  max-height: none;
+  z-index: 14;
+}
+
+.wallet-buys {
+  display: flex;
+  gap: 8px;
+}
+
+/* Two buttons sharing the panel's width, rather than keeping the width they
+   had in a row that ran off the side of a phone. */
+.wallet-buys .buy-button {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 8px 10px;
+}
+
 /* Put away rather than always on: the button in the panel opens it. */
 .visited-panel { display: none; }
 .visited-panel.is-open { display: flex; }
@@ -931,9 +921,9 @@ button:not(:disabled):active {
    there is no beside. The whole width, less a little air either side, so
    the codes and the times are not squeezed into a column. */
 @media (max-width: 950px), (max-height: 500px) {
-  .visited-panel.is-open {
+  .visited-panel.is-open:not(.wallet-panel) {
     top: 56px;
-    right: 10px;
+    right: 66px;
     left: 10px;
     width: auto;
     max-width: none;
@@ -966,18 +956,20 @@ button:not(:disabled):active {
   box-shadow: 0 0 0 3px rgba(196, 84, 79, 0.22);
 }
 
-/* The thumbstick that steers the jelly, as a pad game has it: a round pad
-   on the left, and the knob follows the finger. Not arrow buttons - a thumb
-   pushes a direction, it does not press four of them. The jump button that
-   once sat on the right is gone (the user asked for it off). */
+/* The thumbstick that steers the jelly, as a pad game has it: a round pad,
+   and the knob follows the finger. Not arrow buttons - a thumb pushes a
+   direction, it does not press four of them. The jump button that once sat
+   on the right is gone (the user asked for it off), and the pad moved from
+   the left edge to the middle of the bottom, which is where a thumb of
+   either hand reaches and where nothing else is now. */
 .move-stick-area {
   position: absolute;
   left: 0;
   right: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  bottom: 24px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
+  justify-content: center;
   padding: 0 14px;
   /* The pad is the only thing in here that takes a touch; the strip across
      the screen must not swallow drags meant for the room. */
