@@ -271,8 +271,8 @@ function roomViewOf(snapshot: SharedSnapshot, owner: number | null): RoomView {
  * One request per press: the room refuses a jelly that is already in the
  * air, so holding it down would be asking to be told no every frame.
  *
- * Here rather than in the component because the stick and the space bar
- * both call it and neither should be rebuilt to do so.
+ * Here rather than in the component because the space bar calls it and the
+ * panel should not be rebuilt to hand it over.
  */
 function jump(): void {
   sentAt.when = Date.now();
@@ -286,7 +286,7 @@ function jump(): void {
 const STICK_DEAD_ZONE = 10;
 
 /**
- * The thumbstick that moves the jelly, and the jump beside it.
+ * The thumbstick that moves the jelly.
  *
  * Not four arrow buttons: a thumb lands in a circle and pushes a direction,
  * and the eight ways a pair of arrows can manage is not how anybody steers
@@ -474,10 +474,9 @@ const HistoryIcon = memo(function HistoryIcon() {
   </>;
 });
 
-const MoveStick = memo(function MoveStick({ onSteer, onJump }: {
+const MoveStick = memo(function MoveStick({ onSteer }: {
   /** A direction on the screen, right and ahead from -1 to 1, or null. */
   onSteer: (way: { right: number; ahead: number } | null) => void;
-  onJump: () => void;
 }) {
   const pad = useRef<HTMLDivElement>(null);
   /** Where the knob sits, so the finger has something that answers it. */
@@ -540,9 +539,6 @@ const MoveStick = memo(function MoveStick({ onSteer, onJump }: {
         style={knob ? { transform: `translate(${knob.x}px, ${knob.y}px)` } : undefined}
       />
     </div>
-    <button type="button" className="move-jump" aria-label="점프" onClick={onJump}>
-      점프
-    </button>
   </div>;
 });
 
@@ -1473,6 +1469,6 @@ export default function SharedViewer() {
         onClose={closeVisited}
       />
     )}
-    <MoveStick onSteer={steer} onJump={jump} />
+    <MoveStick onSteer={steer} />
   </main>;
 }
