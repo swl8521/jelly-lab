@@ -86,6 +86,8 @@ function freshProfile(id, when) {
     code: null,
     /** The colour their jelly is painted, so it is the same tomorrow. */
     color: null,
+    /** Jelly or a flowing blob, so they come back as what they chose. */
+    form: "jelly",
     /** How many times each tune has been played, by its name. */
     played: {},
     /** Tunes this player has said they like. The room counts them all up. */
@@ -183,6 +185,7 @@ function asProfile(id, value, when) {
       ? value.code
       : null,
     color: asColour(value.color),
+    form: value.form === "blob" ? "blob" : "jelly",
     played: asPlayed(value.played),
     liked: asTunes(value.liked),
     starred: asTunes(value.starred),
@@ -385,6 +388,10 @@ export function createPlayers(options = {}) {
       // a different colour every visit (the user's report).
       const colour = asColour(patch.color);
       if (colour !== null) held.color = colour;
+
+      // What they are made of. Chosen in the room, kept here, because coming
+      // back as somebody else's shape is not coming back.
+      if (patch.form === "blob" || patch.form === "jelly") held.form = patch.form;
 
       // Which tune was played, as well as how many in all: the list on
       // screen marks the ones this player has had out and how often.

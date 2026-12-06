@@ -28,6 +28,7 @@ export function createPlayers(options?: {
     at?: { x: number; y: number; z: number } | null;
     code?: string;
     color?: number;
+    form?: "jelly" | "blob";
     played?: string;
   }): PlayerRecord | null;
   mark(

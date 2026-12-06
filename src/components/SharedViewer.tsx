@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
-import { IDLE_MS, type SharedSnapshot } from "../shared/SharedWorld";
+import { IDLE_MS, type JellyForm, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
@@ -52,8 +52,8 @@ const GUEST_KEPT = "jelly-player-guest";
  * pace, and the pace is the player's to pick.
  */
 async function dial(
-  what: "size" | "speed",
-  to: number,
+  what: "size" | "speed" | "form",
+  to: number | JellyForm,
   said: (message: string) => void,
 ): Promise<void> {
   said("");
@@ -355,20 +355,20 @@ const STICK_DEAD_ZONE = 10;
  * these are the only two controls in here.
  */
 const Dials = memo(function Dials({
-  speedSteps, speedUsing, size, sizeLimit, disabled, onSpeed, onSize,
+  speedSteps, speedUsing, size, sizeLimit, form, disabled, onSpeed, onSize, onForm,
 }: {
   speedSteps: number;
   speedUsing: number;
   size: number;
   sizeLimit: number;
+  form: JellyForm;
   disabled: boolean;
   onSpeed: (to: number) => void;
   onSize: (to: number) => void;
+  onForm: (to: JellyForm) => void;
 }) {
   const canSpeed = speedSteps > 0;
   const canSize = sizeLimit > 1.001;
-
-  if (!canSpeed && !canSize) return null;
 
   return (
     <div className="dials">
@@ -402,6 +402,21 @@ const Dials = memo(function Dials({
           <span className="dial-now">{size.toFixed(2)}배</span>
         </label>
       )}
+      <div className="dial-forms">
+        <span className="dial-what">몸</span>
+        {([["젤리", "jelly"], ["물렁", "blob"]] as const).map(([label, option]) => (
+          <button
+            key={option}
+            type="button"
+            className={`dial-form${form === option ? " is-on" : ""}`}
+            disabled={disabled}
+            aria-pressed={form === option}
+            onClick={() => onForm(option)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 });
@@ -774,7 +789,7 @@ export default function SharedViewer() {
    * activity - a page watching its own wallet is still a page nobody is at.
    */
   const [dials, setDials] = useState({
-    speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1,
+    speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1, form: "jelly" as JellyForm,
   });
   /**
    * The rooms this client has been in, newest first, and how many there are.
@@ -1116,12 +1131,14 @@ export default function SharedViewer() {
                 : value.speedSteps,
               size: Math.round((value.size ?? 1) * 100) / 100,
               sizeLimit: Math.round((value.sizeLimit ?? 1) * 100) / 100,
+              form: value.form === "blob" ? "blob" as JellyForm : "jelly" as JellyForm,
             };
 
             setDials((was) => (
               was.speedSteps === next.speedSteps
                 && was.speedUsing === next.speedUsing
                 && was.size === next.size && was.sizeLimit === next.sizeLimit
+                && was.form === next.form
                 ? was
                 : next
             ));
@@ -1813,6 +1830,10 @@ export default function SharedViewer() {
     setDials((was) => ({ ...was, speedUsing: to }));
     void dial("speed", to, setError);
   }, []);
+  const dialForm = useCallback((to: JellyForm) => {
+    setDials((was) => ({ ...was, form: to }));
+    void dial("form", to, setError);
+  }, []);
 
   /**
    * Which one thing is in the middle of the screen, if any.
@@ -1897,8 +1918,10 @@ export default function SharedViewer() {
             size={dials.size}
             sizeLimit={dials.sizeLimit}
             disabled={!connected}
+            form={dials.form}
             onSpeed={dialSpeed}
             onSize={dialSize}
+            onForm={dialForm}
           />
         ) : (
           <p className="visited-note">방에 젤리가 있어야 조절할 수 있어요.</p>

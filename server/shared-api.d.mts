@@ -88,7 +88,10 @@ export function createSharedApi(
       speedUsing: number;
       size: number;
       sizeLimit: number;
+      form?: "jelly" | "blob";
     };
+    /** Turns this client's jelly into a blob, or back. Optional, as above. */
+    setForm?(token: string, form: "jelly" | "blob"): boolean;
     goTo?(token: string, code: string): boolean;
     /**
      * Where this client's jelly is. All three coordinates: the page points

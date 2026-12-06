@@ -469,7 +469,7 @@ export function createSharedApi(world, options = {}) {
         const token = readToken(request);
         const wallet = token && world.wallet
           ? world.wallet(token)
-          : { speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1 };
+          : { speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1, form: "jelly" };
 
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
@@ -621,6 +621,11 @@ export function createSharedApi(world, options = {}) {
             world.setColor(token, player.color);
           }
 
+          // And what they are made of, before the first snapshot goes out:
+          // arriving as jelly and turning to a blob a moment later would be
+          // seen by everybody in the room.
+          if (player.form === "blob") world.setForm?.(token, "blob");
+
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify({ keeps: true, player, back, likes: players.likes() }));
@@ -770,16 +775,31 @@ export function createSharedApi(world, options = {}) {
         readBody(request).then((value) => {
           const what = value?.what;
           const to = value?.to;
+          // Two of the three dials are numbers and the third is a shape, so
+          // what counts as a value depends on which dial is being turned.
+          const number = typeof to === "number" && Number.isFinite(to);
+          const form = to === "jelly" || to === "blob";
 
-          if ((what !== "size" && what !== "speed") || typeof to !== "number"
-            || !Number.isFinite(to)) {
+          if (
+            (what === "form" && !form)
+            || ((what === "size" || what === "speed") && !number)
+            || (what !== "form" && what !== "size" && what !== "speed")
+          ) {
             response.writeHead(400).end();
             return;
           }
 
           const set = what === "speed"
             ? world.setSpeed?.(token, to) ?? false
-            : world.setSize?.(token, to) ?? false;
+            : what === "form"
+              ? world.setForm?.(token, to) ?? false
+              : world.setSize?.(token, to) ?? false;
+
+          // Theirs to come back to, like their colour.
+          if (set && what === "form") {
+            const id = idByToken.get(token);
+            if (id) players?.record(id, { form: to });
+          }
 
           // 409 for a client with no jelly to resize: the room knows, and
           // the page asks it again either way.

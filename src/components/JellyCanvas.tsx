@@ -30,6 +30,9 @@ export interface JellyCanvasHandle {
   setBondingEnabled(enabled: boolean): void;
   setColorMixingEnabled(enabled: boolean): void;
   setShapeRelaxationEnabled(enabled: boolean): void;
+  setShapeMemory(memory: number): void;
+  setShapeYield(strain: number): void;
+  setShapeStretchMost(most: number): void;
   setJellyColor(index: number, appearance: JellyAppearance): void;
   releaseBonds(): void;
   getBondState(): { count: number; maturity: number };
@@ -83,6 +86,9 @@ const JellyCanvas = forwardRef<JellyCanvasHandle, JellyCanvasProps>(function Jel
     setBondingEnabled: (enabled) => managerRef.current?.setBondingEnabled(enabled),
     setColorMixingEnabled: (enabled) => managerRef.current?.setColorMixingEnabled(enabled),
     setShapeRelaxationEnabled: (enabled) => managerRef.current?.setShapeRelaxationEnabled(enabled),
+    setShapeMemory: (memory) => managerRef.current?.setShapeMemory(memory),
+    setShapeYield: (strain) => managerRef.current?.setShapeYield(strain),
+    setShapeStretchMost: (most) => managerRef.current?.setShapeStretchMost(most),
     setJellyColor: (index, appearance) => managerRef.current?.setJellyColor(index, appearance),
     releaseBonds: () => managerRef.current?.releaseBonds(),
     getBondState: () => managerRef.current?.getBondState() ?? { count: 0, maturity: 0 },

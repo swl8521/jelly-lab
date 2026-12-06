@@ -2,6 +2,7 @@ import { SimulationSession } from "../engine/SimulationSession";
 import {
   DEMO_BODY_COLLISION_RADIUS, DEMO_JELLY_CENTERS,
 } from "../physics/createDemoSimulation";
+import { FLOW_MEMORY, FLOW_SOFTNESS, FLOW_SPREAD, FLOW_YIELD } from "../physics/flowRecipe";
 import { JellyGrowth } from "../physics/JellyGrowth";
 import { JellyPieces, type JellyPiece, type MorselRegion } from "../physics/JellyPieces";
 import {
@@ -304,6 +305,10 @@ const MAX_PUSH_SPEED = 4;
 /** Manually added starter jellies per client. Automatic division may exceed this, within the room cap. */
 export const JELLIES_PER_CLIENT = 1;
 
+/** The shapes a body in the room can be in: springy jelly, or a flowing blob. */
+export type JellyForm = "jelly" | "blob";
+
+
 /**
  * One authoritative world, independent of client count and tab visibility.
  *
@@ -405,6 +410,14 @@ export class SharedWorld {
    * nameless and is drawn without a label.
    */
   private readonly nameByClient = new Map<string, string>();
+  /**
+   * Who is a blob. Absent is jelly, which is nearly everybody.
+   *
+   * Kept per client rather than per body so that a jelly taken out and put
+   * back - by travelling, or by being pushed out and let in again - comes
+   * back in the shape its owner chose.
+   */
+  private readonly formByClient = new Map<string, JellyForm>();
   /**
    * The rooms somebody is watching, or null while the room has never been
    * told.
@@ -520,6 +533,11 @@ export class SharedWorld {
     // choice here to turn it off, so it is set once up front.
     this.session.setBondingEnabled(false);
     this.session.setShapeRelaxationEnabled(false);
+    // Nobody flows unless they ask to, one body at a time. The recipe is set
+    // up front because it is the room's, not something a client sends.
+    this.session.setShapeMemory(FLOW_MEMORY);
+    this.session.setShapeYield(FLOW_YIELD);
+    this.session.setShapeStretchMost(FLOW_SPREAD);
     // The room belongs to whoever is in it: it starts with nothing of its
     // own - no jellies, and so no food either, since food follows people.
     this.session.removeJelly(0);
@@ -762,6 +780,8 @@ export class SharedWorld {
     this.ownerNumber(token);
     this.ownerByBody.set(added.bodyId, token);
     this.growth.add(added.bodyId, added);
+    // A blob's owner asked once, not once per body.
+    if (this.formByClient.get(token) === "blob") this.shapeBody(added.bodyId, "blob");
     // A client with one jelly never has to say which one it means.
     this.choose(token, added.bodyId);
     // Food follows people, so a room that has just gained its first jelly
@@ -784,6 +804,7 @@ export class SharedWorld {
 
     this.clearView(token);
     this.nameByClient.delete(token);
+    this.formByClient.delete(token);
     this.speedUsedByClient.delete(token);
     this.chosenByClient.delete(token);
     this.visitedByClient.delete(token);
@@ -1271,6 +1292,7 @@ export class SharedWorld {
     speedUsing: number;
     size: number;
     sizeLimit: number;
+    form: JellyForm;
   } {
     const bodyId = this.chosenBody(token);
 
@@ -1279,7 +1301,40 @@ export class SharedWorld {
       speedUsing: this.speedStepsUsed(token),
       size: bodyId === null ? 1 : this.growth.scaleOf(bodyId),
       sizeLimit: this.growth.limit,
+      form: this.formOf(token),
     };
+  }
+
+  /**
+   * Turns this client's jelly into a blob, or back into jelly.
+   *
+   * Only this client's. The room's floor is shared and its food is shared,
+   * but what somebody is made of is their own: `PhysicsWorld.setBodyFlowing`
+   * names the body rather than the world, so a blob flowing in one place
+   * leaves everyone else springy.
+   */
+  setForm(token: string, form: JellyForm): boolean {
+    if (form !== "jelly" && form !== "blob") return false;
+
+    if (form === "blob") this.formByClient.set(token, form);
+    else this.formByClient.delete(token);
+
+    for (const [id, owner] of this.ownerByBody) {
+      if (owner === token) this.shapeBody(id, form);
+    }
+
+    return true;
+  }
+
+  /** Puts one body into a shape: flowing and soft, or springy jelly again. */
+  private shapeBody(bodyId: string, form: JellyForm): void {
+    this.session.simulation.world.setBodyFlowing(bodyId, form === "blob");
+    this.session.setBodySoftness(bodyId, form === "blob" ? FLOW_SOFTNESS : 1);
+  }
+
+  /** What this client is made of. Jelly until it says otherwise. */
+  formOf(token: string): JellyForm {
+    return this.formByClient.get(token) ?? "jelly";
   }
 
   /**

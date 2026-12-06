@@ -25,6 +25,8 @@ export interface PlayerRecord {
   code: string | null;
   /** The colour their jelly is painted, so it is the same tomorrow. */
   color: number | null;
+  /** Jelly, or the flowing blob. */
+  form: "jelly" | "blob";
   /** How many times this player has played each tune, by its name. */
   played: Record<string, number>;
   /** Tunes they said they like. Counted across everybody. */
@@ -104,6 +106,7 @@ export function readPlayer(value: unknown): PlayerRecord | null {
       && row.color >= 0 && row.color <= 0xffffff
       ? row.color
       : null,
+    form: row.form === "blob" ? "blob" : "jelly",
     played,
     liked: tunes(row.liked),
     starred: tunes(row.starred),

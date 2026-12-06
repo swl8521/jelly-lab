@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import JellyCanvas, { type JellyCanvasHandle } from "./components/JellyCanvas";
 import { materialPresets, type MaterialPreset } from "./physics/materialPresets";
+import { FLOW_MEMORY, FLOW_SPREAD, FLOW_YIELD } from "./physics/flowRecipe";
 import { deriveAttenuation } from "./objects/colorPreview";
 import { PanelGrip } from "./components/PanelGrip";
 import { readSoundPreference, writeSoundPreference } from "./audio/soundPreference";
@@ -13,6 +14,15 @@ import { MAX_DEMO_JELLY_COUNT } from "./physics/createDemoSimulation";
 import type { PlaybackSpeed } from "./engine/SimulationSession";
 import "./App.css";
 
+/**
+ * Where the lab's clay dials start: the shared room's own blob recipe, so
+ * that picking 찰흙 feels like the thing in the room rather than like a
+ * different material that happens to share a name.
+ */
+const CLAY_MEMORY = FLOW_MEMORY;
+const CLAY_YIELD = FLOW_YIELD;
+const CLAY_SPREAD = FLOW_SPREAD;
+
 function App() {
   const canvasRef = useRef<JellyCanvasHandle>(null);
   const [paused, setPaused] = useState(false);
@@ -20,6 +30,14 @@ function App() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [jellyCount, setJellyCount] = useState(1);
   const [clayMode, setClayMode] = useState(false);
+  /**
+   * The dials between clay and jelly. They start where the shared room's
+   * blob stands - a wide, watery body, which is what clay was asked to feel
+   * like - and `기억 0 · 버팀 0 · 퍼짐 3` is clay as it was before them.
+   */
+  const [shapeMemory, setShapeMemory] = useState(CLAY_MEMORY);
+  const [shapeYield, setShapeYield] = useState(CLAY_YIELD);
+  const [shapeSpread, setShapeSpread] = useState(CLAY_SPREAD);
   const [shape, setShape] = useState<JellyShape>(readShapePreference);
   const [colorMenu, setColorMenu] = useState<{ jelly: number; x: number; y: number } | null>(null);
   // Small screens have little room left once the panel is open.
@@ -53,6 +71,11 @@ function App() {
     if (next === clayMode) return;
     setClayMode(next);
     canvasRef.current?.setShapeRelaxationEnabled(next);
+    // Where the sliders are showing. The world starts at the old clay values,
+    // so without this the first flow would not be the one on screen.
+    canvasRef.current?.setShapeMemory(shapeMemory);
+    canvasRef.current?.setShapeYield(shapeYield);
+    canvasRef.current?.setShapeStretchMost(shapeSpread);
   }
 
   return (
@@ -152,6 +175,64 @@ function App() {
             ? "눌린 모양을 기억해요. 젤리끼리 붙어 하나로 뭉치고 색도 섞여요."
             : "눌러도 원래 모양으로 돌아와요. 서로 부딪히지만 붙지는 않아요."}
         </p>
+        {clayMode && (
+          <div className="clay-dials">
+            <label className="compliance-slider">
+              <span>기억</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={shapeMemory}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setShapeMemory(next);
+                  canvasRef.current?.setShapeMemory(next);
+                }}
+              />
+              <output>{shapeMemory.toFixed(2)}</output>
+            </label>
+            <label className="compliance-slider">
+              <span>버팀</span>
+              <input
+                type="range"
+                min={0}
+                max={0.5}
+                step={0.02}
+                value={shapeYield}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setShapeYield(next);
+                  canvasRef.current?.setShapeYield(next);
+                }}
+              />
+              <output>{shapeYield.toFixed(2)}</output>
+            </label>
+            <label className="compliance-slider">
+              <span>퍼짐</span>
+              <input
+                type="range"
+                min={1.2}
+                max={3}
+                step={0.1}
+                value={shapeSpread}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setShapeSpread(next);
+                  canvasRef.current?.setShapeStretchMost(next);
+                }}
+              />
+              <output>{shapeSpread.toFixed(1)}</output>
+            </label>
+            <p className="lab-help">
+              <strong>부드러움</strong>과 함께 쓰면 가장 물처럼 흘러요.
+              기억을 올리면 흘렀다가 원래 모양으로 돌아와요. 버팀을 올리면 세게 누를 때만
+              흐르고, 가만히 두면 모양이 그대로 멈춰요. 퍼짐을 내리면 납작하게 퍼지다 멈춰요.
+              기억과 버팀이 0이고 퍼짐이 3이면 원래 찰흙이에요.
+            </p>
+          </div>
+        )}
         <fieldset className="material-picker">
           <legend>젤리의 모양</legend>
           <div className="preset-options">

@@ -30,6 +30,12 @@ export class SimulationSession {
   bondingEnabled = false;
   /** Clay mode: keeps the pushed shape and rounds it out instead of springing back. */
   shapeRelaxationEnabled = false;
+  /** How much of its shape relaxing clay refuses to forget, 0 to 1. */
+  shapeMemory = 0;
+  /** The strain clay holds its shape under, as a fraction of a link. */
+  shapeYield = 0;
+  /** How far clay may spread, as a ratio of the lengths it was built with. */
+  shapeStretchMost = Infinity;
   playbackSpeed: PlaybackSpeed = 1;
 
   /** Wall time the last physics step took, for the shared room's snapshots. */
@@ -153,6 +159,54 @@ export class SimulationSession {
     this.simulation.world.shapeRelaxationEnabled = enabled;
   }
 
+  /** The two dials between clay and jelly. The world checks the range. */
+  setShapeMemory(memory: number): void {
+    this.simulation.world.shapeMemory = memory;
+    this.shapeMemory = memory;
+  }
+
+  setShapeYield(strain: number): void {
+    this.simulation.world.shapeYield = strain;
+    this.shapeYield = strain;
+  }
+
+  setShapeStretchMost(most: number): void {
+    this.simulation.world.shapeStretchMost = most;
+    this.shapeStretchMost = most;
+  }
+
+  /**
+   * Makes one body softer than the material it was built with, or puts it
+   * back.
+   *
+   * A factor on compliance, which is inverse stiffness: three means a body
+   * that gives three times as easily. Rest volumes are left rigid - a body
+   * that can be squeezed smaller is not softer, it is compressible, and the
+   * flowing shapes rely on volume being kept.
+   *
+   * Answers false for a body this session does not have.
+   */
+  setBodySoftness(bodyId: string, factor: number): boolean {
+    if (!Number.isFinite(factor) || factor <= 0) {
+      throw new Error("Softness factor must be finite and positive");
+    }
+
+    const body = this.simulation.bodies.find((one) => one.bodyId === bodyId);
+    if (!body) return false;
+
+    for (const link of body.constraints.structural) {
+      link.compliance = this.material.structural * factor;
+    }
+    for (const link of body.constraints.shear) {
+      link.compliance = this.material.shear * factor;
+    }
+    for (const link of body.constraints.bending) {
+      link.compliance = this.material.bending * factor;
+    }
+
+    return true;
+  }
+
   /** Releases every bond without changing the setting or restarting. */
   releaseBonds(): void {
     this.simulation.world.clearBonds();
@@ -246,6 +300,9 @@ export class SimulationSession {
     world.setRelaxationLinks(
       this.simulation.bodies.flatMap((body) => body.constraints.structural),
     );
+    world.setForgetLinks(this.simulation.bodies.flatMap(
+      (body) => [...body.constraints.shear, ...body.constraints.bending],
+    ));
   }
 
   /** Changes how many jellies the world holds and restarts, like a preset change does. */
@@ -266,6 +323,9 @@ export class SimulationSession {
     this.setBodyCollisionEnabled(this.bodyCollisionEnabled);
     this.setBondingEnabled(this.bondingEnabled);
     this.setShapeRelaxationEnabled(this.shapeRelaxationEnabled);
+    this.setShapeMemory(this.shapeMemory);
+    this.setShapeYield(this.shapeYield);
+    this.setShapeStretchMost(this.shapeStretchMost);
     this.preset = preset;
     this.material = next;
     this.runKind = "free";

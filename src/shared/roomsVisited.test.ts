@@ -124,6 +124,7 @@ describe("the rooms a client has been in", () => {
 
     expect(world.wallet("mine")).toEqual({
       speedSteps: SPEED_STEPS, speedUsing: 0, size: 1, sizeLimit: MAX_JELLY_SCALE,
+      form: "jelly",
     });
   });
 });

@@ -55,6 +55,33 @@ export interface RoundWorld {
   radiusAt(x: number, y: number, z: number): number;
 }
 
+/**
+ * The rest lengths a set of links is registered with, remembering the ones
+ * already known.
+ *
+ * Taken on registration rather than on the first relaxing step: by then the
+ * body has already sagged under its own weight, and that sag would become
+ * the shape a remembering body calls home. A link seen before keeps the
+ * length it was first seen with - the lists are handed in again whenever a
+ * jelly is added or taken out, and re-reading them would hand every body in
+ * the room a new idea of its own shape every time somebody arrives.
+ */
+function originsOf(
+  links: readonly DistanceConstraint[],
+  known: Map<DistanceConstraint, number>,
+): Float64Array<ArrayBuffer> {
+  const origins = new Float64Array(links.length);
+
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i];
+    const seen = known.get(link) ?? link.restLength;
+    known.set(link, seen);
+    origins[i] = seen;
+  }
+
+  return origins;
+}
+
 export class PhysicsWorld {
   public readonly gravity: Vector3;
   /**
@@ -152,10 +179,37 @@ export class PhysicsWorld {
    */
   private _shapeRelaxationEnabled: boolean = false;
   private _shapeRelaxationRate: number = 2;
+  private _shapeMemory: number = 0;
+  private _shapeYield: number = 0;
+  private _shapeStretchMost: number = Infinity;
+  /**
+   * Bodies that flow whatever the world switch says.
+   *
+   * The switch is the lab's material choice and turns every body to clay at
+   * once. A shared room has one floor and many people on it, and one of them
+   * being a blob is nobody else's business, so a body can be named instead.
+   */
+  private readonly flowingBodies = new Set<string>();
   private relaxationLinks: readonly DistanceConstraint[] = [];
+  private forgetLinks: readonly DistanceConstraint[] = [];
+  /** The rest lengths the links were registered with: the shape to go home to. */
+  private relaxationOrigins = new Float64Array(0);
+  private forgetOrigins = new Float64Array(0);
+  /** Every link's first-seen rest length, so handing the lists in again keeps it. */
+  private readonly originByLink = new Map<DistanceConstraint, number>();
   private readonly relaxIndex = new Map<Particle, number>();
   private relaxSums = new Float64Array(0);
   private relaxCounts = new Float64Array(0);
+  /** Per particle, the strain of the busiest link it is on. Only filled with a yield. */
+  private relaxStrains = new Float64Array(0);
+  /** Whether the last step's relaxation actually changed anything. */
+  private relaxStirred: boolean = false;
+  /**
+   * Movement smaller than this, in world units per step, is the solver's own
+   * leftover error rather than the body flowing. Only used to decide whether
+   * a relaxing body may be parked.
+   */
+  private static readonly RELAX_STILL = 1e-5;
 
   get shapeRelaxationEnabled(): boolean { return this._shapeRelaxationEnabled; }
 
@@ -167,6 +221,22 @@ export class PhysicsWorld {
     this.wakeAll();
   }
 
+  /** Makes this one body flow, or stops it, without touching anybody else. */
+  setBodyFlowing(bodyId: string, flowing: boolean): void {
+    if (flowing === this.flowingBodies.has(bodyId)) return;
+
+    if (flowing) this.flowingBodies.add(bodyId);
+    else this.flowingBodies.delete(bodyId);
+    // Same reason the world switch wakes everything: relaxation moves
+    // particles, and a parked body would never notice it had been asked to.
+    this.wakeAll();
+  }
+
+  /** Whether this body relaxes: because it was named, or because all do. */
+  isBodyFlowing(bodyId: string): boolean {
+    return this._shapeRelaxationEnabled || this.flowingBodies.has(bodyId);
+  }
+
   get shapeRelaxationRate(): number { return this._shapeRelaxationRate; }
 
   set shapeRelaxationRate(value: number) {
@@ -174,6 +244,63 @@ export class PhysicsWorld {
       throw new Error("Shape relaxation rate must be finite and non-negative");
     }
     this._shapeRelaxationRate = value;
+  }
+
+  /**
+   * How much of the shape a relaxing body refuses to forget, from 0 to 1.
+   *
+   * Zero is clay: the rest lengths adopt whatever length they are pushed to
+   * and the body keeps the dent. Above zero they also creep back toward the
+   * lengths they were registered with, so a squashed body flows for a moment
+   * and then gathers itself up again. One never lets the rest lengths move,
+   * which is elastic jelly with the corners rounded off.
+   */
+  get shapeMemory(): number { return this._shapeMemory; }
+
+  set shapeMemory(value: number) {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error("Shape memory must be finite and from 0 to 1");
+    }
+    this._shapeMemory = value;
+  }
+
+  /**
+   * The strain a link must be under before it forgets anything, as a fraction
+   * of its rest length.
+   *
+   * Zero is clay: every step of residual solver error is written down, so the
+   * body is always flowing a little and can never be parked. Above zero it
+   * holds its shape until something really pushes it, which is what lets a
+   * still body sleep again.
+   */
+  get shapeYield(): number { return this._shapeYield; }
+
+  /**
+   * The most a forgotten rest length may differ from the one it was built
+   * with, as a ratio either way. Infinity - the default - is no limit.
+   *
+   * A flowing body has no shape of its own to stop it, only the rest volumes,
+   * and those are satisfied by any shape of the same volume. Under enough load
+   * it keeps thinning: at twenty times gravity a jelly settles into a puddle a
+   * fifth of its height with links stretched to three and a third, and the
+   * rest volumes start losing the argument - a seventh of the body's volume
+   * went with them. The cap is what stops it before the lattice is too
+   * stretched for its tetrahedra to be worth solving.
+   */
+  get shapeStretchMost(): number { return this._shapeStretchMost; }
+
+  set shapeStretchMost(value: number) {
+    if (Number.isNaN(value) || value < 1) {
+      throw new Error("Shape stretch limit must be at least 1");
+    }
+    this._shapeStretchMost = value;
+  }
+
+  set shapeYield(value: number) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error("Shape yield must be finite and non-negative");
+    }
+    this._shapeYield = value;
   }
 
   /** Upright walls around the floor, so nothing can be dragged off the edge. */
@@ -406,14 +533,17 @@ export class PhysicsWorld {
           this.bodies.delete(bodyId);
           this.correctionDisabledBodies.delete(bodyId);
           this.bodyRadius.delete(bodyId);
+          this.flowingBodies.delete(bodyId);
         }
       }
     }
 
     for (let i = this.constraints.length - 1; i >= 0; i--) {
-      if (this.constraints[i].containsParticle(particle)) {
-        this.removeConstraint(this.constraints[i]);
-      }
+      const constraint = this.constraints[i];
+      if (!constraint.containsParticle(particle)) continue;
+
+      if (constraint instanceof DistanceConstraint) this.originByLink.delete(constraint);
+      this.removeConstraint(constraint);
     }
   }
 
@@ -546,9 +676,12 @@ export class PhysicsWorld {
 
   /** Counts quiet time and parks bodies that have been still long enough. */
   private updateSleep(deltaTime: number): void {
-    // Relaxation can change shape without a large reconstructed velocity.
-    // Clay therefore stays awake even when it satisfies the speed threshold.
-    if (!this.sleepEnabled || this.shapeRelaxationEnabled) return;
+    // Relaxation can change shape without a large reconstructed velocity, so
+    // a flowing body stays awake even when it satisfies the speed threshold.
+    // One that has stopped flowing - which needs a yield above zero, or clay
+    // keeps writing down its own leftover error forever - may be parked.
+    if (!this.sleepEnabled) return;
+    if (this.relaxStirred) return;
 
     const limit = this.sleepSpeed * this.sleepSpeed;
 
@@ -629,6 +762,8 @@ export class PhysicsWorld {
     this.bodies.clear();
     this.bodyOf.clear();
     this.correctionDisabledBodies.clear();
+    this.flowingBodies.clear();
+    this.originByLink.clear();
     this.contactedBodies.clear();
     this.contactedComponents.clear();
     this.asleepBodies.clear();
@@ -735,6 +870,24 @@ export class PhysicsWorld {
    */
   setRelaxationLinks(links: readonly DistanceConstraint[]): void {
     this.relaxationLinks = links;
+    this.relaxationOrigins = originsOf(links, this.originByLink);
+  }
+
+  /**
+   * Links that forget their shape along with the relaxation links but take no
+   * part in the smoothing: the diagonals.
+   *
+   * They have to forget too. A body whose structural links have gone soft is
+   * still held in its original shape by the shear and bending network, and it
+   * springs back to the shape it was built with however much clay the
+   * structural links are made of. Keeping them out of the neighbourhood is
+   * deliberate: smoothing a particle toward its diagonal neighbours as well
+   * pulls the surface in much harder, and the body shrinks away from the shape
+   * the rest volumes are holding.
+   */
+  setForgetLinks(links: readonly DistanceConstraint[]): void {
+    this.forgetLinks = links;
+    this.forgetOrigins = originsOf(links, this.originByLink);
   }
 
   /**
@@ -747,13 +900,24 @@ export class PhysicsWorld {
    * particle already sits at that average and does not move, so only the
    * boundary changes.
    *
+   * `shapeYield` and `shapeMemory` put the two halves of that on a dial. A
+   * link under less strain than the yield forgets nothing, and a remembering
+   * body's rest lengths are also drawn back toward the ones they started
+   * with. Both default to clay's own behaviour, so a world that sets neither
+   * is unchanged.
+   *
    * Rest volumes are left alone on purpose. They are what stops the smoothing
    * from collapsing the body: the shape rounds out at constant volume.
    */
   private relaxShape(deltaTime: number): void {
-    if (!this.shapeRelaxationEnabled) return;
+    this.relaxStirred = false;
+    if (!this._shapeRelaxationEnabled && this.flowingBodies.size === 0) return;
     if (this._shapeRelaxationRate === 0) return;
-    if (this.relaxationLinks.length === 0 && this.bonds.length === 0) return;
+    if (
+      this.relaxationLinks.length === 0
+      && this.forgetLinks.length === 0
+      && this.bonds.length === 0
+    ) return;
 
     const rate = Math.min(1, this._shapeRelaxationRate * deltaTime);
 
@@ -766,37 +930,104 @@ export class PhysicsWorld {
     if (this.relaxSums.length < needed * 3) {
       this.relaxSums = new Float64Array(needed * 3);
       this.relaxCounts = new Float64Array(needed);
+      this.relaxStrains = new Float64Array(needed);
     }
     this.relaxSums.fill(0, 0, needed * 3);
     this.relaxCounts.fill(0, 0, needed);
+    const holding = this._shapeYield > 0;
+    if (holding) this.relaxStrains.fill(0, 0, needed);
 
     this.accumulateNeighbour(this.relaxationLinks);
     this.accumulateNeighbour(this.bonds);
+    // The diagonals are not neighbours, but a body being twisted along one is
+    // being worked on, and the smoothing should hear about it.
+    if (holding) this.accumulateStrain(this.forgetLinks);
 
     for (let i = 0; i < needed; i++) {
       const count = this.relaxCounts[i];
       if (count === 0) continue;
+      // Nothing here is being pushed hard enough to flow, so this part of the
+      // body is not rounded off either. Without this the smoothing would melt
+      // a body that is only standing there, and it could never be parked.
+      if (holding && this.relaxStrains[i] <= this._shapeYield) continue;
 
       const particle = this.particles[i];
       if (particle.isFixed) continue;
+      if (!this.flows(particle)) continue;
+      // A parked body is left exactly where it was parked. Smoothing moves
+      // particles without reconstructing a velocity, so without this a
+      // sleeping lump would drift on in its sleep.
+      if (this.isAsleep(particle)) continue;
 
       const base = i * 3;
-      particle.position.x += (this.relaxSums[base] / count - particle.position.x) * rate;
-      particle.position.y += (this.relaxSums[base + 1] / count - particle.position.y) * rate;
-      particle.position.z += (this.relaxSums[base + 2] / count - particle.position.z) * rate;
+      const moveX = (this.relaxSums[base] / count - particle.position.x) * rate;
+      const moveY = (this.relaxSums[base + 1] / count - particle.position.y) * rate;
+      const moveZ = (this.relaxSums[base + 2] / count - particle.position.z) * rate;
+      particle.position.x += moveX;
+      particle.position.y += moveY;
+      particle.position.z += moveZ;
+
+      if (
+        Math.abs(moveX) > PhysicsWorld.RELAX_STILL
+        || Math.abs(moveY) > PhysicsWorld.RELAX_STILL
+        || Math.abs(moveZ) > PhysicsWorld.RELAX_STILL
+      ) {
+        this.relaxStirred = true;
+      }
     }
 
     // Only now, against the shape the body actually has. Creeping first would
     // leave the rest lengths describing the shape before the smoothing, and
     // the solver would spend every step fighting back: the lump would never
     // stop trembling.
-    for (const link of this.relaxationLinks) {
+    this.creep(this.relaxationLinks, this.relaxationOrigins, rate, holding);
+    this.creep(this.forgetLinks, this.forgetOrigins, rate, holding);
+  }
+
+  /** Moves one set of rest lengths: away from the shape built, and back toward it. */
+  private creep(
+    links: readonly DistanceConstraint[],
+    origins: Float64Array,
+    rate: number,
+    holding: boolean,
+  ): void {
+    for (let i = 0; i < links.length; i++) {
+      const link = links[i];
+      if (this.isAsleep(link.particleA) || this.isAsleep(link.particleB)) continue;
+      if (!this.flows(link.particleA) && !this.flows(link.particleB)) continue;
+
       const length = Math.hypot(
         link.particleB.position.x - link.particleA.position.x,
         link.particleB.position.y - link.particleA.position.y,
         link.particleB.position.z - link.particleA.position.z,
       );
-      link.restLength = length;
+      const rest = link.restLength;
+      let next = rest;
+
+      // Forgetting, but only past the yield: at zero every step of leftover
+      // solver error counts as flow, which is clay as it has always been.
+      if (!holding || rest === 0 || Math.abs(length - rest) / rest > this._shapeYield) {
+        next = length;
+      }
+
+      // Remembering. The pull is toward the length this link was born with,
+      // at the same rate the smoothing runs at, so one dial sets the speed of
+      // both halves and the body gathers itself up over a breath or two.
+      if (this._shapeMemory > 0) {
+        next += (origins[i] - next) * this._shapeMemory * rate;
+      }
+
+      // However far it has flowed, a link stays within reach of the length it
+      // was built with, so the lattice cannot be stretched into slivers.
+      if (this._shapeStretchMost !== Infinity) {
+        const origin = origins[i];
+        next = Math.min(origin * this._shapeStretchMost, Math.max(origin / this._shapeStretchMost, next));
+      }
+
+      if (next !== rest) {
+        link.restLength = next;
+        if (Math.abs(next - rest) > PhysicsWorld.RELAX_STILL) this.relaxStirred = true;
+      }
     }
   }
 
@@ -815,7 +1046,53 @@ export class PhysicsWorld {
       this.relaxSums[b * 3 + 1] += link.particleA.position.y;
       this.relaxSums[b * 3 + 2] += link.particleA.position.z;
       this.relaxCounts[b]++;
+
+      if (this._shapeYield === 0) continue;
+      this.noteStrain(link, a, b);
     }
+  }
+
+  /**
+   * Which part of the body is being worked on hard enough to flow. Only asked
+   * while there is a yield to compare it with: at zero every link counts, and
+   * the body softens everywhere as it always has.
+   */
+  private accumulateStrain(links: readonly DistanceConstraint[]): void {
+    for (const link of links) {
+      const a = this.relaxIndex.get(link.particleA);
+      const b = this.relaxIndex.get(link.particleB);
+      if (a === undefined || b === undefined) continue;
+      this.noteStrain(link, a, b);
+    }
+  }
+
+  private noteStrain(link: DistanceConstraint, a: number, b: number): void {
+    const strain = this.strainOf(link);
+    if (strain > this.relaxStrains[a]) this.relaxStrains[a] = strain;
+    if (strain > this.relaxStrains[b]) this.relaxStrains[b] = strain;
+  }
+
+  /** Whether the body this particle belongs to is one of the flowing ones. */
+  private flows(particle: Particle): boolean {
+    if (this._shapeRelaxationEnabled) return true;
+
+    const bodyId = this.bodyOf.get(particle);
+
+    return bodyId !== undefined && this.flowingBodies.has(bodyId);
+  }
+
+  /** How far a link is from its rest length, as a fraction of it. */
+  private strainOf(link: DistanceConstraint): number {
+    const rest = link.restLength;
+    if (rest === 0) return Infinity;
+
+    const length = Math.hypot(
+      link.particleB.position.x - link.particleA.position.x,
+      link.particleB.position.y - link.particleA.position.y,
+      link.particleB.position.z - link.particleA.position.z,
+    );
+
+    return Math.abs(length - rest) / rest;
   }
 
   /** Groups bodies joined by bonds, so a merged pair is corrected as one body. */

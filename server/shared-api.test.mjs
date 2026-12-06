@@ -481,6 +481,7 @@ it("tells a client where its dials stand, and tells a stranger nothing", async (
   // the range is simply open.
   expect(await dials()).toEqual({
     speedSteps: SPEED_STEPS, speedUsing: 0, size: 1, sizeLimit: MAX_JELLY_SCALE,
+    form: "jelly",
   });
 
   // Nothing is sold here any more, so the route that sold it is gone.
@@ -493,7 +494,7 @@ it("tells a client where its dials stand, and tells a stranger nothing", async (
   // A stranger with no cookie is told about an empty room, not somebody
   // else's jelly.
   expect(await (await fetch(`${base}/api/shared/wallet`)).json())
-    .toEqual({ speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1 });
+    .toEqual({ speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1, form: "jelly" });
 });
 
 /** A record store that keeps nothing on disk, for the routes' sake. */
@@ -782,9 +783,19 @@ it("turns size or speed down and back up again", async () => {
   // Down to a standstill's worth, which is what a slow tune is walked at.
   expect((await dial({ what: "speed", to: 0 })).status).toBe(204);
 
-  // The room sells two dials and no others, and a dial needs a number.
+  // The room has three dials and no others, and the two that are levels
+  // need a number while the one that is a shape needs a shape.
   expect((await dial({ what: "wings", to: 1 })).status).toBe(400);
   expect((await dial({ what: "speed", to: "fast" })).status).toBe(400);
+  expect((await dial({ what: "form", to: 1 })).status).toBe(400);
+  expect((await dial({ what: "form", to: "jam" })).status).toBe(400);
+
+  // What they are made of is theirs whether or not they have a jelly in the
+  // room: it is remembered for the one they ask for next.
+  expect((await dial({ what: "form", to: "blob" })).status).toBe(204);
+  expect((await (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json()).form)
+    .toBe("blob");
+  expect((await dial({ what: "form", to: "jelly" })).status).toBe(204);
 
   // Size belongs to a jelly, and this client has none in the room yet.
   expect((await dial({ what: "size", to: 1 })).status).toBe(409);

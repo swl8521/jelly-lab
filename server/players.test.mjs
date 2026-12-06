@@ -123,6 +123,17 @@ describe("a record", () => {
     expect(players.record("mina", { color: 1.5 })?.color).toBe(0xea86ad);
   });
 
+  it("keeps what they are made of, and nothing else", () => {
+    const { players } = store();
+    players.claim("mina");
+
+    expect(players.read("mina").form).toBe("jelly");
+    expect(players.record("mina", { form: "blob" })?.form).toBe("blob");
+    // Not a shape the room has: the one on record stands.
+    expect(players.record("mina", { form: "slime" })?.form).toBe("blob");
+    expect(players.record("mina", { form: "jelly" })?.form).toBe("jelly");
+  });
+
   it("is nobody's until the id has been claimed", () => {
     const { players } = store();
 

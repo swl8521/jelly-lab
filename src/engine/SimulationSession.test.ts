@@ -308,4 +308,26 @@ describe("Simulation session", () => {
     session.advance(1);
     expect(particles.every((particle) => Number.isFinite(particle.position.y))).toBe(true);
   });
+
+  it("softens one body and puts it back, and knows no other", () => {
+    const session = new SimulationSession();
+    session.setJellyCount(2);
+    const [first, second] = session.simulation.bodies;
+    const stiff = session.material.structural;
+
+    expect(session.setBodySoftness(first.bodyId, 5)).toBe(true);
+    expect(first.constraints.structural[0].compliance).toBeCloseTo(stiff * 5, 12);
+    expect(first.constraints.shear[0].compliance)
+      .toBeCloseTo(session.material.shear * 5, 12);
+    // A body that can be squeezed smaller is not softer: volume stays rigid.
+    expect(first.constraints.volume[0].compliance).toBe(session.material.volume);
+    // Only the body that was named.
+    expect(second.constraints.structural[0].compliance).toBeCloseTo(stiff, 12);
+
+    expect(session.setBodySoftness(first.bodyId, 1)).toBe(true);
+    expect(first.constraints.structural[0].compliance).toBeCloseTo(stiff, 12);
+
+    expect(session.setBodySoftness("nobody", 5)).toBe(false);
+    expect(() => session.setBodySoftness(first.bodyId, 0)).toThrow();
+  });
 });

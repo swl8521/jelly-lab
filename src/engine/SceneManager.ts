@@ -1173,6 +1173,19 @@ export class SceneManager {
     this.colorMixingEnabled = enabled;
   }
 
+  /** How much shape clay keeps, and how hard it has to be pushed to give. */
+  setShapeMemory(memory: number): void {
+    this.session.setShapeMemory(memory);
+  }
+
+  setShapeYield(strain: number): void {
+    this.session.setShapeYield(strain);
+  }
+
+  setShapeStretchMost(most: number): void {
+    this.session.setShapeStretchMost(most);
+  }
+
   /**
    * Where the camera is facing along the floor.
    *

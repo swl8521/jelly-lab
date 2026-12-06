@@ -189,8 +189,13 @@ export function createDemoSimulation(
     );
   }
 
-  // Clay mode forgets its shape along the lattice's own structural links.
+  // Clay mode forgets its shape along the lattice's own structural links, and
+  // along the diagonals too: left remembering, the shear and bending network
+  // alone is enough to spring the body back to the shape it was built with.
   world.setRelaxationLinks(bodies.flatMap((body) => body.constraints.structural));
+  world.setForgetLinks(bodies.flatMap(
+    (body) => [...body.constraints.shear, ...body.constraints.bending],
+  ));
 
   return {
     world,

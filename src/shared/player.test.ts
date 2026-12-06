@@ -26,7 +26,7 @@ describe("a record as it arrives", () => {
     id: "mina", name: "젤리 왕", firstSeen: 1_700_000_000_000,
     lastSeen: 1_700_000_100_000, visits: 4, seconds: 3_720, tunes: 7,
     morsels: 120, rooms: 3, at: { x: 1, y: 2, z: 3 }, code: "AB12C",
-    color: 0xea86ad,
+    color: 0xea86ad, form: "blob",
     played: { "fur-elise": 3 }, liked: ["fur-elise"], starred: ["gymnopedie-1"],
   };
 
