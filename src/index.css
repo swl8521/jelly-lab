@@ -7,6 +7,15 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  /* A phone browser gives `100%` the layout viewport, which keeps the height
+     it had while the address bar was showing. Roll the bar away and the page
+     stays short: the room ends partway down and a white band sits under it,
+     with the badges that are fixed to the bottom stranded in it (the user's
+     screenshot). The dynamic unit follows what is actually on screen, and
+     the canvas's own observer resizes the renderer when it changes. Left
+     under the percentage so a browser without the unit keeps the old
+     behaviour rather than nothing. */
+  height: 100dvh;
   margin: 0;
   padding: 0;
 }

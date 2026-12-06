@@ -454,8 +454,13 @@ it("lets go of a client that has sent nothing for long enough", async () => {
   expect((await (await fetch(`${base}/api/shared/rooms`)).json()).jellies).toBe(1);
 
   // Watching sends nothing, which is exactly what being idle is.
+  //
+  // Five seconds of asking for a sweep that runs every 50ms, because the
+  // whole suite runs a hundred workers at once and the room's timer waits
+  // its turn with everyone else's: a budget of two seconds failed here on a
+  // loaded machine without anything being wrong.
   let jellies = 1;
-  for (let tries = 0; tries < 40 && jellies !== 0; tries++) {
+  for (let tries = 0; tries < 100 && jellies !== 0; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     jellies = (await (await fetch(`${base}/api/shared/rooms`)).json()).jellies;
   }
