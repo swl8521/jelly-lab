@@ -23,6 +23,8 @@ export interface PlayerRecord {
   rooms: number;
   at: { x: number; y: number; z: number } | null;
   code: string | null;
+  /** The colour their jelly is painted, so it is the same tomorrow. */
+  color: number | null;
   /** How many times this player has played each tune, by its name. */
   played: Record<string, number>;
   /** Tunes they said they like. Counted across everybody. */
@@ -98,6 +100,10 @@ export function readPlayer(value: unknown): PlayerRecord | null {
     rooms: count(row.rooms),
     at,
     code: typeof row.code === "string" && /^[A-Z0-9]{5}$/.test(row.code) ? row.code : null,
+    color: typeof row.color === "number" && Number.isInteger(row.color)
+      && row.color >= 0 && row.color <= 0xffffff
+      ? row.color
+      : null,
     played,
     liked: tunes(row.liked),
     starred: tunes(row.starred),

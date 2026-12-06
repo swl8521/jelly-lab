@@ -14,6 +14,8 @@ export interface PlayerRecord {
   rooms: number;
   at: { x: number; y: number; z: number } | null;
   code: string | null;
+  /** The colour their jelly is painted, so it is the same tomorrow. */
+  color: number | null;
   /** How many times this player has played each tune, by its name. */
   played: Record<string, number>;
   /** Tunes they said they like. Counted across everybody. */
@@ -154,6 +156,8 @@ export function createSharedApi(
         rooms?: number;
         at?: { x: number; y: number; z: number } | null;
         code?: string;
+        /** The colour their jelly is painted. */
+        color?: number;
         /** Which tune was played, counted for that tune as well as in all. */
         played?: string;
       }): PlayerRecord | null;

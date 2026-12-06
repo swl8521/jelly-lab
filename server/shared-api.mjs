@@ -128,6 +128,16 @@ export function createSharedApi(world, options = {}) {
   /** Which player id each token has claimed, for as long as it is connected. */
   const idByToken = new Map();
   /**
+   * Tokens whose id was claimed from somewhere else.
+   *
+   * They are out until they say who they are again. Kept because the page
+   * that lost does not find out at once - it finds out when it next asks
+   * who it is - and in the meantime it would notice its jelly was gone and
+   * ask for another, which is a second jelly in the room for one player
+   * (the user's report).
+   */
+  const pushedOut = new Set();
+  /**
    * What was already counted for each token: when its time was last added
    * up, and how many morsels its jellies had taken by then.
    */
@@ -241,6 +251,7 @@ export function createSharedApi(world, options = {}) {
       lastSeen.delete(token);
       idByToken.delete(token);
       countedByToken.delete(token);
+      pushedOut.delete(token);
       world.endGrab(token);
       // Everything of theirs, the purse included: this client is not coming
       // back without connecting again.
@@ -349,6 +360,16 @@ export function createSharedApi(world, options = {}) {
         touch(token);
 
         if (request.method === "POST") {
+          // Not for a page whose id was taken by somebody else: it has no
+          // business putting a jelly back in the room under an id that is
+          // not its own any more. It may again as soon as it says who it is.
+          if (pushedOut.has(token)) {
+            response
+              .writeHead(409, { "content-type": "application/json", "cache-control": "no-store" })
+              .end(JSON.stringify({ why: "taken" }));
+            return true;
+          }
+
           const added = world.addJelly(token);
 
           if (added) {
@@ -397,6 +418,13 @@ export function createSharedApi(world, options = {}) {
           }
 
           const painted = world.setColor(token, color);
+
+          // Theirs from now on. A new connection is a new owner number, and
+          // the colour that follows an owner number is a different colour
+          // every visit (the user's report); a colour on the record is the
+          // same one tomorrow.
+          const id = players ? idByToken.get(token) : undefined;
+          if (painted && id) players.record(id, { color });
           response.writeHead(painted ? 204 : 409, { "cache-control": "no-store" }).end();
         });
 
@@ -492,6 +520,9 @@ export function createSharedApi(world, options = {}) {
             .end(JSON.stringify({
               keeps: Boolean(players),
               player,
+              // Said rather than left to be worked out: a page with no
+              // player might never have had one.
+              taken: Boolean(token && pushedOut.has(token)),
               // How many players like each tune. Part of this answer rather
               // than a route of its own: the page asks for it at the same
               // moments and for the same panel.
@@ -551,6 +582,7 @@ export function createSharedApi(world, options = {}) {
               // nobody, and says so.
               idByToken.delete(other);
               countedByToken.delete(other);
+              pushedOut.add(other);
               world.setName?.(other, "");
               world.removeJellies(other);
             }
@@ -564,6 +596,8 @@ export function createSharedApi(world, options = {}) {
           }
 
           idByToken.set(token, player.id);
+          // Back in: whoever says who they are may have a jelly again.
+          pushedOut.delete(token);
           // The name is drawn over their jellies, so the room has to know
           // it: records are kept out here, and the room is told.
           world.setName?.(token, player.name);
@@ -579,6 +613,12 @@ export function createSharedApi(world, options = {}) {
           let back = null;
           if (player.at && (world.countOwnedBy?.(token) ?? 0) === 0) {
             if (world.setView(token, player.at) && world.addJelly(token)) back = player.at;
+          }
+
+          // Their own colour, where the jelly to paint is already standing.
+          // The page paints it as well, for the jelly it asks for itself.
+          if (player.color !== null && player.color !== undefined) {
+            world.setColor(token, player.color);
           }
 
           response
@@ -1098,6 +1138,7 @@ export function createSharedApi(world, options = {}) {
       lastSeen.clear();
       idByToken.clear();
       countedByToken.clear();
+      pushedOut.clear();
     },
   };
 }

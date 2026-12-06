@@ -84,6 +84,8 @@ function freshProfile(id, when) {
     rooms: 0,
     at: null,
     code: null,
+    /** The colour their jelly is painted, so it is the same tomorrow. */
+    color: null,
     /** How many times each tune has been played, by its name. */
     played: {},
     /** Tunes this player has said they like. The room counts them all up. */
@@ -91,6 +93,13 @@ function freshProfile(id, when) {
     /** Tunes this player keeps to hand. Theirs alone; nobody is counting. */
     starred: [],
   };
+}
+
+/** A colour as it is stored: one RGB number, or null for none. */
+function asColour(value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+
+  return value >= 0 && value <= 0xffffff ? value : null;
 }
 
 /** A tune's name as it is stored, or null if it is not one. */
@@ -173,6 +182,7 @@ function asProfile(id, value, when) {
     code: typeof value.code === "string" && /^[A-Z0-9]{5}$/.test(value.code)
       ? value.code
       : null,
+    color: asColour(value.color),
     played: asPlayed(value.played),
     liked: asTunes(value.liked),
     starred: asTunes(value.starred),
@@ -369,6 +379,12 @@ export function createPlayers(options = {}) {
       if (place) held.at = place;
 
       if (typeof patch.code === "string" && /^[A-Z0-9]{5}$/.test(patch.code)) held.code = patch.code;
+
+      // The colour their jelly is painted. Kept because a new connection is
+      // a new owner number, and the colour that follows an owner number is
+      // a different colour every visit (the user's report).
+      const colour = asColour(patch.color);
+      if (colour !== null) held.color = colour;
 
       // Which tune was played, as well as how many in all: the list on
       // screen marks the ones this player has had out and how often.

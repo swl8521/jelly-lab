@@ -15,6 +15,7 @@ import "../App.css";
 import { notesEaten } from "../shared/eaten";
 import { MAP_CREDIT } from "../world/moon";
 import { useButtonClicks } from "./useButtonClicks";
+import { jellyAppearanceOf } from "../objects/Jelly";
 import {
   ID_RULE, NAME_MOST, playerLines, readLikes, readPlayer, tidyId, tidyName,
   type PlayerRecord,
@@ -829,6 +830,16 @@ export default function SharedViewer() {
    * and taking the id back is a reload away.
    */
   const [pushedOut, setPushedOut] = useState(false);
+  /**
+   * The colour this player's jelly should be, until it has one to paint.
+   *
+   * A colour on the record rather than one that follows the owner number:
+   * a new connection is a new owner number, so an unpainted jelly came back
+   * a different colour every visit (the user's report). The first visit
+   * writes down whatever colour it was given, and from then on that is the
+   * player's colour.
+   */
+  const wantColour = useRef<number | null>(null);
 
   useEffect(() => {
     if (!container.current) return;
@@ -1186,6 +1197,10 @@ export default function SharedViewer() {
     // Not before the room has been told who this is: a returning player's
     // jelly goes back where they left it, and that is decided by the claim.
     if (!meReady) return;
+    // And not for a page whose id was taken: its jelly went with the id,
+    // and asking for another would put a second one in the room for one
+    // player (the user's report - the old jelly stayed behind).
+    if (pushedOut) return;
 
     asked.current = true;
     sentAt.when = Date.now();
@@ -1203,8 +1218,12 @@ export default function SharedViewer() {
       // anybody needs to read. Only a room with nowhere left to stand is.
       const why = await response.json().catch(() => null);
       if (why?.why === "full") setError("방이 가득 차서 젤리를 놓을 자리가 없어요.");
+      // Somebody else came in on this id while this page was not looking.
+      // Heard here as well as from the record poll, because this is the
+      // moment it matters: the page has just tried to put a jelly back.
+      if (why?.why === "taken") setPushedOut(true);
     }).catch(() => {});
-  }, [connected, meReady, mine]);
+  }, [connected, meReady, mine, pushedOut]);
 
   /** What a player needs told, once each, when it first applies to them. */
   useEffect(() => {
@@ -1266,6 +1285,22 @@ export default function SharedViewer() {
       if (!response.ok) setError("색을 바꾸지 못했어요.");
     } catch { setError("서버에 연결할 수 없습니다."); }
   }, []);
+
+  /**
+   * Puts the player's own colour on, once there is a jelly wearing it.
+   *
+   * The room paints what it can when an id is claimed, but a page that
+   * asks for its own jelly a moment later has nothing to paint until it
+   * arrives. Once only: after this the colour is on the record, and
+   * repainting every snapshot would fight whoever is picking a new one.
+   */
+  useEffect(() => {
+    if (!mine || wantColour.current === null) return;
+
+    const colour = wantColour.current;
+    wantColour.current = null;
+    void paint(colour);
+  }, [mine, paint]);
 
   /**
    * Takes this client's jelly to a room it has been in.
@@ -1373,6 +1408,12 @@ export default function SharedViewer() {
       // or let go for sitting still - gets another without reloading; the
       // effect that does it still checks whether one is standing.
       asked.current = Boolean((said as { back?: unknown } | null)?.back);
+
+      // Their colour, kept across visits. One they have on record is put
+      // back on; without one, the colour this visit happened to give them
+      // is written down and becomes theirs.
+      wantColour.current = got.color
+        ?? jellyAppearanceOf(Math.max(0, (owner.current ?? 1) - 1)).color;
       try {
         window.localStorage.setItem(ID_KEPT, got.id);
         // Having an id is the answer to the arrival question, so a guest
@@ -1438,10 +1479,13 @@ export default function SharedViewer() {
       }
 
       // Told nobody, having been somebody: another place claimed this id
-      // and the room let it. Said once, and the page stops asking.
-      if ((said as { keeps?: unknown } | null)?.keeps === true) {
+      // and the room let it. The room says so outright; the "had one and
+      // now have none" reading is kept for a room that does not.
+      const taken = (said as { taken?: unknown } | null)?.taken === true;
+
+      if (taken || (said as { keeps?: unknown } | null)?.keeps === true) {
         setPlayer((was) => {
-          if (was !== null) setPushedOut(true);
+          if (taken || was !== null) setPushedOut(true);
           return null;
         });
       }

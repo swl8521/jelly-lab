@@ -26,6 +26,7 @@ describe("a record as it arrives", () => {
     id: "mina", name: "젤리 왕", firstSeen: 1_700_000_000_000,
     lastSeen: 1_700_000_100_000, visits: 4, seconds: 3_720, tunes: 7,
     morsels: 120, rooms: 3, at: { x: 1, y: 2, z: 3 }, code: "AB12C",
+    color: 0xea86ad,
     played: { "fur-elise": 3 }, liked: ["fur-elise"], starred: ["gymnopedie-1"],
   };
 
@@ -51,6 +52,14 @@ describe("a record as it arrives", () => {
       .toMatchObject({ at: null, code: null });
     expect(readPlayer({ ...whole, tunes: -4, seconds: Number.NaN }))
       .toMatchObject({ tunes: 0, seconds: 0 });
+  });
+
+  it("keeps a colour that is one, and nothing else", () => {
+    expect(readPlayer({ id: "mina", color: 0xea86ad })?.color).toBe(0xea86ad);
+    expect(readPlayer({ id: "mina" })?.color).toBeNull();
+    expect(readPlayer({ id: "mina", color: -1 })?.color).toBeNull();
+    expect(readPlayer({ id: "mina", color: 0x1000000 })?.color).toBeNull();
+    expect(readPlayer({ id: "mina", color: "pink" })?.color).toBeNull();
   });
 
   it("drops a tune list that is not one, and a count that is not a count", () => {

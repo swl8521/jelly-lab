@@ -112,6 +112,17 @@ describe("a record", () => {
       .toEqual({ x: 1.23, y: -2, z: 3 });
   });
 
+  it("keeps the colour their jelly is painted, and only a real colour", () => {
+    const { players } = store();
+    players.claim("mina");
+
+    expect(players.read("mina").color).toBeNull();
+    expect(players.record("mina", { color: 0xea86ad })?.color).toBe(0xea86ad);
+    // Not a colour: the one on record stands.
+    expect(players.record("mina", { color: -1 })?.color).toBe(0xea86ad);
+    expect(players.record("mina", { color: 1.5 })?.color).toBe(0xea86ad);
+  });
+
   it("is nobody's until the id has been claimed", () => {
     const { players } = store();
 

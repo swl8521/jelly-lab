@@ -507,7 +507,7 @@ it("takes a client's id, and keeps nothing for a room that keeps no records", as
 
   // A room without a store is the room as it was: nobody has an id.
   expect(await (await fetch(`${plain}/api/shared/me`, { headers: { cookie } })).json())
-    .toEqual({ keeps: false, player: null, likes: {} });
+    .toEqual({ keeps: false, player: null, likes: {}, taken: false });
   expect((await fetch(`${plain}/api/shared/me`, {
     method: "POST",
     headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
@@ -527,7 +527,7 @@ it("remembers a player by the id they typed, and lets them rename themselves", a
   });
 
   expect(await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json())
-    .toEqual({ keeps: true, player: null, likes: {} });
+    .toEqual({ keeps: true, player: null, likes: {}, taken: false });
 
   const first = await (await claim("Mina")).json();
 
@@ -644,10 +644,65 @@ it("gives an id to the last place that claims it, and throws the other out", asy
   expect((await (await fetch(`${base}/api/shared/me`, { headers: { cookie: one } })).json()).player)
     .toBeNull();
 
+  // And it does not get another one by asking: a page finds out it has
+  // been thrown out when it next asks who it is, and in between it would
+  // notice its jelly gone and ask for a new one - which is a second jelly
+  // in the room for one player (the user's report).
+  const refused = await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie: one, "x-jelly-action": "jelly" },
+  });
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toEqual({ why: "taken" });
+  expect(world.countOwnedBy(tokenOne)).toBe(0);
+  // The room says so outright, so the page need not work it out.
+  expect(await (await fetch(`${base}/api/shared/me`, { headers: { cookie: one } })).json())
+    .toMatchObject({ player: null, taken: true });
+
+  // Saying who they are puts them back in - another id, or this one again.
+  await fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie: one, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "jun" }),
+  });
+  expect((await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie: one, "x-jelly-action": "jelly" },
+  })).status).toBe(204);
+
   // Asking again from the place that holds it is not a conflict with
   // itself: that is what a reloaded page does.
   expect((await claim(two)).status).toBe(200);
   expect(world.nameOf(tokenTwo)).toBe("mina");
+});
+
+it("paints a returning player's jelly the colour they had", async () => {
+  const players = records();
+  const world = new SharedWorld();
+  const base = await start({ players }, world);
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+  const token = cookie.slice(cookie.indexOf("=") + 1);
+
+  players.claim("mina");
+  players.record("mina", { at: above(20, 40, 1), color: 0xea86ad });
+
+  await fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  });
+
+  // The room put the jelly back and painted it before anybody saw it: an
+  // unpainted jelly follows the owner number, which is a different colour
+  // every visit (the user's report).
+  expect(world.snapshot().bodies[0].color).toBe(0xea86ad);
+  expect(world.countOwnedBy(token)).toBe(1);
+
+  // And a colour picked while playing goes on the record.
+  await fetch(`${base}/api/shared/color`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "color", "content-type": "application/json" },
+    body: JSON.stringify({ color: 0x7fc8d8 }),
+  });
+  expect(players.read("mina").color).toBe(0x7fc8d8);
 });
 
 it("draws the name over the jelly of whoever has said who they are", async () => {

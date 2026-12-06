@@ -27,6 +27,7 @@ export function createPlayers(options?: {
     rooms?: number;
     at?: { x: number; y: number; z: number } | null;
     code?: string;
+    color?: number;
     played?: string;
   }): PlayerRecord | null;
   mark(
