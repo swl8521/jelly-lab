@@ -10,9 +10,7 @@ import { connectShared, type ConnectionStatus } from "../shared/sharedTransport"
 import { CloseIcon } from "./CloseIcon";
 import { TestModeMenu } from "./TestModeMenu";
 import { JellyColorMenu } from "./JellyColorMenu";
-import {
-  readNotePreference, readSoundPreference, writeNotePreference, writeSoundPreference,
-} from "../audio/soundPreference";
+import { readNotePreference, writeNotePreference } from "../audio/soundPreference";
 import {
   type JellyShape, readShapePreference, writeShapePreference,
 } from "../objects/jellyShape";
@@ -441,25 +439,6 @@ const SoundIcon = memo(function SoundIcon({ on }: { on: boolean }) {
   </>;
 });
 
-/** A quaver, with a cross through it when the morsels are silent. */
-const NoteIcon = memo(function NoteIcon({ on }: { on: boolean }) {
-  return <>
-    <path d="M10 17.5V6l8-1.6v11" fill="none" strokeWidth="1.8" />
-    <circle cx="7.4" cy="17.6" r="2.6" stroke="none" />
-    <circle cx="15.4" cy="15.9" r="2.6" stroke="none" />
-    {!on && <path d="M3.5 20.5L20.5 3.5" fill="none" strokeWidth="1.8" />}
-  </>;
-});
-
-/** The crosshair every map app uses for "where I am". */
-const LocationIcon = memo(function LocationIcon() {
-  return <>
-    <circle cx="12" cy="12" r="4.2" fill="none" strokeWidth="1.8" />
-    <circle cx="12" cy="12" r="1.6" stroke="none" />
-    <path d="M12 2.4v3.4M12 18.2v3.4M2.4 12h3.4M18.2 12h3.4" fill="none" strokeWidth="1.8" />
-  </>;
-});
-
 /** A box or a ball: what a jelly is drawn as. */
 const ShapeIcon = memo(function ShapeIcon({ ball }: { ball: boolean }) {
   return ball
@@ -610,7 +589,6 @@ export default function SharedViewer() {
   const [notice, setNotice] = useState<string | null>(null);
   /** Each of these is said once a visit, and `null` is "not yet said". */
   const said = useRef({ controls: false, crowd: false });
-  const [soundOn, setSoundOn] = useState(readSoundPreference);
   const [notesOn, setNotesOn] = useState(readNotePreference);
   const [shape, setShape] = useState<JellyShape>(readShapePreference);
   /** Whether this room will lay out a test at all. Asked once. */
@@ -674,14 +652,6 @@ export default function SharedViewer() {
    * not a set of four, and the shoving loop adds the two together.
    */
   const stick = useRef<{ right: number; ahead: number } | null>(null);
-  /**
-   * Asks the room where this client's jelly is and goes there.
-   *
-   * Set up by the effect that owns the view reports, because that is what
-   * has to agree about where this page is looking. The button calls it when
-   * the jelly is not in the payload to be found locally.
-   */
-  const findJelly = useRef<(() => void) | null>(null);
 
   /** Which way the thumbstick is pushed, for the loop that shoves. */
   const steer = useCallback((way: { right: number; ahead: number } | null) => {
@@ -725,6 +695,10 @@ export default function SharedViewer() {
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
+    // The jelly's own wobble is the lab's noise, not the room's: the room
+    // has one switch and it is the morsel's note. The scene reads the
+    // shared preference when it starts, so it is told here.
+    manager.setSoundEnabled(false);
     // The room is played in a camera that holds the jelly in the middle of
     // the screen: turning and zooming are the player's, where the view
     // points is not.
@@ -998,8 +972,6 @@ export default function SharedViewer() {
         .finally(() => { asking = false; });
     };
 
-    findJelly.current = findMyJelly;
-
     const looking = window.setInterval(() => {
       // The camera is held on the jelly by the scene, every frame. What is
       // left here is telling the room where this client is - and asking it
@@ -1032,7 +1004,6 @@ export default function SharedViewer() {
       clearInterval(purse);
       clearInterval(looking);
       clearInterval(shoving);
-      findJelly.current = null;
       // Nothing is held once the page is gone. `held` is this ref's set,
       // taken when the effect ran, which is the one the loop was steering.
       held.clear();
@@ -1088,11 +1059,10 @@ export default function SharedViewer() {
   useEffect(() => {
     if (mine && !said.current.controls) {
       said.current.controls = true;
-      setNotice(
-        "이동 : 방향키 또는 WASD 또는 마우스, 점프 : 스페이스."
-        + " 터치 화면에서는 왼쪽 스틱을 끌어 그 방향으로 움직입니다."
-        + " 젤리를 마우스로 집어 끌 수도 있어요.",
-      );
+      // One line. It said four things in three sentences and sat over the
+      // room while it did; what a player needs on arrival is which keys
+      // move them (the user asked for it cut down to this).
+      setNotice("이동 : 방향키 or WASD or 터치 조작, 점프 : 스페이스");
       return;
     }
 
@@ -1216,24 +1186,16 @@ export default function SharedViewer() {
   }, []);
 
   // A tap and a dim for every button of the page, with the sound.
-  useButtonClicks(soundOn);
+  useButtonClicks(notesOn);
 
-  const goToMine = useCallback(() => {
-    const own = scene.current?.getOwnCentre();
-    if (own) scene.current?.moveViewTo(own);
-    else findJelly.current?.();
-  }, []);
-
-  const toggleSound = useCallback(() => {
-    const next = !soundOn;
-    setSoundOn(next);
-    writeSoundPreference(next);
-    scene.current?.setSoundEnabled(next);
-  }, [soundOn]);
-
-  // Apart from the jelly's own sound: one is the jelly wobbling and the
-  // other is a note for something eaten, and wanting one is no reason to
-  // want the other.
+  /**
+   * The room's one sound switch.
+   *
+   * It was two - the jelly's own wobble and the note a morsel sounds when
+   * it is eaten - and the wobble is gone from the room entirely (the user
+   * asked for the sound and its button both off). What is left is the note,
+   * and the click a button makes, under the one speaker.
+   */
   const toggleNotes = useCallback(() => {
     const next = !notesOn;
     setNotesOn(next);
@@ -1349,27 +1311,28 @@ export default function SharedViewer() {
         onPick={pickColor}
       />
     )}
-    {/* A room's code is its name: walk into the next one and this changes.
-        Down in the bottom left corner facing the connection light in the
-        other one, because the middle of the top is where the eye goes for
-        the room itself and a code is something to read when asked for it.
-        The word for what it is came off: a hash and five letters is the
-        shape of a room code and nothing else on this screen looks like
-        one. */}
-    <p className="hud-badge room-badge">{room?.code ? `#${room.code}` : "공유 방"}</p>
-    {room && (
-      <p
-        className="hud-badge count-badge"
-        aria-label={`현재 젤리 ${room.jellies}, 전체 젤리 ${room.all}`}
-      >
-        {/* Two numbers, because one of them was ambiguous: a page draws the
-            room it is standing in, so the count a player saw was never the
-            whole world's. The word they share is said once, in the label
-            that is read aloud - on screen the pill has to fit. */}
-        <span aria-hidden="true">현재 {room.jellies}</span>
-        <span className="count-all" aria-hidden="true">전체 {room.all}</span>
-      </p>
-    )}
+    {/* Where you are, in one pill: how many jellies are in this room, how
+        many are in the world, and which room it is.
+        
+        Three readings that answer the same question had been three pills in
+        three corners with a word apiece. The words are gone - two numbers
+        with a slash is a count, and a hash with five letters is a room
+        code, and nothing else on the screen looks like either. The words
+        stay in the label that is read aloud, where there is room for
+        them. */}
+    <p
+      className="hud-badge count-badge"
+      aria-label={room
+        ? `이 방의 젤리 ${room.jellies}, 전체 젤리 ${room.all}, 방 코드 ${room.code ?? "없음"}`
+        : "공유 방"}
+    >
+      {room ? <>
+        <span aria-hidden="true">{room.jellies} / {room.all}</span>
+        {room.code && (
+          <span className="count-code" aria-hidden="true">#{room.code}</span>
+        )}
+      </> : "공유 방"}
+    </p>
     {/* Money is what the room is played with, so the number stays on the
         screen - but what it buys is behind the purse in the rail rather
         than beside it. A pill is something to read and a square is
@@ -1452,22 +1415,16 @@ export default function SharedViewer() {
           <HistoryIcon />
         </IconButton>
       )}
-      {/* Muting is not about your jelly, so it is here before you have one.
-          Two switches, not one: the jelly's own wobble and the note a morsel
-          sounds when it is eaten are different noises for different reasons. */}
+      {/* One switch for everything the room makes a noise with, which is
+          now the note a morsel sounds when it is eaten and the click of a
+          button. Muting is not about your jelly, so it is here before you
+          have one. */}
       <IconButton
-        label={soundOn ? "젤리 소리 끄기" : "젤리 소리 켜기"}
-        disabled={false}
-        onPress={toggleSound}
-      >
-        <SoundIcon on={soundOn} />
-      </IconButton>
-      <IconButton
-        label={notesOn ? "먹이 소리 끄기" : "먹이 소리 켜기"}
+        label={notesOn ? "소리 끄기" : "소리 켜기"}
         disabled={false}
         onPress={toggleNotes}
       >
-        <NoteIcon on={notesOn} />
+        <SoundIcon on={notesOn} />
       </IconButton>
       {/* What a jelly is drawn as. Yours alone: the body is the same
           lattice either way, and nobody else's page is told. */}
@@ -1491,20 +1448,18 @@ export default function SharedViewer() {
           <PlayIcon />
         </IconButton>
       )}
-      {room && mine && (
-        <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
-          <LocationIcon />
-        </IconButton>
-      )}
     </div>
-    {/* Down here rather than over the room: a connection is something to
-        glance at, and the middle of the top is the room's own name. */}
-    <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
-      <span className="connection-dot" aria-hidden="true" />
-      {status.text}
-      {/* The socket is the ordinary way in, so only the fallback is named. */}
-      {status.tone === "live" && status.kind === "stream" && " · 텍스트 전송"}
-    </p>
+    {/* Only when something is wrong. "연결됨" was a pill saying that the
+        ordinary thing is happening, which is the one thing nobody needs
+        told (the user asked for it off) - but a page whose WebGL would not
+        start, or whose room has gone quiet, has to say so somewhere, and
+        the buttons going grey is not saying it. */}
+    {status.tone !== "live" && (
+      <p className={`hud-badge connection-badge is-${status.tone}`} role="status">
+        <span className="connection-dot" aria-hidden="true" />
+        {status.text}
+      </p>
+    )}
     {error && <p className="hud-badge error-badge" role="alert">{error}</p>}
     {popup === "notice" && (
       /* Said once, in the middle, with one way out of it. The panel that
@@ -1513,7 +1468,7 @@ export default function SharedViewer() {
       <div className="hud-badge first-notice" role="alertdialog" aria-label="안내">
         <p>{notice}</p>
         <div className="lab-actions">
-          <button type="button" onClick={() => setNotice(null)}>알겠어요</button>
+          <button type="button" onClick={() => setNotice(null)}>확인</button>
         </div>
       </div>
     )}

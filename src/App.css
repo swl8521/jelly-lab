@@ -442,27 +442,14 @@ button:not(:disabled):active {
   white-space: nowrap;
 }
 
-/* The room's code, in the bottom left corner facing the connection light in
-   the bottom right: two small readouts, one in each corner, with the stick
-   between them and the top left for the count. */
-.room-badge {
-  top: auto;
-  bottom: 30px;
-  left: 12px;
-  height: 28px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-}
 
-/* Not along the top at all: a connection is something to glance at when
-   something looks wrong, and it was taking the one place on the screen that
-   says where you are. Above the map's credit line, out of the way of the
-   buy bar in the middle. */
+
+/* Only up when something is wrong, in the bottom left corner where the
+   room's code used to stand on its own. */
 .connection-badge {
   top: auto;
   bottom: 30px;
-  right: 12px;
+  left: 12px;
   font-size: 11px;
   height: 28px;
 }
@@ -481,12 +468,15 @@ button:not(:disabled):active {
   left: 12px;
 }
 
-/* The world's count is the quieter of the two: a player stands in one room,
-   and that is the number they act on. */
-.count-all {
+/* The room's code after the count, behind a rule: one pill, two readings.
+   The numbers are what changes while you play and the code is what you
+   give somebody, so the code is the quieter of the two. */
+.count-code {
   padding-left: 0.5rem;
   border-left: 1px solid rgba(104, 120, 140, 0.3);
   color: #6b788c;
+  font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
 /* Every control on the screen, in one column down the right under the
