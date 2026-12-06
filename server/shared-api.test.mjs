@@ -507,7 +507,7 @@ it("takes a client's id, and keeps nothing for a room that keeps no records", as
 
   // A room without a store is the room as it was: nobody has an id.
   expect(await (await fetch(`${plain}/api/shared/me`, { headers: { cookie } })).json())
-    .toEqual({ keeps: false, player: null });
+    .toEqual({ keeps: false, player: null, likes: {} });
   expect((await fetch(`${plain}/api/shared/me`, {
     method: "POST",
     headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
@@ -527,7 +527,7 @@ it("remembers a player by the id they typed, and lets them rename themselves", a
   });
 
   expect(await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json())
-    .toEqual({ keeps: true, player: null });
+    .toEqual({ keeps: true, player: null, likes: {} });
 
   const first = await (await claim("Mina")).json();
 
@@ -559,6 +559,87 @@ it("remembers a player by the id they typed, and lets them rename themselves", a
   expect((await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json()).player)
     .toBeNull();
   expect(players.read("mina")).toMatchObject({ name: "젤리 왕", visits: 1 });
+});
+
+it("remembers which tunes a player has played, liked and starred", async () => {
+  const players = records();
+  const base = await start({ players });
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const claimed = await fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  });
+  expect(claimed.status).toBe(200);
+
+  // Laying a tune out is playing it, counted for that tune as well as in all.
+  await fetch(`${base}/api/shared/notes`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "notes", "content-type": "application/json" },
+    body: JSON.stringify({ lay: "ode" }),
+  });
+
+  const mark = (body, action = "tune") => fetch(`${base}/api/shared/tune`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  const liked = await mark({ tune: "ode", what: "liked", want: true });
+  expect(liked.status).toBe(200);
+  const said = await liked.json();
+
+  expect(said.player).toMatchObject({ tunes: 1, played: { ode: 1 }, liked: ["ode"] });
+  // How many players like each tune comes back with it: that is what the
+  // list on screen puts beside the heart.
+  expect(said.likes).toEqual({ ode: 1 });
+
+  expect((await (await mark({ tune: "ode", what: "starred", want: true })).json()).player)
+    .toMatchObject({ starred: ["ode"] });
+  expect((await (await mark({ tune: "ode", what: "liked", want: false })).json()).likes)
+    .toEqual({});
+
+  // A tune the room cannot play is not stored, and a mark that is not one
+  // is not a mark.
+  expect((await mark({ tune: "no-such-tune", what: "liked", want: true })).status).toBe(404);
+  expect((await mark({ tune: "ode", what: "loved", want: true })).status).toBe(400);
+  expect((await mark({ tune: "ode", what: "liked" })).status).toBe(400);
+  expect((await mark({ tune: "ode", what: "liked", want: true }, "nope")).status).toBe(403);
+});
+
+it("draws the name over the jelly of whoever has said who they are", async () => {
+  const players = records();
+  const world = new SharedWorld();
+  const base = await start({ players }, world);
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+  const token = cookie.slice(cookie.indexOf("=") + 1);
+
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+
+  // Nameless until they say: the room keeps no records of its own.
+  expect(world.snapshot().bodies[0].name).toBeUndefined();
+
+  await fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  });
+  expect(world.nameOf(token)).toBe("mina");
+  expect(world.snapshot().bodies[0].name).toBe("mina");
+
+  // Renaming moves the label; putting the id down takes it off.
+  await fetch(`${base}/api/shared/name`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "name", "content-type": "application/json" },
+    body: JSON.stringify({ name: "젤리 왕" }),
+  });
+  expect(world.snapshot().bodies[0].name).toBe("젤리 왕");
+
+  await fetch(`${base}/api/shared/me`, { method: "DELETE", headers: { cookie } });
+  expect(world.snapshot().bodies[0].name).toBeUndefined();
 });
 
 it("puts a returning player's jelly back where they left it", async () => {

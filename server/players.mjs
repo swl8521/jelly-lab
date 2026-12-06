@@ -24,6 +24,18 @@ const SAVE_AFTER_MS = 2_000;
 /** How many players one file keeps. Oldest-seen go first past this. */
 const MOST_PLAYERS = 20_000;
 
+/** What a tune's name looks like, so a stored key is one of them. */
+const TUNE_SHAPE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
+/**
+ * How many tunes one player's lists hold.
+ *
+ * A cap because these are written by whoever is asking: the room checks that
+ * a tune is one it knows before it stores it, but a cap is what keeps one
+ * player's row from growing past the file.
+ */
+const MOST_TUNES = 2_000;
+
 /**
  * The id as it is stored, or null if it is not one.
  *
@@ -72,7 +84,54 @@ function freshProfile(id, when) {
     rooms: 0,
     at: null,
     code: null,
+    /** How many times each tune has been played, by its name. */
+    played: {},
+    /** Tunes this player has said they like. The room counts them all up. */
+    liked: [],
+    /** Tunes this player keeps to hand. Theirs alone; nobody is counting. */
+    starred: [],
   };
+}
+
+/** A tune's name as it is stored, or null if it is not one. */
+export function tidyTune(value) {
+  if (typeof value !== "string") return null;
+
+  const name = value.trim().toLowerCase();
+
+  return TUNE_SHAPE.test(name) ? name : null;
+}
+
+/** A stored list of tune names, with anything that is not one dropped. */
+function asTunes(value) {
+  if (!Array.isArray(value)) return [];
+
+  const names = [];
+  for (const one of value) {
+    const name = tidyTune(one);
+    if (name !== null && !names.includes(name)) names.push(name);
+    if (names.length >= MOST_TUNES) break;
+  }
+
+  return names;
+}
+
+/** A stored count-per-tune, with anything that is not one dropped. */
+function asPlayed(value) {
+  if (!value || typeof value !== "object") return {};
+
+  const played = {};
+  let held = 0;
+  for (const [key, count] of Object.entries(value)) {
+    const name = tidyTune(key);
+    const times = Math.round(asNumber(count));
+    if (name === null || times <= 0) continue;
+
+    played[name] = times;
+    if (++held >= MOST_TUNES) break;
+  }
+
+  return played;
 }
 
 function asNumber(value, fallback = 0) {
@@ -114,6 +173,9 @@ function asProfile(id, value, when) {
     code: typeof value.code === "string" && /^[A-Z0-9]{5}$/.test(value.code)
       ? value.code
       : null,
+    played: asPlayed(value.played),
+    liked: asTunes(value.liked),
+    starred: asTunes(value.starred),
   };
 }
 
@@ -130,8 +192,26 @@ export function createPlayers(options = {}) {
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const byId = new Map();
 
+  /**
+   * How many players like each tune.
+   *
+   * Kept beside the rows rather than counted on every ask: the list on
+   * screen wants every tune's count at once, and walking twenty thousand
+   * rows for that is work nobody needs doing twice a second. Built from the
+   * rows at startup, and moved by one whenever somebody presses the heart.
+   */
+  const likesByTune = new Map();
+
   let saveTimer = null;
   let closed = false;
+
+  /** A row as callers get it: nothing of the store's own to mutate. */
+  const copyOf = (held) => ({
+    ...held,
+    played: { ...held.played },
+    liked: [...held.liked],
+    starred: [...held.starred],
+  });
 
   try {
     const read = JSON.parse(readFileSync(file, "utf8"));
@@ -142,6 +222,12 @@ export function createPlayers(options = {}) {
       if (id === null || byId.has(id)) continue;
 
       byId.set(id, asProfile(id, row, now()));
+    }
+
+    for (const held of byId.values()) {
+      for (const tune of held.liked) {
+        likesByTune.set(tune, (likesByTune.get(tune) ?? 0) + 1);
+      }
     }
   } catch {
     // Nothing stored yet, or nothing readable. Either way: start empty.
@@ -187,7 +273,16 @@ export function createPlayers(options = {}) {
 
     // Whoever has not been seen for longest goes first.
     const oldest = [...byId.values()].sort((a, b) => a.lastSeen - b.lastSeen);
-    for (const gone of oldest.slice(0, byId.size - MOST_PLAYERS)) byId.delete(gone.id);
+    for (const gone of oldest.slice(0, byId.size - MOST_PLAYERS)) {
+      byId.delete(gone.id);
+      // Their hearts go with them, or the tally would count rows that are
+      // no longer in the file.
+      for (const tune of gone.liked) {
+        const left = (likesByTune.get(tune) ?? 1) - 1;
+        if (left > 0) likesByTune.set(tune, left);
+        else likesByTune.delete(tune);
+      }
+    }
   }
 
   return {
@@ -203,7 +298,7 @@ export function createPlayers(options = {}) {
 
       const held = byId.get(id);
 
-      return held ? { ...held } : null;
+      return held ? copyOf(held) : null;
     },
 
     /**
@@ -226,7 +321,7 @@ export function createPlayers(options = {}) {
       forget();
       later();
 
-      return { ...held };
+      return copyOf(held);
     },
 
     /** Renames a player, or null for an id or a name that is not one. */
@@ -242,7 +337,7 @@ export function createPlayers(options = {}) {
       held.lastSeen = now();
       later();
 
-      return { ...held };
+      return copyOf(held);
     },
 
     /**
@@ -275,10 +370,61 @@ export function createPlayers(options = {}) {
 
       if (typeof patch.code === "string" && /^[A-Z0-9]{5}$/.test(patch.code)) held.code = patch.code;
 
+      // Which tune was played, as well as how many in all: the list on
+      // screen marks the ones this player has had out and how often.
+      const tune = tidyTune(patch.played);
+      if (tune !== null && (held.played[tune] !== undefined
+        || Object.keys(held.played).length < MOST_TUNES)) {
+        held.played[tune] = (held.played[tune] ?? 0) + 1;
+      }
+
       held.lastSeen = now();
       later();
 
-      return { ...held };
+      return copyOf(held);
+    },
+
+    /**
+     * Says whether this player likes a tune, or keeps it to hand.
+     *
+     * `want` is what it should become, so pressing the same heart twice
+     * from two tabs does not land on the opposite answer from the one that
+     * is drawn. Null for an id or a tune that is not one.
+     */
+    mark(value, tune, what, want) {
+      const id = tidyId(value);
+      const name = tidyTune(tune);
+      if (id === null || name === null) return null;
+      if (what !== "liked" && what !== "starred") return null;
+
+      const held = byId.get(id);
+      if (!held) return null;
+
+      const list = held[what];
+      const at = list.indexOf(name);
+
+      if (want && at < 0) {
+        if (list.length >= MOST_TUNES) return null;
+        list.push(name);
+        if (what === "liked") likesByTune.set(name, (likesByTune.get(name) ?? 0) + 1);
+      } else if (!want && at >= 0) {
+        list.splice(at, 1);
+        if (what === "liked") {
+          const left = (likesByTune.get(name) ?? 1) - 1;
+          if (left > 0) likesByTune.set(name, left);
+          else likesByTune.delete(name);
+        }
+      }
+
+      held.lastSeen = now();
+      later();
+
+      return copyOf(held);
+    },
+
+    /** How many players like each tune, by its name. */
+    likes() {
+      return Object.fromEntries(likesByTune);
     },
 
     /** Writes the file now, without waiting for the debounce. */

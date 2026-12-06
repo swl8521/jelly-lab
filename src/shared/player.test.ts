@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  NAME_MOST, playerLines, readPlayer, spellDay, spellSpan, tidyId, tidyName,
+  NAME_MOST, playerLines, readLikes, readPlayer, spellDay, spellSpan, tidyId,
+  tidyName,
 } from "./player";
 
 describe("the id a page checks before it asks the room", () => {
@@ -25,6 +26,7 @@ describe("a record as it arrives", () => {
     id: "mina", name: "젤리 왕", firstSeen: 1_700_000_000_000,
     lastSeen: 1_700_000_100_000, visits: 4, seconds: 3_720, tunes: 7,
     morsels: 120, rooms: 3, at: { x: 1, y: 2, z: 3 }, code: "AB12C",
+    played: { "fur-elise": 3 }, liked: ["fur-elise"], starred: ["gymnopedie-1"],
   };
 
   it("comes back as it was sent", () => {
@@ -50,6 +52,22 @@ describe("a record as it arrives", () => {
     expect(readPlayer({ ...whole, tunes: -4, seconds: Number.NaN }))
       .toMatchObject({ tunes: 0, seconds: 0 });
   });
+
+  it("drops a tune list that is not one, and a count that is not a count", () => {
+    expect(readPlayer({ id: "mina" }))
+      .toMatchObject({ played: {}, liked: [], starred: [] });
+    expect(readPlayer({
+      ...whole, played: { "fur-elise": 0, "x": "lots" }, liked: "fur-elise",
+    })).toMatchObject({ played: {}, liked: [] });
+  });
+});
+
+describe("the likes tally", () => {
+  it("keeps the counts and nothing else", () => {
+    expect(readLikes({ "fur-elise": 3, "x": 0, "y": "lots", "z": 1.4 }))
+      .toEqual({ "fur-elise": 3, z: 1 });
+    expect(readLikes(null)).toEqual({});
+  });
 });
 
 describe("what the panel says", () => {
@@ -72,6 +90,9 @@ describe("what the panel says", () => {
     const lines = playerLines(readPlayer({ id: "mina", tunes: 3, seconds: 90 })!);
 
     expect(lines.map((line) => line.label)).toContain("연주한 곡");
+    // 먹이가 아니라 음표를 모은다(사용자 요청).
+    expect(lines.map((line) => line.label)).toContain("수집한 음표");
+    expect(lines.map((line) => line.label)).not.toContain("먹은 먹이");
     expect(lines.every((line) => line.value.length > 0)).toBe(true);
     expect(lines.find((line) => line.label === "연주한 곡")?.value).toBe("3곡");
     expect(lines.find((line) => line.label === "접속 시간")?.value).toBe("1분");

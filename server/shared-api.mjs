@@ -489,7 +489,14 @@ export function createSharedApi(world, options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({ keeps: Boolean(players), player }));
+            .end(JSON.stringify({
+              keeps: Boolean(players),
+              player,
+              // How many players like each tune. Part of this answer rather
+              // than a route of its own: the page asks for it at the same
+              // moments and for the same panel.
+              likes: players ? players.likes() : {},
+            }));
           return true;
         }
 
@@ -499,6 +506,7 @@ export function createSharedApi(world, options = {}) {
           if (token) {
             idByToken.delete(token);
             countedByToken.delete(token);
+            world.setName?.(token, "");
           }
 
           response.writeHead(204, { "cache-control": "no-store" }).end();
@@ -531,6 +539,9 @@ export function createSharedApi(world, options = {}) {
           }
 
           idByToken.set(token, player.id);
+          // The name is drawn over their jellies, so the room has to know
+          // it: records are kept out here, and the room is told.
+          world.setName?.(token, player.name);
           // Count from here: whatever this client's jellies had eaten before
           // it said who it was belongs to nobody.
           countedByToken.set(token, { fed: world.fedBy?.(token) ?? 0 });
@@ -547,7 +558,7 @@ export function createSharedApi(world, options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({ keeps: true, player, back }));
+            .end(JSON.stringify({ keeps: true, player, back, likes: players.likes() }));
         });
 
         return true;
@@ -581,9 +592,72 @@ export function createSharedApi(world, options = {}) {
             return;
           }
 
+          world.setName?.(token, player.name);
+
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify({ keeps: true, player }));
+        });
+
+        return true;
+      }
+
+      /**
+       * 좋아요와 즐겨찾기: 한 곡에 대한 이 플레이어의 표시.
+       *
+       * A heart is counted across everybody, so the list can say which
+       * tunes a room likes; a star is this player's own shelf and nobody
+       * counts it. Both are sent as what the mark should become rather than
+       * as "toggle", so two tabs pressing the same heart do not land on the
+       * opposite answer from the one that is drawn.
+       */
+      if (path === "/api/shared/tune" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "tune")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        const id = players ? idByToken.get(token) : undefined;
+
+        if (!id) {
+          // Nobody to mark it for until this client has claimed an id.
+          response.writeHead(409, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const tune = value?.tune;
+          const what = value?.what;
+          const want = value?.want;
+
+          if (typeof tune !== "string" || (what !== "liked" && what !== "starred")
+            || typeof want !== "boolean") {
+            response.writeHead(400).end();
+            return;
+          }
+
+          // A tune the room does not know is not stored. Its own list is
+          // the only thing that says what a tune's name is, and a record
+          // full of names nobody can play is a record of typing mistakes.
+          if (world.knowsTest && !world.knowsTest(tune)) {
+            response.writeHead(404).end();
+            return;
+          }
+
+          const player = players.mark(id, tune, what, want);
+
+          if (!player) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ keeps: true, player, likes: players.likes() }));
         });
 
         return true;
@@ -909,7 +983,7 @@ export function createSharedApi(world, options = {}) {
           // laying it rather than on walking it to the end: nothing tells
           // the room that somebody finished.
           const id = players ? idByToken.get(token) : undefined;
-          if (laid > 0 && id) players.record(id, { tunesMore: 1 });
+          if (laid > 0 && id) players.record(id, { tunesMore: 1, played: lay });
 
           // A layout this room does not know. Said apart from a refusal:
           // the asking was allowed, the name was not one of them.

@@ -14,7 +14,7 @@ import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
  * it rather than reading the wrong fields, which is also why every length is
  * checked before it is used: these bytes come off the network.
  */
-export const SNAPSHOT_FORMAT = 5;
+export const SNAPSHOT_FORMAT = 6;
 
 /** One millimetre, the step a quantised coordinate moves in. */
 export const COORDINATE_STEP = 0.001;
@@ -65,8 +65,11 @@ export const HEADER_SIZE = 32;
 /** Header, then the body and piece counts. */
 export const FIXED_SIZE = 36;
 
-/** Per body, everything but its id and its particles. */
-export const BODY_SIZE = 28;
+/** Per body, everything but its id, its name and its particles. */
+export const BODY_SIZE = 29;
+
+/** The most bytes a name may take, which is what a length byte can hold. */
+const NAME_BYTES = 255;
 
 /** Per morsel: its number, where it lies, and what it is worth. */
 export const PIECE_SIZE = 18;
@@ -80,7 +83,9 @@ function sizeOf(snapshot: SharedSnapshot): number {
   if (snapshot.all !== undefined) size += 2;
 
   for (const body of snapshot.bodies) {
-    size += BODY_SIZE + new TextEncoder().encode(body.id).length + body.positions.length * 2;
+    size += BODY_SIZE + new TextEncoder().encode(body.id).length
+      + (body.name === undefined ? 0 : new TextEncoder().encode(body.name).length)
+      + body.positions.length * 2;
   }
 
   return size + snapshot.pieces.length * PIECE_SIZE;
@@ -140,6 +145,14 @@ export function encodeSnapshot(snapshot: SharedSnapshot): Uint8Array {
     u32(body.color ?? 0);
     f32(body.scale);
     u16(body.fed);
+    // What to call its owner, if they have said. A length of zero is a
+    // jelly nobody has named, which is most of them: one byte, no name.
+    const name = body.name === undefined
+      ? new Uint8Array(0)
+      : new TextEncoder().encode(body.name).subarray(0, NAME_BYTES);
+    u8(name.length);
+    bytes.set(name, at);
+    at += name.length;
 
     const origin = originOf(body.positions);
     u16(body.positions.length / 3);
@@ -241,12 +254,29 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
     }
     at += idLength;
 
-    if (!left(27)) return null;
+    // Owner, whether it is painted and what with, how big, how fed.
+    if (!left(13)) return null;
     const owner = view.getUint16(at, true); at += 2;
     const painted = view.getUint8(at) !== 0; at += 1;
     const color = view.getUint32(at, true); at += 4;
     const scale = view.getFloat32(at, true); at += 4;
     const fed = view.getUint16(at, true); at += 2;
+
+    if (!left(1)) return null;
+    const nameLength = view.getUint8(at); at += 1;
+    if (!left(nameLength)) return null;
+
+    let name: string | undefined;
+    if (nameLength > 0) {
+      try {
+        name = decoder.decode(bytes.subarray(at, at + nameLength));
+      } catch {
+        return null;
+      }
+    }
+    at += nameLength;
+
+    if (!left(14)) return null;
     const particles = view.getUint16(at, true); at += 2;
     const origin = [
       view.getFloat32(at, true),
@@ -262,7 +292,10 @@ export function decodeSnapshot(bytes: Uint8Array): SharedSnapshot | null {
       at += 2;
     }
 
-    bodies.push({ id, owner, color: painted ? color : null, positions, scale, fed });
+    bodies.push({
+      id, owner, color: painted ? color : null, positions, scale, fed,
+      ...(name === undefined ? {} : { name }),
+    });
   }
 
   if (!left(2)) return null;

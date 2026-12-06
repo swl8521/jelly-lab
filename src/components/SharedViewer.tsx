@@ -16,9 +16,19 @@ import { notesEaten } from "../shared/eaten";
 import { MAP_CREDIT } from "../world/moon";
 import { useButtonClicks } from "./useButtonClicks";
 import {
-  ID_RULE, NAME_MOST, playerLines, readPlayer, tidyId, tidyName,
+  ID_RULE, NAME_MOST, playerLines, readLikes, readPlayer, tidyId, tidyName,
   type PlayerRecord,
 } from "../shared/player";
+
+/**
+ * Nothing played, nothing marked.
+ *
+ * Shared constants rather than `{}` and `[]` written in the markup: the
+ * menu is memoised, and a fresh empty object every render would be a new
+ * prop every render.
+ */
+const EMPTY_PLAYED: Record<string, number> = {};
+const EMPTY_TUNES: readonly string[] = [];
 
 /** Where the browser keeps this player's id between visits. */
 const ID_KEPT = "jelly-player-id";
@@ -759,6 +769,14 @@ export default function SharedViewer() {
   const [player, setPlayer] = useState<PlayerRecord | null>(null);
   /** Whether this room keeps records at all. An older one does not. */
   const [keeps, setKeeps] = useState(false);
+  /**
+   * How many players like each tune, by its name.
+   *
+   * Everybody's, not just this page's: a heart beside a tune is the room
+   * saying which tunes it likes, and that is the part worth showing to
+   * somebody picking one out of three hundred.
+   */
+  const [likes, setLikes] = useState<Record<string, number>>({});
   const [meOpen, setMeOpen] = useState(false);
   const [meBusy, setMeBusy] = useState(false);
   /**
@@ -1299,6 +1317,7 @@ export default function SharedViewer() {
       }
 
       const said: unknown = await response.json().catch(() => null);
+      setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
       const got = readPlayer((said as { player?: unknown } | null)?.player);
       if (!got) return;
 
@@ -1342,6 +1361,35 @@ export default function SharedViewer() {
     }
   }, []);
 
+  /**
+   * 좋아요나 즐겨찾기를 켜고 끈다.
+   *
+   * What the mark should become rather than "toggle", so two tabs pressing
+   * the same heart do not land on the opposite answer from the one drawn.
+   * The room sends back both this player's lists and everybody's tally, so
+   * the count beside the heart is right without asking again.
+   */
+  const markTune = useCallback(async (
+    tune: string, what: "liked" | "starred", want: boolean,
+  ) => {
+    sentAt.when = Date.now();
+    try {
+      const response = await fetch("/api/shared/tune", {
+        method: "POST",
+        headers: { "x-jelly-action": "tune", "content-type": "application/json" },
+        body: JSON.stringify({ tune, what, want }),
+      });
+      if (!response.ok) return;
+
+      const said: unknown = await response.json().catch(() => null);
+      setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
+      const got = readPlayer((said as { player?: unknown } | null)?.player);
+      if (got) setPlayer(got);
+    } catch {
+      // A mark that did not land is a mark the next answer will correct.
+    }
+  }, []);
+
   /** Puts the id down. The records stay; they belong to the id. */
   const dropId = useCallback(() => {
     try { window.localStorage.removeItem(ID_KEPT); } catch { /* 이미 없으면 그걸로 됐다 */ }
@@ -1352,6 +1400,12 @@ export default function SharedViewer() {
   /** The same three, as the card wants them: nothing awaited. */
   const onClaim = useCallback((id: string) => { void claimId(id); }, [claimId]);
   const onRename = useCallback((name: string) => { void renameMe(name); }, [renameMe]);
+  const onMark = useCallback(
+    (tune: string, what: "liked" | "starred", want: boolean) => {
+      void markTune(tune, what, want);
+    },
+    [markTune],
+  );
 
   /**
    * Says who this page is, before it asks for a jelly.
@@ -1379,6 +1433,7 @@ export default function SharedViewer() {
         const said: unknown = await response.json().catch(() => null);
         if (gone) return;
         setKeeps(Boolean((said as { keeps?: unknown } | null)?.keeps));
+        setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
         const got = readPlayer((said as { player?: unknown } | null)?.player);
         if (got) setPlayer(got);
       } finally {
@@ -1407,6 +1462,7 @@ export default function SharedViewer() {
       void fetch("/api/shared/me")
         .then((response) => (response.ok ? response.json() : null))
         .then((said: unknown) => {
+          setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
           const got = readPlayer((said as { player?: unknown } | null)?.player);
           if (got) setPlayer(got);
         })
@@ -1553,7 +1609,13 @@ export default function SharedViewer() {
         laid={testLaid}
         back={testBack}
         disabled={!connected}
+        played={player?.played ?? EMPTY_PLAYED}
+        liked={player?.liked ?? EMPTY_TUNES}
+        starred={player?.starred ?? EMPTY_TUNES}
+        likes={likes}
+        canMark={player !== null}
         onLay={layTest}
+        onMark={onMark}
         onEnd={endTest}
         onClose={closeTest}
       />

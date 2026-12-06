@@ -265,6 +265,55 @@ button:not(:disabled):active {
 .test-choice-name { font-size: 13px; font-weight: 600; }
 .test-choice-size { color: #9a8f96; font-size: 11px; }
 
+/* 전에 꺼내 본 곡. 삼백 곡이 넘는 목록에서 "해본 것"을 찾을 수 있게
+   표시한다(사용자 요청). */
+.test-choice.is-played { border-color: #d8c3d0; }
+.test-choice.is-played .test-choice-name::before {
+  content: "· ";
+  color: #b07a99;
+}
+.test-choice-played { color: #a77d94; font-weight: 650; }
+.test-choice-hearts { color: #c08098; }
+
+/* 좋아요와 즐겨찾기: 줄을 누르면 곡이 깔리니, 표시는 따로 눌러야 한다. */
+.test-menu-list li {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.test-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  justify-content: center;
+}
+
+.test-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #e6dfe4;
+  border-radius: 9px;
+  background: #fff;
+  color: #c2b5bd;
+  cursor: pointer;
+}
+
+.test-mark svg { width: 18px; height: 18px; }
+.test-mark:hover { background: #faf6f9; }
+.test-mark.is-on { border-color: #d8b6c8; color: #b4537c; }
+
+.test-switches {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .test-end {
   width: 100%;
   padding: 9px 12px;

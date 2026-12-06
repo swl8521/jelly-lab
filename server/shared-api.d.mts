@@ -14,6 +14,12 @@ export interface PlayerRecord {
   rooms: number;
   at: { x: number; y: number; z: number } | null;
   code: string | null;
+  /** How many times this player has played each tune, by its name. */
+  played: Record<string, number>;
+  /** Tunes they said they like. Counted across everybody. */
+  liked: string[];
+  /** Tunes they keep to hand. Theirs alone. */
+  starred: string[];
 }
 
 export function createSharedApi(
@@ -50,6 +56,13 @@ export function createSharedApi(
      * Optional: a room without it keeps nobody's tally.
      */
     fedBy?(token: string): number;
+    /**
+     * Says what to call this client, for the name drawn over its jellies.
+     * An empty name forgets it. Optional: an older room draws no names.
+     */
+    setName?(token: string, name: string): boolean;
+    /** Whether this room knows a layout by this name. Optional, as above. */
+    knowsTest?(what: string): boolean;
     removeJellies(token: string): number;
     beginGrab(
       token: string,
@@ -141,7 +154,16 @@ export function createSharedApi(
         rooms?: number;
         at?: { x: number; y: number; z: number } | null;
         code?: string;
+        /** Which tune was played, counted for that tune as well as in all. */
+        played?: string;
       }): PlayerRecord | null;
+      mark(
+        id: unknown,
+        tune: unknown,
+        what: "liked" | "starred",
+        want: boolean,
+      ): PlayerRecord | null;
+      likes(): Record<string, number>;
     };
   },
 ): {

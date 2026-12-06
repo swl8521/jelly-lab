@@ -44,6 +44,30 @@ describe("a snapshot as bytes", () => {
     expect(copy.bodies.map((body) => body.fed)).toEqual(original.bodies.map((body) => body.fed));
   });
 
+  it("carries the name over the jelly, and nothing where there is none", () => {
+    const world = room();
+    world.setName("mine", "젤리 왕");
+
+    const original = world.snapshot(1);
+    const copy = round(original);
+
+    expect(isSharedSnapshot(copy)).toBe(true);
+    expect(copy.bodies.map((body) => body.name))
+      .toEqual(original.bodies.map((body) => body.name));
+    // One of the two said who they are; the other is a stranger and is
+    // drawn without a label.
+    expect(copy.bodies.filter((body) => body.name === "젤리 왕")).toHaveLength(1);
+    expect(copy.bodies.filter((body) => body.name === undefined)).toHaveLength(1);
+
+    // A name of the wrong sort is not drawn over anybody's jelly.
+    expect(isSharedSnapshot({
+      ...copy, bodies: [{ ...copy.bodies[0], name: "" }],
+    })).toBe(false);
+    expect(isSharedSnapshot({
+      ...copy, bodies: [{ ...copy.bodies[0], name: "가".repeat(25) }],
+    })).toBe(false);
+  });
+
   it("keeps every coordinate within a millimetre", () => {
     const original = room().snapshot();
     const copy = round(original);
@@ -217,7 +241,7 @@ it("carries the room's own code, and refuses a message from a newer format", () 
   expect(isSharedSnapshot({ ...sent, code: "ABCDEF" })).toBe(false);
 
   // The format moved, so a viewer from before it refuses these bytes.
-  expect(SNAPSHOT_FORMAT).toBe(5);
+  expect(SNAPSHOT_FORMAT).toBe(6);
   const bytes = encodeSnapshot(sent);
   bytes[0] = SNAPSHOT_FORMAT + 1;
   expect(decodeSnapshot(bytes)).toBeNull();

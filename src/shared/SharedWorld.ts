@@ -52,6 +52,8 @@ export interface SharedBodySnapshot {
   scale: number;
   /** Coins this jelly has earned by eating, over its life. */
   fed: number;
+  /** What to call its owner, drawn over the jelly. Absent for a stranger. */
+  name?: string;
 }
 
 export interface SharedSnapshot {
@@ -370,6 +372,15 @@ export class SharedWorld {
   /** What each jelly has earned in its life, so the viewer can show it. */
   private readonly earnedByBody = new Map<string, number>();
   /**
+   * What each client is called, for the name drawn over its jellies.
+   *
+   * The room does not keep records - whoever runs it does (`server/
+   * players.mjs`) - so this is told to the room rather than looked up: a
+   * client that has claimed an id has its name set, and one that has not is
+   * nameless and is drawn without a label.
+   */
+  private readonly nameByClient = new Map<string, string>();
+  /**
    * The rooms somebody is watching, or null while the room has never been
    * told.
    *
@@ -669,6 +680,45 @@ export class SharedWorld {
     return fed;
   }
 
+  /**
+   * Says what to call this client, or forgets the name for an empty one.
+   *
+   * Capped and stripped of control characters here as well as where it is
+   * stored: this goes in a payload everybody in the room reads, and a name
+   * that is a page long would push the rest of the message off.
+   */
+  setName(token: string, name: string): boolean {
+    // Control characters out by code rather than by a character class: a
+    // regular expression that holds them is one nobody can read, and the
+    // linter will not have it either.
+    const tidy = [...name]
+      .map((letter) => {
+        const code = letter.codePointAt(0) ?? 0;
+        return code < 0x20 || code === 0x7f ? " " : letter;
+      })
+      .join("")
+      .trim()
+      .slice(0, 24);
+
+    if (tidy.length === 0) {
+      this.nameByClient.delete(token);
+      return false;
+    }
+
+    this.nameByClient.set(token, tidy);
+    return true;
+  }
+
+  /** What this client is called, or null for one that has not said. */
+  nameOf(token: string): string | null {
+    return this.nameByClient.get(token) ?? null;
+  }
+
+  /** Whether this room knows a layout by this name. */
+  knowsTest(what: string): boolean {
+    return what === KEYBOARD_LAYOUT || tuneById(what) !== null;
+  }
+
   /** Adds a jelly for this token. Null when the room or the client is full. */
   addJelly(token: string): string | null {
     if (this.countOwnedBy(token) >= JELLIES_PER_CLIENT) return null;
@@ -708,6 +758,7 @@ export class SharedWorld {
     const removed = this.removeJellies(token);
 
     this.clearView(token);
+    this.nameByClient.delete(token);
     this.speedUsedByClient.delete(token);
     this.chosenByClient.delete(token);
     this.visitedByClient.delete(token);
@@ -1720,6 +1771,12 @@ export class SharedWorld {
           scale: this.growth.scaleOf(body.bodyId),
           // What this jelly has earned, now that eating is earning.
           fed: this.earnedByBody.get(body.bodyId) ?? 0,
+          // What to call whoever owns it, where they have said. Left out
+          // rather than sent empty: most of a room's jellies have no name,
+          // and an absent field is a byte instead of a field.
+          ...(owner !== undefined && this.nameByClient.has(owner)
+            ? { name: this.nameByClient.get(owner) }
+            : {}),
         },
       };
     });
@@ -1795,7 +1852,9 @@ function isBody(value: unknown, limit: number): value is SharedBodySnapshot {
  && Array.isArray(body.positions) && body.positions.length === 192
  && body.positions.every((n) => Number.isFinite(n) && Math.abs(n) < limit)
  && Number.isFinite(body.scale) && body.scale >= 1 && body.scale <= 16
- && Number.isSafeInteger(body.fed) && body.fed >= 0;
+ && Number.isSafeInteger(body.fed) && body.fed >= 0
+ && (body.name === undefined
+ || (typeof body.name === "string" && body.name.length > 0 && body.name.length <= 24));
 }
 
 function isPiece(value: unknown, limit: number): value is JellyPiece {

@@ -23,6 +23,12 @@ export interface PlayerRecord {
   rooms: number;
   at: { x: number; y: number; z: number } | null;
   code: string | null;
+  /** How many times this player has played each tune, by its name. */
+  played: Record<string, number>;
+  /** Tunes they said they like. Counted across everybody. */
+  liked: string[];
+  /** Tunes they keep to hand. Theirs alone; nobody is counting. */
+  starred: string[];
 }
 
 /** 아이디 규칙을 사람이 읽는 말로. */
@@ -62,6 +68,18 @@ export function readPlayer(value: unknown): PlayerRecord | null {
     ? Math.max(0, Math.round(one))
     : 0);
 
+  const tunes = (one: unknown): string[] => (Array.isArray(one)
+    ? one.filter((name): name is string => typeof name === "string" && name.length > 0)
+    : []);
+
+  const played: Record<string, number> = {};
+  if (row.played && typeof row.played === "object") {
+    for (const [name, times] of Object.entries(row.played as Record<string, unknown>)) {
+      const count = typeof times === "number" && Number.isFinite(times) ? Math.round(times) : 0;
+      if (count > 0) played[name] = count;
+    }
+  }
+
   const place = row.at as { x?: unknown; y?: unknown; z?: unknown } | null | undefined;
   const at = place
     && typeof place.x === "number" && typeof place.y === "number" && typeof place.z === "number"
@@ -80,7 +98,23 @@ export function readPlayer(value: unknown): PlayerRecord | null {
     rooms: count(row.rooms),
     at,
     code: typeof row.code === "string" && /^[A-Z0-9]{5}$/.test(row.code) ? row.code : null,
+    played,
+    liked: tunes(row.liked),
+    starred: tunes(row.starred),
   };
+}
+
+/** How many players like each tune, as it arrives beside the record. */
+export function readLikes(value: unknown): Record<string, number> {
+  if (typeof value !== "object" || value === null) return {};
+
+  const likes: Record<string, number> = {};
+  for (const [name, count] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) continue;
+    likes[name] = Math.round(count);
+  }
+
+  return likes;
 }
 
 /**
@@ -123,10 +157,14 @@ export function spellDay(at: number): string {
 export function playerLines(player: PlayerRecord): { label: string; value: string }[] {
   return [
     { label: "연주한 곡", value: `${player.tunes}곡` },
-    { label: "먹은 먹이", value: `${player.morsels}개` },
+    // 먹이가 아니라 음표를 모은다 - 먹이는 울리는 음 하나이고,
+    // 모인 것은 그 음들이다(사용자 요청).
+    { label: "수집한 음표", value: `${player.morsels}개` },
     { label: "다녀온 방", value: `${player.rooms}곳` },
     { label: "접속 시간", value: spellSpan(player.seconds) },
     { label: "접속 횟수", value: `${player.visits}번` },
+    { label: "좋아한 곡", value: `${player.liked.length}곡` },
+    { label: "즐겨찾기", value: `${player.starred.length}곡` },
     { label: "처음 온 날", value: spellDay(player.firstSeen) },
     { label: "마지막 위치", value: player.code ? `#${player.code}` : "-" },
   ];

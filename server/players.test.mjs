@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { createPlayers, tidyId, tidyName } from "./players.mjs";
+import { createPlayers, tidyId, tidyName, tidyTune } from "./players.mjs";
 
 function store(extra = {}) {
   const folder = mkdtempSync(join(tmpdir(), "jelly-players-"));
@@ -117,6 +117,95 @@ describe("a record", () => {
 
     expect(players.record("mina", { tunesMore: 1 })).toBeNull();
     expect(players.rename("mina", "젤리 왕")).toBeNull();
+  });
+});
+
+describe("tunes", () => {
+  it("knows a tune's name from something that is not one", () => {
+    expect(tidyTune("Fur-Elise")).toBe("fur-elise");
+    expect(tidyTune("fur elise")).toBeNull();
+    expect(tidyTune("-fur")).toBeNull();
+    expect(tidyTune(7)).toBeNull();
+  });
+
+  it("counts each tune this player has played, as well as how many in all", () => {
+    const { players } = store();
+    players.claim("mina");
+
+    players.record("mina", { tunesMore: 1, played: "Fur-Elise" });
+    players.record("mina", { tunesMore: 1, played: "fur-elise" });
+    const after = players.record("mina", { tunesMore: 1, played: "gymnopedie-1" });
+
+    expect(after).toMatchObject({
+      tunes: 3, played: { "fur-elise": 2, "gymnopedie-1": 1 },
+    });
+  });
+
+  it("holds a heart and a star, and counts the hearts across everybody", () => {
+    const { players } = store();
+    players.claim("mina");
+    players.claim("jun");
+
+    expect(players.mark("mina", "fur-elise", "liked", true)?.liked).toEqual(["fur-elise"]);
+    expect(players.mark("jun", "fur-elise", "liked", true)?.liked).toEqual(["fur-elise"]);
+    expect(players.mark("mina", "fur-elise", "starred", true)?.starred)
+      .toEqual(["fur-elise"]);
+
+    // A star is this player's own shelf; nobody counts it.
+    expect(players.likes()).toEqual({ "fur-elise": 2 });
+
+    // Pressing it again says the same thing rather than the opposite: the
+    // mark is sent as what it should become.
+    expect(players.mark("mina", "fur-elise", "liked", true)?.liked).toEqual(["fur-elise"]);
+    expect(players.likes()).toEqual({ "fur-elise": 2 });
+
+    // And taken away, the tally comes back down - to nothing at all rather
+    // than to a tune everybody has stopped liking.
+    expect(players.mark("mina", "fur-elise", "liked", false)?.liked).toEqual([]);
+    expect(players.likes()).toEqual({ "fur-elise": 1 });
+    players.mark("jun", "fur-elise", "liked", false);
+    expect(players.likes()).toEqual({});
+  });
+
+  it("refuses a mark that is not one, and an id nobody has claimed", () => {
+    const { players } = store();
+    players.claim("mina");
+
+    expect(players.mark("mina", "fur elise", "liked", true)).toBeNull();
+    expect(players.mark("mina", "fur-elise", "loved", true)).toBeNull();
+    expect(players.mark("nobody", "fur-elise", "liked", true)).toBeNull();
+  });
+
+  it("reads the lists back from the file, tally and all", () => {
+    const { file, players } = store();
+    players.claim("mina");
+    players.record("mina", { played: "fur-elise" });
+    players.mark("mina", "fur-elise", "liked", true);
+    players.mark("mina", "gymnopedie-1", "starred", true);
+    players.save();
+
+    const again = createPlayers({ file });
+
+    expect(again.read("mina")).toMatchObject({
+      played: { "fur-elise": 1 },
+      liked: ["fur-elise"],
+      starred: ["gymnopedie-1"],
+    });
+    expect(again.likes()).toEqual({ "fur-elise": 1 });
+  });
+
+  it("hands out copies, so a caller cannot write into the store", () => {
+    const { players } = store();
+    players.claim("mina");
+    players.mark("mina", "fur-elise", "liked", true);
+
+    const mine = players.read("mina");
+    mine.liked.push("not-a-tune");
+    mine.played["not-a-tune"] = 99;
+
+    expect(players.read("mina")).toMatchObject({
+      liked: ["fur-elise"], played: {},
+    });
   });
 });
 

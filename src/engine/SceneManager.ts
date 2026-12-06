@@ -12,6 +12,7 @@ import { deriveAttenuation } from "../objects/colorPreview";
 import { ParticleColorField } from "../objects/ParticleColorField";
 import { PieceVisualizer } from "../objects/PieceVisualizer";
 import { NoteLabels } from "../objects/NoteLabels";
+import { JellyNames } from "../objects/JellyNames";
 import type { EatenMorsel } from "../shared/eaten";
 import { RoundGround, basisAt } from "./RoundGround";
 import { aimOrbitAxis } from "./orbitAxis";
@@ -116,6 +117,7 @@ export class SceneManager {
     this.enterRoom();
     this.growth.clear();
     this.noteLabels.clear();
+    this.jellyNames.clear();
     this.pieces.clear();
     this.pieceVisualizer.update(this.pieces.pieces);
 
@@ -200,6 +202,14 @@ export class SceneManager {
       this.sharedScaleByBody.set(local, body.scale);
     });
 
+    /** Where each named jelly is, for the label that floats over it. */
+    const named: {
+      id: string;
+      name?: string;
+      scale: number;
+      centre: { x: number; y: number; z: number };
+    }[] = [];
+
     bodies.forEach((body, index) => {
       const particles = this.bodies[index]?.lattice.getParticles();
       if (!particles) return;
@@ -211,7 +221,30 @@ export class SceneManager {
           body.positions[i * 3 + 2],
         );
       });
+
+      // From the positions that were just written rather than from the
+      // mesh: the mesh is rebuilt once a physics step, and a name that
+      // lags the jelly it names reads as a name stuck to the ground.
+      if (body.name === undefined) return;
+
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let i = 0; i < body.positions.length; i += 3) {
+        x += body.positions[i];
+        y += body.positions[i + 1];
+        z += body.positions[i + 2];
+      }
+      const counted = body.positions.length / 3;
+      named.push({
+        id: body.id,
+        name: body.name,
+        scale: body.scale,
+        centre: { x: x / counted, y: y / counted, z: z / counted },
+      });
     });
+
+    this.jellyNames.place(named);
 
     this.physicsStep++;
   }
@@ -271,6 +304,8 @@ export class SceneManager {
   private readonly deformation = new DeformationMeter();
   /** The note names printed where morsels were eaten. */
   private readonly noteLabels = new NoteLabels();
+  /** The nicknames drawn over the jellies of whoever has claimed an id. */
+  private readonly jellyNames = new JellyNames();
   /** Sizes the room reported, so a grown jelly answers lower when touched. */
   private readonly sharedScaleByBody = new Map<string, number>();
   /**
@@ -436,6 +471,7 @@ export class SceneManager {
     this.pieceVisualizer = new PieceVisualizer(this.pieces.radius);
     this.scene.add(this.pieceVisualizer.mesh);
     this.scene.add(this.noteLabels.group);
+    this.scene.add(this.jellyNames.group);
     this.pieces.refill();
     this.pieceVisualizer.update(this.pieces.pieces);
 
@@ -1037,6 +1073,7 @@ export class SceneManager {
     for (const visualizer of this.particleVisualizers) visualizer.dispose();
     this.pieceVisualizer.dispose();
     this.noteLabels.dispose();
+    this.jellyNames.dispose();
     this.roundGround?.dispose();
     this.sound.dispose();
     this.piano?.dispose();
