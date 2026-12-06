@@ -26,6 +26,18 @@ import type { SharedSnapshot } from "./SharedWorld";
 /** The furthest a morsel can be from a jelly and still be one it ate, in units. */
 export const EATING_REACH = 8;
 
+/**
+ * The reach used on the tick a jelly walks into the next room.
+ *
+ * Inside `ROOM_OVERLAP`, and that is the whole of the reasoning. A payload
+ * carries one room's floor and three units past it, so crossing drops every
+ * morsel more than three units back - and the jelly is at the boundary as
+ * it crosses, so anything dropped that way is at least about three units
+ * behind it. Two units cannot reach that far, and a morsel being eaten is
+ * all but under the jelly.
+ */
+export const CROSSING_REACH = 2;
+
 export interface EatenMorsel {
   readonly note: number;
   readonly tier: number;
@@ -81,13 +93,19 @@ export function notesEaten(
   // compared across it.
   if (!before || before.epoch !== after.epoch) return [];
 
-  // Nor can it be compared across a move between rooms. A payload carries
-  // one room's floor and three units past it, so the tick a player walks
-  // into the next room every morsel behind them goes missing at once - and
-  // any of those within reach would be read as the one that was eaten, and
-  // sound a note that belongs to a morsel still lying there. A note lost at
-  // the boundary is better than the wrong note sounded there.
-  if (before.code !== after.code) return [];
+  // A move between rooms is compared at arm's length instead of not at all.
+  // A payload carries one room's floor and three units past it, so the tick
+  // a player walks into the next room every morsel further back goes
+  // missing at once, and one of those read as the morsel eaten would sound
+  // a note belonging to food still lying there.
+  //
+  // This used to drop the whole tick for that reason, and with it the note
+  // for a morsel lying on the boundary - which is where the tick ends for
+  // anybody walking a tune across one, so those notes were silent (the
+  // user's report: "구역 경계에 먹이 놓인 경우 ... 소리 발생이 안됨"). What
+  // the dropped morsels have in common is that they are at least an overlap
+  // behind the jelly, so the fix is to look no further than inside it.
+  const far = before.code === after.code ? reach : Math.min(reach, CROSSING_REACH);
 
   const standing = new Set(after.pieces.map((piece) => piece.id));
   const gone = new Map<number, JellyPiece>();
@@ -123,7 +141,7 @@ export function notesEaten(
           piece.x - middle.x, piece.y - middle.y, piece.z - middle.z,
         ),
       }))
-      .filter(({ away }) => away <= reach)
+      .filter(({ away }) => away <= far)
       .sort((a, b) => a.away - b.away);
 
     let left = owed;

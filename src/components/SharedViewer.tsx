@@ -134,7 +134,7 @@ const VisitedRooms = memo(function VisitedRooms(
     {/* The column label, not a sentence about the buttons under it. It
         held the price until the trip became free; what is left is what the
         buttons do. */}
-    <p className="visited-note">바로이동</p>
+    <p className="visited-note">{total > 0 ? "바로이동" : "아직 다녀온 방이 없어요."}</p>
     <ol className="visited-list">
       {rooms.map((room) => (
         <li key={room.code}>
@@ -409,13 +409,12 @@ const DialsIcon = memo(function DialsIcon() {
   </>;
 });
 
-/** A note over a line: a tune laid along the ground. */
+/** A pair of quavers: the tune this lays. */
 const PlayIcon = memo(function PlayIcon() {
   return <>
-    <path d="M10 15V5.6l7-1.4V13" fill="none" strokeWidth="1.8" />
-    <circle cx="7.6" cy="15.2" r="2.4" stroke="none" />
-    <circle cx="14.6" cy="13.6" r="2.4" stroke="none" />
-    <path d="M3.5 20.5h17" fill="none" strokeWidth="1.8" />
+    <path d="M10 17.5V6l8-1.6v11" fill="none" strokeWidth="1.8" />
+    <circle cx="7.4" cy="17.6" r="2.6" stroke="none" />
+    <circle cx="15.4" cy="15.9" r="2.6" stroke="none" />
   </>;
 });
 
@@ -611,15 +610,14 @@ export default function SharedViewer() {
   /** Which page of it is on screen, counted from zero. */
   const [visitedPage, setVisitedPage] = useState(0);
   /**
-   * Whether the list is on screen.
+   * Whether the list is on screen. Put away to begin with, everywhere.
    *
-   * Open to begin with where there is room beside the room - a desktop - and
-   * closed on a narrow screen, where it is a sheet over everything and
-   * opening it unasked would hide the room somebody came to see.
+   * It used to open itself on a desktop, where there was room beside the
+   * room for it. Now that it is a switch in the rail like the dials, it
+   * starts the way the dials do: what covers the room is something a
+   * player asked for.
    */
-  const [visitedOpen, setVisitedOpen] = useState(
-    () => window.matchMedia?.("(min-width: 951px)").matches ?? true,
-  );
+  const [visitedOpen, setVisitedOpen] = useState(false);
 
   /**
    * Whether the purse is open, which is where buying lives now.
@@ -1028,9 +1026,11 @@ export default function SharedViewer() {
   /**
    * Reads one page of the visited list, which is what is on screen.
    *
-   * Asked for when the page or the room changes, and only then: polling it
-   * would be asking five hundred rooms twice a second for an answer that
-   * rarely moves.
+   * Asked for when the page changes, when the room changes, and when the
+   * list is opened - and only then: polling it would be asking five
+   * hundred rooms twice a second for an answer that rarely moves. Opening
+   * it counts because the first room of a visit is written down a moment
+   * after the page loads, which is after the reading taken on arrival.
    */
   useEffect(() => {
     let left = false;
@@ -1043,7 +1043,7 @@ export default function SharedViewer() {
     });
 
     return () => { left = true; };
-  }, [visitedPage, room?.code]);
+  }, [visitedPage, room?.code, visitedOpen]);
 
   // Walking into rooms shortens the list from the back, so the page somebody
   // was on can stop existing.
@@ -1091,16 +1091,27 @@ export default function SharedViewer() {
 
   /** The same, as the list wants it: nothing awaited, nothing rebuilt. */
   const goToRoom = useCallback((code: string) => { void goTo(code); }, [goTo]);
-  const openVisited = useCallback(() => {
-    // The two panels stand in the same corner, so one of them is up at a
-    // time rather than one over the other.
-    setWalletOpen(false);
-    setVisitedOpen(true);
+  /**
+   * Opens the log, or puts it away: the same switch either way.
+   *
+   * It used to be a button that opened it and then took itself off the
+   * screen, because the panel stood over the corner the button was in.
+   * Nothing overlaps now - the panels stand clear of the rail - so this
+   * behaves like the dials beside it (the user asked for the two to work
+   * the same).
+   */
+  const toggleVisited = useCallback(() => {
+    setVisitedOpen((was) => {
+      // One panel at a time: they stand in the same place.
+      if (!was) setWalletOpen(false);
+      return !was;
+    });
   }, []);
   const closeVisited = useCallback(() => setVisitedOpen(false), []);
 
   const toggleWallet = useCallback(() => {
     setWalletOpen((was) => {
+      // One panel at a time, as above.
       if (!was) setVisitedOpen(false);
       return !was;
     });
@@ -1327,17 +1338,17 @@ export default function SharedViewer() {
       >
         <DialsIcon />
       </IconButton>
-      {visitedTotal > 0 && !visitedOpen && (
-        /* The way in to the log. Gone while the log is open: it stands in
-           the log's own top right corner, and the way out is there. */
-        <IconButton
-          label={`방문기록 ${visitedTotal}곳`}
-          disabled={false}
-          onPress={openVisited}
-        >
-          <HistoryIcon />
-        </IconButton>
-      )}
+      {/* The log of rooms this page has been in. Always here, whether or
+          not there is anything in it yet: a switch that comes and goes is
+          one nobody can look for (the user's report - it had vanished). */}
+      <IconButton
+        label={visitedTotal > 0 ? `방문기록 ${visitedTotal}곳` : "방문기록"}
+        disabled={false}
+        on={visitedOpen}
+        onPress={toggleVisited}
+      >
+        <HistoryIcon />
+      </IconButton>
       {/* One switch for everything the room makes a noise with, which is
           now the note a morsel sounds when it is eaten and the click of a
           button. Muting is not about your jelly, so it is here before you
@@ -1417,21 +1428,19 @@ export default function SharedViewer() {
         jelly, one that unmade it, a link out and a paragraph about the
         arrow keys - and it stood over the room while it did. The jelly is
         made on arrival, the keys are said once, and the room is the page. */}
-    {visitedTotal > 0 && (
-      /* On the other side of the screen from the panel: it is a log of where
-         somebody has been, not a control. */
-      <VisitedRooms
-        rooms={visited}
-        total={visitedTotal}
-        page={onPage}
-        here={room?.code}
-        canGo={connected && mine}
-        open={visitedOpen}
-        onPage={setVisitedPage}
-        onGo={goToRoom}
-        onClose={closeVisited}
-      />
-    )}
+    {/* Up whenever its switch is on, empty or not: a log that refuses to
+        open until it has something in it is a log nobody believes. */}
+    <VisitedRooms
+      rooms={visited}
+      total={visitedTotal}
+      page={onPage}
+      here={room?.code}
+      canGo={connected && mine}
+      open={visitedOpen}
+      onPage={setVisitedPage}
+      onGo={goToRoom}
+      onClose={closeVisited}
+    />
     <MoveStick onSteer={steer} />
   </main>;
 }

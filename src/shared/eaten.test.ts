@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EATING_REACH, notesEaten } from "./eaten";
+import { CROSSING_REACH, EATING_REACH, notesEaten } from "./eaten";
 import type { SharedBodySnapshot, SharedSnapshot } from "./SharedWorld";
 import { SNAPSHOT_FORMAT } from "./snapshotCodec";
 import type { JellyPiece } from "../physics/JellyPieces";
@@ -57,18 +57,33 @@ describe("working out which morsels were eaten", () => {
     expect(sounded(notesEaten(before, after))).toEqual([{ note: 42, tier: 1, bodyId: "a" }]);
   });
 
-  it("says nothing across a move from one room to the next", () => {
-    // The tick a player walks into the next room, the payload changes to
-    // that room's floor and everything behind them goes missing at once.
-    // One of those would otherwise be read as the morsel that was eaten,
-    // and a note sounded for food still lying on the ground.
+  it("sounds the morsel under the jelly across a move to the next room", () => {
+    // Walking a tune across a boundary ends the tick on the morsel that is
+    // being eaten, so this is the one place a note was always lost. What is
+    // under the jelly is near enough to be certain about.
     const before = {
       ...snapshot([jelly("a", 0, 0, 5)], [morsel(1, 0.4, 0, 1, 42)]), code: "AAAAA",
     };
     const after = { ...snapshot([jelly("a", 0, 0, 6)], []), code: "BBBBB" };
 
+    expect(sounded(notesEaten(before, after)))
+      .toEqual([{ note: 42, tier: 1, bodyId: "a" }]);
+  });
+
+  it("says nothing for what the move itself took off the payload", () => {
+    // The tick a player walks into the next room, every morsel more than an
+    // overlap behind them goes missing at once. One of those read as the
+    // morsel eaten would sound a note for food still lying on the ground,
+    // so across a move nothing further off than the overlap counts.
+    const before = {
+      ...snapshot([jelly("a", 0, 0, 5)], [morsel(1, CROSSING_REACH + 1.5, 0, 1, 42)]),
+      code: "AAAAA",
+    };
+    const after = { ...snapshot([jelly("a", 0, 0, 6)], []), code: "BBBBB" };
+
     expect(notesEaten(before, after)).toEqual([]);
-    // The same two payloads inside one room are read as they were.
+    // The same two payloads inside one room are read as they were: there,
+    // a morsel that went missing within reach was eaten.
     expect(sounded(notesEaten({ ...before, code: "BBBBB" }, after)))
       .toEqual([{ note: 42, tier: 1, bodyId: "a" }]);
   });
