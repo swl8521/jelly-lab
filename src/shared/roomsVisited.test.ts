@@ -123,7 +123,7 @@ describe("the rooms a client has been in", () => {
     world.setView("mine", roomAt(0));
 
     expect(world.wallet("mine")).toEqual({
-      speedSteps: SPEED_STEPS, speedUsing: SPEED_STEPS, size: 1, sizeLimit: MAX_JELLY_SCALE,
+      speedSteps: SPEED_STEPS, speedUsing: 0, size: 1, sizeLimit: MAX_JELLY_SCALE,
     });
   });
 });

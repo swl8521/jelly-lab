@@ -1,6 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
+/** What the room remembers about one player. */
+export interface PlayerRecord {
+  id: string;
+  name: string;
+  firstSeen: number;
+  lastSeen: number;
+  visits: number;
+  seconds: number;
+  tunes: number;
+  morsels: number;
+  rooms: number;
+  at: { x: number; y: number; z: number } | null;
+  code: string | null;
+}
+
 export function createSharedApi(
   world: {
     advance(seconds: number): void;
@@ -30,6 +45,11 @@ export function createSharedApi(
      * is the usual refusal, and a full room is the one worth saying.
      */
     countOwnedBy?(token: string): number;
+    /**
+     * How many morsels this client's jellies have taken between them.
+     * Optional: a room without it keeps nobody's tally.
+     */
+    fedBy?(token: string): number;
     removeJellies(token: string): number;
     beginGrab(
       token: string,
@@ -106,6 +126,23 @@ export function createSharedApi(
     abandonMs?: number;
     /** Turns a snapshot into bytes. Without it there is no socket transport. */
     encodeSnapshot?: (snapshot: never) => Uint8Array;
+    /**
+     * Where personal records are kept. Without it nobody has an id and the
+     * room keeps nothing: that is a room from before this, and it still runs.
+     */
+    players?: {
+      read(id: unknown): PlayerRecord | null;
+      claim(id: unknown): PlayerRecord | null;
+      rename(id: unknown, to: unknown): PlayerRecord | null;
+      record(id: unknown, patch: {
+        secondsMore?: number;
+        tunesMore?: number;
+        morselsMore?: number;
+        rooms?: number;
+        at?: { x: number; y: number; z: number } | null;
+        code?: string;
+      }): PlayerRecord | null;
+    };
   },
 ): {
   handle(request: IncomingMessage, response: ServerResponse): boolean;

@@ -1,6 +1,9 @@
 import { afterEach, expect, it } from "vitest";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { createSharedApi } from "./shared-api.mjs";
+import { createPlayers } from "./players.mjs";
 import { SPEED_STEPS, SharedWorld } from "../src/shared/SharedWorld";
 import { MAX_JELLY_SCALE } from "../src/physics/JellyGrowth";
 import { createWorldBounds } from "../src/physics/WorldBounds";
@@ -440,9 +443,11 @@ it("jumps and chooses only for the client that asks", async () => {
 });
 
 it("lets go of a client that has sent nothing for long enough", async () => {
-  // Five minutes in service; a tenth of a second here, so the test does not
-  // sit through it.
-  const base = await start({ abandonMs: 100 });
+  // Five minutes in service; half a second here, so the test does not sit
+  // through it - but not a tenth, which this used to use: with a hundred
+  // workers on the machine the client was sometimes let go before the line
+  // below could see its jelly at all.
+  const base = await start({ abandonMs: 500 });
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
 
   await fetch(`${base}/api/shared/jelly`, {
@@ -471,10 +476,11 @@ it("tells a client where its dials stand, and tells a stranger nothing", async (
 
   const dials = async () => (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json();
 
-  // Open from the start: there is nothing to earn and nothing to buy, so
-  // the speed dial is already at the top of its range.
+  // Both dials start where a new jelly does: the size it was grown at and
+  // the walk the room's tunes are paced for. Nothing is earned for either -
+  // the range is simply open.
   expect(await dials()).toEqual({
-    speedSteps: SPEED_STEPS, speedUsing: SPEED_STEPS, size: 1, sizeLimit: MAX_JELLY_SCALE,
+    speedSteps: SPEED_STEPS, speedUsing: 0, size: 1, sizeLimit: MAX_JELLY_SCALE,
   });
 
   // Nothing is sold here any more, so the route that sold it is gone.
@@ -488,6 +494,99 @@ it("tells a client where its dials stand, and tells a stranger nothing", async (
   // else's jelly.
   expect(await (await fetch(`${base}/api/shared/wallet`)).json())
     .toEqual({ speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1 });
+});
+
+/** A record store that keeps nothing on disk, for the routes' sake. */
+function records() {
+  return createPlayers({ file: `${tmpdir()}/jelly-players-${randomUUID()}.json`, saveAfterMs: 50_000 });
+}
+
+it("takes a client's id, and keeps nothing for a room that keeps no records", async () => {
+  const plain = await start();
+  const cookie = cookieOf(await fetch(`${plain}/api/shared/events`));
+
+  // A room without a store is the room as it was: nobody has an id.
+  expect(await (await fetch(`${plain}/api/shared/me`, { headers: { cookie } })).json())
+    .toEqual({ keeps: false, player: null });
+  expect((await fetch(`${plain}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  })).status).toBe(503);
+});
+
+it("remembers a player by the id they typed, and lets them rename themselves", async () => {
+  const players = records();
+  const base = await start({ players });
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  const claim = (id, action = "me") => fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+
+  expect(await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json())
+    .toEqual({ keeps: true, player: null });
+
+  const first = await (await claim("Mina")).json();
+
+  // The nickname starts as the id, and the id is the id however it was typed.
+  expect(first.player).toMatchObject({ id: "mina", name: "mina", visits: 1 });
+  expect(first.back).toBeNull();
+
+  // Said once, and the room knows it for as long as this client is connected.
+  expect((await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json()).player)
+    .toMatchObject({ id: "mina" });
+
+  const named = await (await fetch(`${base}/api/shared/name`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "name", "content-type": "application/json" },
+    body: JSON.stringify({ name: "젤리 왕" }),
+  })).json();
+
+  expect(named.player).toMatchObject({ id: "mina", name: "젤리 왕" });
+
+  // An id that is not one, and a request from somebody else's page.
+  expect((await claim("mi na")).status).toBe(400);
+  expect((await claim("mina", "nope")).status).toBe(403);
+
+  // Putting the id down leaves the records where they are.
+  expect((await fetch(`${base}/api/shared/me`, {
+    method: "DELETE",
+    headers: { cookie },
+  })).status).toBe(204);
+  expect((await (await fetch(`${base}/api/shared/me`, { headers: { cookie } })).json()).player)
+    .toBeNull();
+  expect(players.read("mina")).toMatchObject({ name: "젤리 왕", visits: 1 });
+});
+
+it("puts a returning player's jelly back where they left it", async () => {
+  const players = records();
+  const world = new SharedWorld();
+  const base = await start({ players }, world);
+  const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
+
+  // Somebody who was here before, with a place on record.
+  players.claim("mina");
+  // Somewhere nobody lands by accident: well off the middle of the near side.
+  const left = above(20, 40, 1);
+  players.record("mina", { at: left });
+
+  const back = await (await fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  })).json();
+
+  expect(back.back).not.toBeNull();
+
+  // The jelly is down, and it is down near where they left off rather than
+  // in the middle of the near side, where a new one lands.
+  const place = world.whereIsJelly(cookie.slice(cookie.indexOf("=") + 1));
+  expect(place).not.toBeNull();
+  expect(Math.hypot(place.x - left.x, place.y - left.y, place.z - left.z))
+    .toBeLessThan(20);
 });
 
 it("turns size or speed down and back up again", async () => {

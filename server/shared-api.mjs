@@ -28,6 +28,12 @@ const ABANDON_MS = 5 * 60_000;
 /** A blocked socket may recover; disconnect only when it has not drained for this long. */
 const DRAIN_TIMEOUT_MS = 10_000;
 
+/** How often personal records are brought up to date. */
+const SAMPLE_MS = 5_000;
+
+/** How long a client may say nothing before its time stops being counted. */
+const AWAY_MS = 15_000;
+
 /** Reads a small JSON body. Anything larger than a point is refused. */
 async function readBody(request) {
   let size = 0;
@@ -100,6 +106,13 @@ export function createSharedApi(world, options = {}) {
    * a build that cannot encode is better off serving text than nothing.
    */
   const encode = options.encodeSnapshot ?? null;
+  /**
+   * Where personal records are kept, if this room keeps any.
+   *
+   * Without one the room is what it was: everybody is anonymous, and the
+   * `/api/shared/me` routes say there is nobody.
+   */
+  const players = options.players ?? null;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -112,7 +125,15 @@ export function createSharedApi(world, options = {}) {
   /** Which token each socket holds, the same question as for a stream client. */
   const tokenBySocket = new Map();
   const lastSeen = new Map();
+  /** Which player id each token has claimed, for as long as it is connected. */
+  const idByToken = new Map();
+  /**
+   * What was already counted for each token: when its time was last added
+   * up, and how many morsels its jellies had taken by then.
+   */
+  const countedByToken = new Map();
   let previous = performance.now();
+  let sampled = performance.now();
   let tick = 0;
 
   const timer = setInterval(() => {
@@ -184,9 +205,42 @@ export function createSharedApi(world, options = {}) {
     // A client that has sent nothing for five minutes is let go of
     // entirely: its hold, its view and its jellies. The room would
     // otherwise fill up with jellies belonging to nobody who is there.
+    if (players && now - sampled >= SAMPLE_MS) {
+      const since = (now - sampled) / 1000;
+      sampled = now;
+
+      for (const [token, id] of idByToken) {
+        // Time only for a client that is actually here. A page left open in
+        // a background tab stops reporting, and its jellies are let go; the
+        // hours it sat there are not hours anybody played.
+        const here = now - (lastSeen.get(token) ?? 0) < AWAY_MS;
+        const counted = countedByToken.get(token) ?? { fed: 0 };
+        const fed = world.fedBy?.(token) ?? 0;
+
+        // A jelly that goes takes its tally with it, so a smaller number
+        // than last time is a new jelly rather than morsels given back.
+        const morselsMore = fed >= counted.fed ? fed - counted.fed : fed;
+        counted.fed = fed;
+        countedByToken.set(token, counted);
+
+        const place = world.whereIsJelly?.(token) ?? null;
+        const been = world.visitedPage?.(token, 0, 1) ?? null;
+
+        players.record(id, {
+          secondsMore: here ? since : 0,
+          morselsMore,
+          at: place,
+          code: been?.rooms?.[0]?.code,
+          rooms: been?.total,
+        });
+      }
+    }
+
     for (const [token, seen] of lastSeen) {
       if (now - seen < abandonMs) continue;
       lastSeen.delete(token);
+      idByToken.delete(token);
+      countedByToken.delete(token);
       world.endGrab(token);
       // Everything of theirs, the purse included: this client is not coming
       // back without connecting again.
@@ -410,6 +464,128 @@ export function createSharedApi(world, options = {}) {
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
           .end(JSON.stringify(place ?? {}));
+        return true;
+      }
+
+      /**
+       * Who this client says they are, and what the room remembers of them.
+       *
+       * An id, no password: whoever types an id gets that id's records, and
+       * the page says as much before anybody picks one. This is a room for
+       * walking jellies around, and what is kept is a count of tunes and
+       * minutes - there is nothing here worth a login, and asking for one
+       * would cost more players than it would protect records.
+       *
+       * The page holds the id itself (the browser keeps it) and claims it
+       * again on every visit, because the cookie that identifies a client
+       * to the room lasts a day and a player does not.
+       */
+      if (path === "/api/shared/me") {
+        const token = readToken(request);
+
+        if (request.method === "GET") {
+          const id = token ? idByToken.get(token) : undefined;
+          const player = players && id ? players.read(id) : null;
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ keeps: Boolean(players), player }));
+          return true;
+        }
+
+        if (request.method === "DELETE") {
+          // Putting the id down. Nothing stored goes: the records are the
+          // id's, and the id can be claimed again.
+          if (token) {
+            idByToken.delete(token);
+            countedByToken.delete(token);
+          }
+
+          response.writeHead(204, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        if (request.method !== "POST") {
+          response.writeHead(405).end();
+          return true;
+        }
+
+        if (!token || !sameOrigin(request, "me")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        if (!players) {
+          response.writeHead(503, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const player = players.claim(value?.id);
+
+          if (!player) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          idByToken.set(token, player.id);
+          // Count from here: whatever this client's jellies had eaten before
+          // it said who it was belongs to nobody.
+          countedByToken.set(token, { fed: world.fedBy?.(token) ?? 0 });
+
+          // Back where they left off. The view goes first because that is
+          // what decides where a new jelly lands, and the jelly is put down
+          // here rather than waiting for the page to ask: the page asks on
+          // arrival, and by the time it hears this it may already have one
+          // somewhere else entirely.
+          let back = null;
+          if (player.at && (world.countOwnedBy?.(token) ?? 0) === 0) {
+            if (world.setView(token, player.at) && world.addJelly(token)) back = player.at;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ keeps: true, player, back }));
+        });
+
+        return true;
+      }
+
+      /** Renames this client's player. The id stays; the name is theirs. */
+      if (path === "/api/shared/name" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!token || !sameOrigin(request, "name")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        const id = players ? idByToken.get(token) : undefined;
+
+        if (!id) {
+          // 409 rather than 403: the asking was allowed, there is just
+          // nobody to rename until this client has claimed an id.
+          response.writeHead(409, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        touch(token);
+
+        readBody(request).then((value) => {
+          const player = players.rename(id, value?.name);
+
+          if (!player) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ keeps: true, player }));
+        });
+
         return true;
       }
 
@@ -729,6 +905,12 @@ export function createSharedApi(world, options = {}) {
 
           const laid = world.layTest(token, lay, back === true);
 
+          // One play of a tune, for whoever is keeping records. Counted on
+          // laying it rather than on walking it to the end: nothing tells
+          // the room that somebody finished.
+          const id = players ? idByToken.get(token) : undefined;
+          if (laid > 0 && id) players.record(id, { tunesMore: 1 });
+
           // A layout this room does not know. Said apart from a refusal:
           // the asking was allowed, the name was not one of them.
           if (laid < 0) {
@@ -815,6 +997,8 @@ export function createSharedApi(world, options = {}) {
       freshToken.clear();
       blockedSince.clear();
       lastSeen.clear();
+      idByToken.clear();
+      countedByToken.clear();
     },
   };
 }

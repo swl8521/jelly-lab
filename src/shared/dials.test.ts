@@ -69,12 +69,12 @@ describe("eating", () => {
 });
 
 describe("the speed dial", () => {
-  it("starts at the top, because nothing has to be earned for it", () => {
+  it("starts at the bottom, at the walk the room's tunes are paced for", () => {
     const world = feeding();
 
     expect(world.wallet("mine")).toMatchObject({
       speedSteps: SPEED_STEPS,
-      speedUsing: SPEED_STEPS,
+      speedUsing: 0,
     });
   }, 30000);
 
@@ -82,6 +82,7 @@ describe("the speed dial", () => {
     const slow = feeding();
     const quick = feeding();
     slow.setSpeed("mine", 0);
+    quick.setSpeed("mine", SPEED_STEPS);
 
     const before = eastwardSpeed(quick);
     slow.push("mine", 1, 0);

@@ -361,10 +361,10 @@ export class SharedWorld {
   private testingBack = false;
 
   /**
-   * Steps of speed in use, where a client has turned itself down.
+   * Steps of speed in use, where a client has turned itself up.
    *
-   * Absent means all of them, which is what everybody wants until they
-   * want to play something slow.
+   * Absent means none of them: a new jelly starts at the slow walk the
+   * room was tuned around, and winding it up is the client's own doing.
    */
   private readonly speedUsedByClient = new Map<string, number>();
   /** What each jelly has earned in its life, so the viewer can show it. */
@@ -652,6 +652,21 @@ export class SharedWorld {
     let owned = 0;
     for (const owner of this.ownerByBody.values()) if (owner === token) owned++;
     return owned;
+  }
+
+  /**
+   * How many morsels this client's jellies have taken between them.
+   *
+   * A jelly that goes takes its tally with it, so this falls back to zero
+   * when somebody's jelly is swept away. Whoever keeps a running total of
+   * it has to notice that and count from there.
+   */
+  fedBy(token: string): number {
+    let fed = 0;
+    for (const [id, owner] of this.ownerByBody) {
+      if (owner === token) fed += this.earnedByBody.get(id) ?? 0;
+    }
+    return fed;
   }
 
   /** Adds a jelly for this token. Null when the room or the client is full. */
@@ -1117,7 +1132,7 @@ export class SharedWorld {
     const used = this.speedUsedByClient.get(token);
 
     return used === undefined
-      ? SPEED_STEPS
+      ? 0
       : Math.min(SPEED_STEPS, Math.max(0, used));
   }
 

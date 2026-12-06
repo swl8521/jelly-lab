@@ -592,6 +592,119 @@ button:not(:disabled):active {
 .dial-what { font-weight: 600; }
 .dial-now { min-width: 34px; color: #9a8f96; }
 
+/* 내 기록 카드: 아이디를 정하는 양식과, 그 아이디에 쌓인 숫자들.
+   패널 안이라 글씨가 있는 유일한 자리다 - 레일의 버튼은 모두 그림이다. */
+.me-form,
+.me-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.me-field {
+  display: flex;
+  flex: 1;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  color: #5e525a;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.me-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #e6dae1;
+  border-radius: 10px;
+  background: #fff;
+  color: #4b3f47;
+  font: inherit;
+  font-size: 12px;
+}
+
+.me-field input:focus-visible {
+  border-color: #b07a99;
+  outline: none;
+}
+
+.me-field-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.me-what { font-weight: 600; }
+
+.me-rule,
+.me-note {
+  margin: 0;
+  color: #9a8f96;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.me-id {
+  margin: 0;
+  color: #9a8f96;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.me-go {
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: #b07a99;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.me-go:disabled {
+  background: #ece2e8;
+  color: #b2a6ae;
+  cursor: default;
+}
+
+.me-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+}
+
+.me-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.me-line dt { color: #948a92; }
+
+.me-line dd {
+  margin: 0;
+  color: #4b3f47;
+  font-weight: 700;
+}
+
+.me-drop {
+  padding: 6px 10px;
+  border: 1px solid #e6dae1;
+  border-radius: 11px;
+  background: #fff;
+  color: #948a92;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 /* Square, and only as big as the picture needs. A crossed-out speaker is
    the sign every player already reads, and the word for it would be width
    spent saying nothing new. These are the only controls on the screen. */

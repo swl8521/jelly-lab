@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { createSharedApi } from './server/shared-api.mjs'
+import { createPlayers } from './server/players.mjs'
 import { readMoonGround } from './server/moon-ground.mjs'
 
 // https://vite.dev/config/
@@ -30,9 +31,11 @@ export default defineConfig({
       // The floor is the Moon in development too, or a crater a player can
       // see but not fall into would only ever be found in production.
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
+      // 개발 기록은 서비스 파일과 섞지 않는다.
+      const players = createPlayers({ file: 'data/players.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot },
+        { encodeSnapshot, players },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -42,15 +45,17 @@ export default defineConfig({
       server.httpServer?.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer?.once('close', () => api.close());
+      server.httpServer?.once('close', () => { api.close(); players.close(); });
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
       const { SharedWorld, encodeSnapshot, roundGroundFrom } = await import(runtime);
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
+      // 개발 기록은 서비스 파일과 섞지 않는다.
+      const players = createPlayers({ file: 'data/players.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot },
+        { encodeSnapshot, players },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -58,7 +63,7 @@ export default defineConfig({
       server.httpServer.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer.once('close', () => api.close());
+      server.httpServer.once('close', () => { api.close(); players.close(); });
     },
   }],
   test: {

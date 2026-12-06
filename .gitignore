@@ -25,6 +25,9 @@ dist-ssr
 *.sw?
 docs/physics/current-measurement.json
 
+# 서버가 쓰는 개인 기록 파일은 서버에만 둔다
+/data/
+
 # 리뷰·전달용 압축 파일은 버전 관리에서 제외한다
 *.zip
 *.tar

@@ -15,6 +15,13 @@ import "../App.css";
 import { notesEaten } from "../shared/eaten";
 import { MAP_CREDIT } from "../world/moon";
 import { useButtonClicks } from "./useButtonClicks";
+import {
+  ID_RULE, NAME_MOST, playerLines, readPlayer, tidyId, tidyName,
+  type PlayerRecord,
+} from "../shared/player";
+
+/** Where the browser keeps this player's id between visits. */
+const ID_KEPT = "jelly-player-id";
 
 /** How many rooms one page of the visited list holds. */
 /**
@@ -427,6 +434,117 @@ const HistoryIcon = memo(function HistoryIcon() {
   </>;
 });
 
+/** A head and shoulders: whose records these are. */
+const PersonIcon = memo(function PersonIcon() {
+  return <>
+    <circle cx="12" cy="8.2" r="3.6" fill="none" strokeWidth="1.8" />
+    <path d="M4.8 20c0-3.8 3.2-6.2 7.2-6.2s7.2 2.4 7.2 6.2" fill="none" strokeWidth="1.8" />
+  </>;
+});
+
+/**
+ * 아이디를 정하고, 그 아이디의 기록을 보는 카드.
+ *
+ * An id and no password, which is what the user asked for: anybody who
+ * types an id gets that id's records. The card says so rather than leaving
+ * somebody to find it out, because the records are a tally of tunes and
+ * minutes and the honest thing is to be plain about what it is worth.
+ *
+ * The browser keeps the id, so a player who comes back is themselves
+ * without typing anything - the room's own cookie lasts a day, and a player
+ * does not.
+ */
+const MeCard = memo(function MeCard({ player, busy, onClaim, onRename, onDrop }: {
+  player: PlayerRecord | null;
+  busy: boolean;
+  onClaim: (id: string) => void;
+  onRename: (name: string) => void;
+  onDrop: () => void;
+}) {
+  const [wanted, setWanted] = useState("");
+  // The field starts at the name on record. It follows a change of player
+  // by being remounted (the caller keys this on the id) rather than by an
+  // effect that writes state: a box somebody is typing in must not be
+  // rewritten under them every time the room reports the same name back.
+  const [named, setNamed] = useState(player?.name ?? "");
+
+  if (!player) {
+    const ready = tidyId(wanted) !== null;
+
+    return (
+      <form
+        className="me-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready && !busy) onClaim(wanted);
+        }}
+      >
+        <label className="me-field">
+          <span className="me-what">아이디</span>
+          <input
+            type="text"
+            value={wanted}
+            maxLength={24}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="jelly01"
+            onChange={(event) => setWanted(event.target.value)}
+          />
+        </label>
+        <p className="me-rule">{ID_RULE}</p>
+        <button type="submit" className="me-go" disabled={!ready || busy}>
+          기록 시작
+        </button>
+        <p className="me-note">
+          비밀번호는 없어요. 같은 아이디를 적은 사람은 누구나 이 기록을 보게 되니,
+          남이 맞히기 어려운 아이디를 쓰세요.
+        </p>
+      </form>
+    );
+  }
+
+  const renamed = tidyName(named);
+  const canRename = renamed !== null && renamed !== player.name;
+
+  return (
+    <div className="me-card">
+      <p className="me-id">#{player.id}</p>
+      <form
+        className="me-field-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canRename && !busy) onRename(named);
+        }}
+      >
+        <label className="me-field">
+          <span className="me-what">닉네임</span>
+          <input
+            type="text"
+            value={named}
+            maxLength={NAME_MOST}
+            autoComplete="off"
+            onChange={(event) => setNamed(event.target.value)}
+          />
+        </label>
+        <button type="submit" className="me-go" disabled={!canRename || busy}>
+          변경
+        </button>
+      </form>
+      <dl className="me-lines">
+        {playerLines(player).map((line) => (
+          <div className="me-line" key={line.label}>
+            <dt>{line.label}</dt>
+            <dd>{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" className="me-drop" onClick={onDrop} disabled={busy}>
+        다른 아이디 쓰기
+      </button>
+    </div>
+  );
+});
+
 const MoveStick = memo(function MoveStick({ onSteer }: {
   /** A direction on the screen, right and ahead from -1 to 1, or null. */
   onSteer: (way: { right: number; ahead: number } | null) => void;
@@ -629,6 +747,29 @@ export default function SharedViewer() {
    * the thing they press.
    */
   const [walletOpen, setWalletOpen] = useState(false);
+  /**
+   * Who this page says it is, and what the room remembers of them.
+   *
+   * An id and no password (the user's call: "로그인 기능 대신 일단 그냥
+   * 아이디 설정으로만"). The browser keeps the id and the page claims it
+   * again on every visit, because the room's own cookie lasts a day and a
+   * player does not. Null for somebody who has not picked one, which is
+   * every first visit - the room is playable without a record.
+   */
+  const [player, setPlayer] = useState<PlayerRecord | null>(null);
+  /** Whether this room keeps records at all. An older one does not. */
+  const [keeps, setKeeps] = useState(false);
+  const [meOpen, setMeOpen] = useState(false);
+  const [meBusy, setMeBusy] = useState(false);
+  /**
+   * Whether the id has been settled, one way or the other.
+   *
+   * The first jelly waits for this. A returning player's jelly is put down
+   * where they left it, and that can only happen before there is a jelly:
+   * asking for one first would put them in the middle of the near side and
+   * leave the record pointing somewhere they are not.
+   */
+  const [meReady, setMeReady] = useState(false);
 
   useEffect(() => {
     if (!container.current) return;
@@ -983,6 +1124,9 @@ export default function SharedViewer() {
    */
   useEffect(() => {
     if (!connected || mine || asked.current) return;
+    // Not before the room has been told who this is: a returning player's
+    // jelly goes back where they left it, and that is decided by the claim.
+    if (!meReady) return;
 
     asked.current = true;
     sentAt.when = Date.now();
@@ -1001,7 +1145,7 @@ export default function SharedViewer() {
       const why = await response.json().catch(() => null);
       if (why?.why === "full") setError("방이 가득 차서 젤리를 놓을 자리가 없어요.");
     }).catch(() => {});
-  }, [connected, mine]);
+  }, [connected, meReady, mine]);
 
   /** What a player needs told, once each, when it first applies to them. */
   useEffect(() => {
@@ -1112,11 +1256,165 @@ export default function SharedViewer() {
   const toggleWallet = useCallback(() => {
     setWalletOpen((was) => {
       // One panel at a time, as above.
-      if (!was) setVisitedOpen(false);
+      if (!was) { setVisitedOpen(false); setMeOpen(false); }
       return !was;
     });
   }, []);
   const closeWallet = useCallback(() => setWalletOpen(false), []);
+
+  const toggleMe = useCallback(() => {
+    setMeOpen((was) => {
+      // One panel at a time, as above.
+      if (!was) { setVisitedOpen(false); setWalletOpen(false); }
+      return !was;
+    });
+  }, []);
+  const closeMe = useCallback(() => setMeOpen(false), []);
+
+  /**
+   * Takes an id as this player's own, and goes back where they left off.
+   *
+   * There is nothing to refuse here but an id that is not one: an id is a
+   * claim rather than a login, and the card says as much. What comes back
+   * says whether the room put their jelly down for them - it does when they
+   * have a place on record and no jelly standing yet.
+   */
+  const claimId = useCallback(async (wanted: string) => {
+    const id = tidyId(wanted);
+    if (id === null) return;
+
+    setMeBusy(true);
+    setError("");
+    sentAt.when = Date.now();
+    try {
+      const response = await fetch("/api/shared/me", {
+        method: "POST",
+        headers: { "x-jelly-action": "me", "content-type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+
+      if (!response.ok) {
+        setError("아이디를 저장하지 못했어요. 잠시 뒤에 다시 시도해 주세요.");
+        return;
+      }
+
+      const said: unknown = await response.json().catch(() => null);
+      const got = readPlayer((said as { player?: unknown } | null)?.player);
+      if (!got) return;
+
+      setPlayer(got);
+      setKeeps(true);
+      // The room put a jelly down at the place on record, so the page must
+      // not ask for another one.
+      if ((said as { back?: unknown } | null)?.back) asked.current = true;
+      try { window.localStorage.setItem(ID_KEPT, got.id); } catch { /* 저장 못 해도 이번 접속은 된다 */ }
+    } catch {
+      setError("아이디를 저장하지 못했어요. 연결을 확인해 주세요.");
+    } finally {
+      setMeBusy(false);
+    }
+  }, []);
+
+  const renameMe = useCallback(async (wanted: string) => {
+    const name = tidyName(wanted);
+    if (name === null) return;
+
+    setMeBusy(true);
+    sentAt.when = Date.now();
+    try {
+      const response = await fetch("/api/shared/name", {
+        method: "POST",
+        headers: { "x-jelly-action": "name", "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!response.ok) {
+        setError("닉네임을 바꾸지 못했어요.");
+        return;
+      }
+
+      const said: unknown = await response.json().catch(() => null);
+      const got = readPlayer((said as { player?: unknown } | null)?.player);
+      if (got) setPlayer(got);
+    } catch {
+      setError("닉네임을 바꾸지 못했어요. 연결을 확인해 주세요.");
+    } finally {
+      setMeBusy(false);
+    }
+  }, []);
+
+  /** Puts the id down. The records stay; they belong to the id. */
+  const dropId = useCallback(() => {
+    try { window.localStorage.removeItem(ID_KEPT); } catch { /* 이미 없으면 그걸로 됐다 */ }
+    setPlayer(null);
+    void fetch("/api/shared/me", { method: "DELETE" }).catch(() => {});
+  }, []);
+
+  /** The same three, as the card wants them: nothing awaited. */
+  const onClaim = useCallback((id: string) => { void claimId(id); }, [claimId]);
+  const onRename = useCallback((name: string) => { void renameMe(name); }, [renameMe]);
+
+  /**
+   * Says who this page is, before it asks for a jelly.
+   *
+   * Once a visit. An id the browser is holding is claimed straight away,
+   * because somebody who set one yesterday did not set it to be asked
+   * again; without one the room is asked whether it keeps records at all,
+   * so the rail does not offer a card a room cannot fill.
+   */
+  useEffect(() => {
+    let gone = false;
+    let kept: string | null = null;
+    try { kept = window.localStorage.getItem(ID_KEPT); } catch { kept = null; }
+
+    const settle = async () => {
+      try {
+        if (kept !== null && tidyId(kept) !== null) {
+          await claimId(kept);
+          return;
+        }
+
+        const response = await fetch("/api/shared/me");
+        if (!response.ok) return;
+
+        const said: unknown = await response.json().catch(() => null);
+        if (gone) return;
+        setKeeps(Boolean((said as { keeps?: unknown } | null)?.keeps));
+        const got = readPlayer((said as { player?: unknown } | null)?.player);
+        if (got) setPlayer(got);
+      } finally {
+        // Ready either way: a room that keeps nothing, or an id that could
+        // not be claimed, must not hold the first jelly back for ever.
+        if (!gone) setMeReady(true);
+      }
+    };
+
+    void settle();
+
+    return () => { gone = true; };
+  }, [claimId]);
+
+  /**
+   * Keeps the open card up to date.
+   *
+   * The room adds up time, morsels and rooms every few seconds; a card
+   * sitting open would otherwise show the numbers from when it opened. Only
+   * while it is open, and not counted as activity by the room.
+   */
+  useEffect(() => {
+    if (!meOpen || !player) return;
+
+    const timer = window.setInterval(() => {
+      void fetch("/api/shared/me")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((said: unknown) => {
+          const got = readPlayer((said as { player?: unknown } | null)?.player);
+          if (got) setPlayer(got);
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, [meOpen, player]);
 
   /**
    * Puts the view back on your own jelly.
@@ -1318,6 +1616,29 @@ export default function SharedViewer() {
         )}
       </aside>
     )}
+    {meOpen && (
+      <aside className="visited-panel wallet-panel is-open" aria-label="내 기록">
+        <div className="visited-heading">
+          <h2>{player ? player.name : "내 기록"}</h2>
+          <button
+            type="button"
+            className="visited-close"
+            onClick={closeMe}
+            aria-label="닫기"
+          >
+            <CloseIcon />
+          </button>
+        </div>
+        <MeCard
+          key={player?.id ?? "none"}
+          player={player}
+          busy={meBusy}
+          onClaim={onClaim}
+          onRename={onRename}
+          onDrop={dropId}
+        />
+      </aside>
+    )}
     {/* Every control on the screen, in one column down the right under the
         purse, as one card rather than seven loose buttons.
         
@@ -1338,6 +1659,19 @@ export default function SharedViewer() {
       >
         <DialsIcon />
       </IconButton>
+      {/* Who this is, and what the room remembers of them. Only where the
+          room keeps records: a build whose room keeps none would offer a
+          card with nothing to put in it. */}
+      {keeps && (
+        <IconButton
+          label={player ? `내 기록 (${player.name})` : "아이디 정하기"}
+          disabled={false}
+          on={meOpen}
+          onPress={toggleMe}
+        >
+          <PersonIcon />
+        </IconButton>
+      )}
       {/* The log of rooms this page has been in. Always here, whether or
           not there is anything in it yet: a switch that comes and goes is
           one nobody can look for (the user's report - it had vanished). */}
