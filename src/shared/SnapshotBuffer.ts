@@ -53,6 +53,10 @@ export class SnapshotBuffer {
         // is what to show. Sliding it between frames would only lag it.
         scale: body.scale,
         fed: body.fed,
+        // The name over the jelly is not interpolated either - and it has to
+        // be carried, or it reaches the scene only in the one frame a body
+        // first appears in and the label is never drawn again.
+        ...(body.name === undefined ? {} : { name: body.name }),
       };
     });
   }

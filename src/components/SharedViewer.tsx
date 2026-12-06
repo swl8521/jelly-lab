@@ -1362,6 +1362,27 @@ export default function SharedViewer() {
   }, []);
 
   /**
+   * Reads this player's record again.
+   *
+   * After anything the room counts rather than answers: laying a tune out
+   * is a play, and the list shows how many times each tune has been out -
+   * which it cannot do from an answer that only says what was laid.
+   */
+  const refreshMe = useCallback(async () => {
+    try {
+      const response = await fetch("/api/shared/me");
+      if (!response.ok) return;
+
+      const said: unknown = await response.json().catch(() => null);
+      setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
+      const got = readPlayer((said as { player?: unknown } | null)?.player);
+      if (got) setPlayer(got);
+    } catch {
+      // The next ask will say the same thing.
+    }
+  }, []);
+
+  /**
    * 좋아요나 즐겨찾기를 켜고 끈다.
    *
    * What the mark should become rather than "toggle", so two tabs pressing
@@ -1458,19 +1479,10 @@ export default function SharedViewer() {
   useEffect(() => {
     if (!meOpen || !player) return;
 
-    const timer = window.setInterval(() => {
-      void fetch("/api/shared/me")
-        .then((response) => (response.ok ? response.json() : null))
-        .then((said: unknown) => {
-          setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
-          const got = readPlayer((said as { player?: unknown } | null)?.player);
-          if (got) setPlayer(got);
-        })
-        .catch(() => {});
-    }, 5000);
+    const timer = window.setInterval(() => { void refreshMe(); }, 5000);
 
     return () => window.clearInterval(timer);
-  }, [meOpen, player]);
+  }, [meOpen, player, refreshMe]);
 
   /**
    * Puts the view back on your own jelly.
@@ -1538,8 +1550,11 @@ export default function SharedViewer() {
       }
       setTestLaid(lay);
       setTestBack(back);
+      // The room has just counted a play. Ask for the record again so the
+      // list says so without waiting for the panel to be opened.
+      void refreshMe();
     }).catch(() => {});
-  }, []);
+  }, [refreshMe]);
 
   /** Takes the test away, which lets the rooms grow their floors again. */
   const endTest = useCallback(() => {

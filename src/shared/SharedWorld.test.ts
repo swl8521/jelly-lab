@@ -390,6 +390,7 @@ describe("running the view between snapshots", () => {
   it("interpolates by body, holds on disconnection and snaps resets", () => {
     const world = new SharedWorld();
     world.addJelly("token-a");
+    world.setName("token-a", "젤리 왕");
     const a = world.snapshot();
     const b = {
       ...world.snapshot(),
@@ -406,6 +407,11 @@ describe("running the view between snapshots", () => {
 
     expect(buffer.sample(75)?.[0].positions[0]).toBeCloseTo(a.bodies[0].positions[0] + 1);
     expect(buffer.sample(1000)?.[0].positions).toEqual(b.bodies[0].positions);
+
+    // The name comes through an interpolated body as well. It used not to,
+    // and then the label over a jelly was drawn in the one frame that jelly
+    // first appeared in and never again (the user's report).
+    expect(buffer.sample(75)?.[0].name).toBe("젤리 왕");
 
     world.reset();
     const reset = world.snapshot();
