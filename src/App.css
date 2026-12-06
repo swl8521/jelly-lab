@@ -641,6 +641,14 @@ button:not(:disabled):active {
 .dial-what { font-weight: 600; }
 .dial-now { min-width: 34px; color: #9a8f96; }
 
+/* 들어오기 전에 묻는 아이디. 안내 팝업과 같은 자리, 같은 모양이다. */
+.ask-id-what {
+  margin: 0;
+  color: #4b3f47;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 /* 내 기록 카드: 아이디를 정하는 양식과, 그 아이디에 쌓인 숫자들.
    패널 안이라 글씨가 있는 유일한 자리다 - 레일의 버튼은 모두 그림이다. */
 .me-form,

@@ -33,6 +33,14 @@ const EMPTY_TUNES: readonly string[] = [];
 /** Where the browser keeps this player's id between visits. */
 const ID_KEPT = "jelly-player-id";
 
+/**
+ * Where it remembers that somebody chose to play without one.
+ *
+ * So the arrival question is asked once rather than at every visit. The
+ * rail's card is still there for a guest who changes their mind.
+ */
+const GUEST_KEPT = "jelly-player-guest";
+
 /** How many rooms one page of the visited list holds. */
 /**
  * Sets speed or size, anywhere in the range the room allows.
@@ -464,12 +472,22 @@ const PersonIcon = memo(function PersonIcon() {
  * without typing anything - the room's own cookie lasts a day, and a player
  * does not.
  */
-const MeCard = memo(function MeCard({ player, busy, onClaim, onRename, onDrop }: {
+const MeCard = memo(function MeCard({
+  player, busy, onClaim, onRename, onDrop, onGuest,
+}: {
   player: PlayerRecord | null;
   busy: boolean;
   onClaim: (id: string) => void;
   onRename: (name: string) => void;
   onDrop: () => void;
+  /**
+   * The way past the form without an id, where there is one.
+   *
+   * Only on arrival: the question is asked before a jelly is put down, so
+   * there has to be an answer that means "not now". Inside the rail's card
+   * there is nothing to skip - the room is already being played.
+   */
+  onGuest?: () => void;
 }) {
   const [wanted, setWanted] = useState("");
   // The field starts at the name on record. It follows a change of player
@@ -503,8 +521,13 @@ const MeCard = memo(function MeCard({ player, busy, onClaim, onRename, onDrop }:
         </label>
         <p className="me-rule">{ID_RULE}</p>
         <button type="submit" className="me-go" disabled={!ready || busy}>
-          기록 시작
+          {onGuest ? "이 아이디로 시작" : "기록 시작"}
         </button>
+        {onGuest && (
+          <button type="button" className="me-drop" disabled={busy} onClick={onGuest}>
+            아이디 없이 시작
+          </button>
+        )}
         <p className="me-note">
           비밀번호는 없어요. 같은 아이디를 적은 사람은 누구나 이 기록을 보게 되니,
           남이 맞히기 어려운 아이디를 쓰세요.
@@ -788,6 +811,15 @@ export default function SharedViewer() {
    * leave the record pointing somewhere they are not.
    */
   const [meReady, setMeReady] = useState(false);
+  /**
+   * Whether the arrival question is on the screen.
+   *
+   * The jelly waits for the answer (the user's call): a jelly put down
+   * first would stand wherever a new one lands, and then an id typed a
+   * moment later could not take its owner back to where they left off -
+   * the room only places a returning player's jelly if they have none.
+   */
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     if (!container.current) return;
@@ -1297,9 +1329,9 @@ export default function SharedViewer() {
    * says whether the room put their jelly down for them - it does when they
    * have a place on record and no jelly standing yet.
    */
-  const claimId = useCallback(async (wanted: string) => {
+  const claimId = useCallback(async (wanted: string): Promise<boolean> => {
     const id = tidyId(wanted);
-    if (id === null) return;
+    if (id === null) return false;
 
     setMeBusy(true);
     setError("");
@@ -1313,22 +1345,30 @@ export default function SharedViewer() {
 
       if (!response.ok) {
         setError("아이디를 저장하지 못했어요. 잠시 뒤에 다시 시도해 주세요.");
-        return;
+        return false;
       }
 
       const said: unknown = await response.json().catch(() => null);
       setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
       const got = readPlayer((said as { player?: unknown } | null)?.player);
-      if (!got) return;
+      if (!got) return false;
 
       setPlayer(got);
       setKeeps(true);
       // The room put a jelly down at the place on record, so the page must
       // not ask for another one.
       if ((said as { back?: unknown } | null)?.back) asked.current = true;
-      try { window.localStorage.setItem(ID_KEPT, got.id); } catch { /* 저장 못 해도 이번 접속은 된다 */ }
+      try {
+        window.localStorage.setItem(ID_KEPT, got.id);
+        // Having an id is the answer to the arrival question, so a guest
+        // choice made earlier is not what this browser wants any more.
+        window.localStorage.removeItem(GUEST_KEPT);
+      } catch { /* 저장 못 해도 이번 접속은 된다 */ }
+
+      return true;
     } catch {
       setError("아이디를 저장하지 못했어요. 연결을 확인해 주세요.");
+      return false;
     } finally {
       setMeBusy(false);
     }
@@ -1418,8 +1458,27 @@ export default function SharedViewer() {
     void fetch("/api/shared/me", { method: "DELETE" }).catch(() => {});
   }, []);
 
-  /** The same three, as the card wants them: nothing awaited. */
-  const onClaim = useCallback((id: string) => { void claimId(id); }, [claimId]);
+  /**
+   * The id from the form, which on arrival is also what lets the jelly down.
+   *
+   * Only on a claim that worked: a room that could not be reached leaves
+   * the question on the screen rather than dropping somebody into it as a
+   * guest they did not choose to be.
+   */
+  const onClaim = useCallback((id: string) => {
+    void claimId(id).then((worked) => {
+      if (!worked) return;
+      setAsking(false);
+      setMeReady(true);
+    });
+  }, [claimId]);
+
+  /** Starts without an id. Nothing is kept, and the room is playable. */
+  const startAsGuest = useCallback(() => {
+    try { window.localStorage.setItem(GUEST_KEPT, "1"); } catch { /* 이번 접속만 게스트다 */ }
+    setAsking(false);
+    setMeReady(true);
+  }, []);
   const onRename = useCallback((name: string) => { void renameMe(name); }, [renameMe]);
   const onMark = useCallback(
     (tune: string, what: "liked" | "starred", want: boolean) => {
@@ -1441,27 +1500,42 @@ export default function SharedViewer() {
     let kept: string | null = null;
     try { kept = window.localStorage.getItem(ID_KEPT); } catch { kept = null; }
 
+    let guest = false;
+    try { guest = window.localStorage.getItem(GUEST_KEPT) === "1"; } catch { guest = false; }
+
     const settle = async () => {
-      try {
-        if (kept !== null && tidyId(kept) !== null) {
-          await claimId(kept);
-          return;
-        }
-
-        const response = await fetch("/api/shared/me");
-        if (!response.ok) return;
-
-        const said: unknown = await response.json().catch(() => null);
-        if (gone) return;
-        setKeeps(Boolean((said as { keeps?: unknown } | null)?.keeps));
-        setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
-        const got = readPlayer((said as { player?: unknown } | null)?.player);
-        if (got) setPlayer(got);
-      } finally {
-        // Ready either way: a room that keeps nothing, or an id that could
-        // not be claimed, must not hold the first jelly back for ever.
+      // An id this browser is holding: claimed without being asked again.
+      // Somebody who set one yesterday did not set it to be asked twice.
+      if (kept !== null && tidyId(kept) !== null) {
+        await claimId(kept);
         if (!gone) setMeReady(true);
+        return;
       }
+
+      let keepsRecords = false;
+      try {
+        const response = await fetch("/api/shared/me");
+        if (response.ok) {
+          const said: unknown = await response.json().catch(() => null);
+          if (gone) return;
+          keepsRecords = Boolean((said as { keeps?: unknown } | null)?.keeps);
+          setKeeps(keepsRecords);
+          setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
+          const got = readPlayer((said as { player?: unknown } | null)?.player);
+          if (got) setPlayer(got);
+        }
+      } catch {
+        // A room that cannot be asked keeps nothing as far as this goes.
+      }
+
+      if (gone) return;
+
+      // Ask before the jelly, where there is anything to ask: an id typed
+      // after one is standing cannot take its owner back to where they
+      // left off. A guest who has already said so is not asked again - the
+      // rail's card is where they would go to change their mind.
+      if (keepsRecords && !guest) setAsking(true);
+      else setMeReady(true);
     };
 
     void settle();
@@ -1806,6 +1880,26 @@ export default function SharedViewer() {
       </p>
     )}
     {error && <p className="hud-badge error-badge" role="alert">{error}</p>}
+    {asking && (
+      /* 들어오기 전에 한 번: 아이디를 적으면 지난번 자리에서, 아니면
+         게스트로 시작한다(사용자 요청). 젤리는 이 답을 기다린다 - 먼저
+         놓인 젤리는 나중에 적은 아이디로 지난 자리에 데려갈 수 없다. */
+      <div className="hud-badge first-notice" role="alertdialog" aria-label="아이디">
+        <p className="ask-id-what">아이디를 정하면 기록이 남아요</p>
+        <p className="lab-help">
+          연주한 곡과 수집한 음표가 쌓이고, 다음에 올 때 마지막 위치에서 시작해요.
+          닉네임은 젤리 위에 뜹니다.
+        </p>
+        <MeCard
+          player={null}
+          busy={meBusy}
+          onClaim={onClaim}
+          onRename={onRename}
+          onDrop={dropId}
+          onGuest={startAsGuest}
+        />
+      </div>
+    )}
     {popup === "notice" && (
       /* Said once, in the middle, with one way out of it. The panel that
          used to hold this said it for the whole visit, to everybody,
