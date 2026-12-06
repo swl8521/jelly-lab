@@ -641,6 +641,61 @@ button:not(:disabled):active {
 .dial-what { font-weight: 600; }
 .dial-now { min-width: 34px; color: #9a8f96; }
 
+/* 방 코드를 적어 그 방으로 간다. 방문기록 목록 위에 있다 - 둘 다
+   "어느 방으로 갈까"에 답하는 자리다. */
+.visited-find {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 10px 0 2px;
+}
+
+.visited-find-field {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid #e6dae1;
+  border-radius: 10px;
+  background: #fff;
+  color: #b2a6ae;
+  font-size: 12px;
+}
+
+.visited-find-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: #4b3f47;
+  font: inherit;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  outline: none;
+}
+
+.visited-find-go {
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #b07a99;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.visited-find-go:disabled {
+  background: #ece2e8;
+  color: #b2a6ae;
+  cursor: default;
+}
+
 /* 들어오기 전에 묻는 아이디. 안내 팝업과 같은 자리, 같은 모양이다. */
 .ask-id-what {
   margin: 0;

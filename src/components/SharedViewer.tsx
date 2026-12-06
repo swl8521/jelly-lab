@@ -121,6 +121,53 @@ function whenOf(at: number): string {
  * business: it draws rows and asks to be taken somewhere, and the panel
  * decides whether that costs coins.
  */
+/**
+ * 방 코드를 적어 그 방으로 가는 칸.
+ *
+ * A code is how one player tells another where they are, so typing one in
+ * is how you go and see (the user asked for it). Five letters and digits,
+ * upper case as the floor writes them, and the room has to exist - nobody
+ * is sent to a part of the Moon no one has ever looked at.
+ */
+const GoByCode = memo(function GoByCode({ canGo, here, onGo }: {
+  canGo: boolean;
+  here: string | undefined;
+  onGo: (code: string) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const code = typed.trim().toUpperCase();
+  const ready = /^[A-Z0-9]{5}$/.test(code) && code !== here;
+
+  return (
+    <form
+      className="visited-find"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canGo || !ready) return;
+        onGo(code);
+        setTyped("");
+      }}
+    >
+      <label className="visited-find-field">
+        <span aria-hidden="true">#</span>
+        <input
+          type="text"
+          value={typed}
+          maxLength={5}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="방 코드"
+          aria-label="방 코드로 가기"
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      </label>
+      <button type="submit" className="visited-find-go" disabled={!canGo || !ready}>
+        이동
+      </button>
+    </form>
+  );
+});
+
 const VisitedRooms = memo(function VisitedRooms(
   { rooms, total, page, here, canGo, open, onPage, onGo, onClose }: {
   rooms: { code: string; at: number }[];
@@ -157,6 +204,7 @@ const VisitedRooms = memo(function VisitedRooms(
         <CloseIcon />
       </button>
     </div>
+    <GoByCode canGo={canGo} here={here} onGo={onGo} />
     {/* The column label, not a sentence about the buttons under it. It
         held the price until the trip became free; what is left is what the
         buttons do. */}
@@ -1318,7 +1366,10 @@ export default function SharedViewer() {
         body: JSON.stringify({ code }),
       });
       if (!response.ok) {
-        setError(`${code} 방에 설 자리가 없어요.`);
+        // Every refusal arrives as one status, because the page's answer
+        // used to be the same either way. Now that a code can be typed,
+        // the likeliest no is a code that is not a room at all.
+        setError(`${code} 방으로 갈 수 없어요. 코드가 맞는지, 그 방에 설 자리가 있는지 확인해 주세요.`);
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
   }, []);

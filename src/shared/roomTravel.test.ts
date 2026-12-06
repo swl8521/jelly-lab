@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SharedWorld } from "./SharedWorld";
 import { spherePartition } from "./partition";
 import { above, settle } from "./roundTesting";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
 
 const rooms = spherePartition();
 
@@ -97,19 +98,38 @@ describe("going to a room by its code", () => {
     expect(world.goTo("mine", "")).toBe(false);
   });
 
-  it("refuses a room this client has never been in", () => {
-    // What keeps the floor between rooms a floor now that the trip is free:
-    // somewhere nobody has walked to is still reached by walking there.
+  it("goes to a room this client has never been in, if the room is there", () => {
+    // A code is how one player tells another where they are (the user
+    // asked for travel by code), so somewhere this client has not walked
+    // to is somewhere it can be sent. A room nobody has looked at is not a
+    // room yet, and that is what `ZZZZZ` above is refused for.
     const { world } = traveller();
-    const far = rooms.centreOf("0:0");
-    const stranger = new SharedWorld({ random: () => 0.5 });
-    stranger.setView("other", far);
-    const code = stranger.visited("other")[0].code;
-    const was = standing(world, "mine");
+    const key = "4:4";
+    const other = rooms.centreOf(key);
+    world.setView("stranger", other);
+    const code = world.visited("stranger")[0].code;
 
     expect(world.visited("mine").some((room) => room.code === code)).toBe(false);
-    expect(world.goTo("mine", code)).toBe(false);
-    expect(standing(world, "mine")).toEqual(was);
+    expect(world.goTo("mine", code)).toBe(true);
+    expect(rooms.keyOf(standing(world, "mine"))).toBe(key);
+  });
+
+  it("lands on the floor of a room on the other side of the Moon", () => {
+    // It moved in x and z alone, which is a flat world's idea of travel.
+    // Nearby rooms hid it - their floors are nearly level with this one -
+    // and a trip to the far side left the jelly at half the Moon's radius,
+    // underground.
+    const { world } = traveller();
+    const key = rooms.keyOf(above(-60, 150, 2));
+    world.setView("stranger", rooms.centreOf(key));
+    const code = world.visited("stranger")[0].code;
+
+    expect(world.goTo("mine", code)).toBe(true);
+
+    const there = standing(world, "mine");
+    expect(Math.hypot(there.x, there.y, there.z))
+      .toBeGreaterThan(0.95 * MOON_SPHERE_RADIUS);
+    expect(rooms.keyOf(there)).toBe(key);
   });
 
   it("refuses a client with no jelly to send", () => {

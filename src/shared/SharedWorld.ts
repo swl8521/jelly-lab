@@ -1017,11 +1017,11 @@ export class SharedWorld {
    */
   goTo(token: string, code: string): boolean {
     if (typeof code !== "string" || !/^[A-Z0-9]{5}$/.test(code)) return false;
-    // Somewhere this client has been. That is what the list it is picked
-    // from holds, and now that the trip is free it is what keeps the floor
-    // between rooms a floor: a room nobody has walked to is still reached
-    // by walking to it.
-    if (!(this.visitedByClient.get(token) ?? []).some((room) => room.code === code)) return false;
+    // Any room that exists, not only the ones this client has been to: a
+    // code is how one player tells another where they are, and that is the
+    // use the user asked for. A room comes into being when somebody looks
+    // at it, so a code nobody has ever been to answers to nothing - which
+    // is refused below, by `ofCode`.
 
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return false;
@@ -1047,14 +1047,22 @@ export class SharedWorld {
     // Dragging it while it travels would pull it straight back.
     this.endGrab(token);
 
+    // All three axes. It moved in x and z alone, which is a flat world's
+    // idea of travel: on a ball the ground's height is which way it leans,
+    // and a trip to the far side left the jelly at half the Moon's radius -
+    // underground. Nearby rooms hid it, their floors being nearly level
+    // with this one.
     const dx = landing.x - standing.x;
+    const dy = landing.y - standing.y;
     const dz = landing.z - standing.z;
     for (const particle of particles) {
       particle.position.x += dx;
+      particle.position.y += dy;
       particle.position.z += dz;
       // The step before it moved has to move with it, or the solver reads the
       // whole journey as this frame's speed and fires the jelly off.
       particle.previousPosition.x += dx;
+      particle.previousPosition.y += dy;
       particle.previousPosition.z += dz;
     }
     world.wakeBody(bodyId);
