@@ -608,6 +608,48 @@ it("remembers which tunes a player has played, liked and starred", async () => {
   expect((await mark({ tune: "ode", what: "liked", want: true }, "nope")).status).toBe(403);
 });
 
+it("gives an id to the last place that claims it, and throws the other out", async () => {
+  const players = records();
+  const world = new SharedWorld();
+  const base = await start({ players, abandonMs: 60_000 }, world);
+
+  const one = cookieOf(await fetch(`${base}/api/shared/events`));
+  const two = cookieOf(await fetch(`${base}/api/shared/events`));
+  expect(one).not.toBe(two);
+  const tokenOne = one.slice(one.indexOf("=") + 1);
+  const tokenTwo = two.slice(two.indexOf("=") + 1);
+
+  const claim = (cookie) => fetch(`${base}/api/shared/me`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "me", "content-type": "application/json" },
+    body: JSON.stringify({ id: "mina" }),
+  });
+
+  expect((await claim(one)).status).toBe(200);
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie: one, "x-jelly-action": "jelly" },
+  });
+  expect(world.countOwnedBy(tokenOne)).toBe(1);
+
+  // The same id from somewhere else takes it (the user's call), rather
+  // than putting a second jelly in the room under one name.
+  expect((await claim(two)).status).toBe(200);
+  expect(world.nameOf(tokenTwo)).toBe("mina");
+
+  // The place that held it is nobody now, and its jellies have gone with
+  // the id: a name was drawn over them, and the name is not theirs.
+  expect(world.nameOf(tokenOne)).toBeNull();
+  expect(world.countOwnedBy(tokenOne)).toBe(0);
+  // Which is how its page finds out: it asks who it is and is told nobody.
+  expect((await (await fetch(`${base}/api/shared/me`, { headers: { cookie: one } })).json()).player)
+    .toBeNull();
+
+  // Asking again from the place that holds it is not a conflict with
+  // itself: that is what a reloaded page does.
+  expect((await claim(two)).status).toBe(200);
+  expect(world.nameOf(tokenTwo)).toBe("mina");
+});
+
 it("draws the name over the jelly of whoever has said who they are", async () => {
   const players = records();
   const world = new SharedWorld();

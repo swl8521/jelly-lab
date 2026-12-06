@@ -531,6 +531,31 @@ export function createSharedApi(world, options = {}) {
         touch(token);
 
         readBody(request).then((value) => {
+          // One id, one jelly: the same id claimed from two places put two
+          // jellies in the room under one name, both writing one record
+          // (the user's report). The last place to claim it has it, and
+          // whoever held it before is thrown out (the user's call) - which
+          // is also what a player on a new device wants, rather than being
+          // locked out of their own id by a page they have walked away
+          // from. The id a row is stored under is read first, so the
+          // comparison is against ids as they are stored.
+          const already = players.read(value?.id)?.id ?? null;
+
+          if (already !== null) {
+            for (const [other, id] of [...idByToken]) {
+              if (id !== already || other === token) continue;
+
+              // Everything of theirs that stands on this id: the binding,
+              // the name over their jellies, and the jellies. The page
+              // itself finds out when it next asks who it is - it is told
+              // nobody, and says so.
+              idByToken.delete(other);
+              countedByToken.delete(other);
+              world.setName?.(other, "");
+              world.removeJellies(other);
+            }
+          }
+
           const player = players.claim(value?.id);
 
           if (!player) {

@@ -820,6 +820,15 @@ export default function SharedViewer() {
    * the room only places a returning player's jelly if they have none.
    */
   const [asking, setAsking] = useState(false);
+  /**
+   * Whether somebody else came in on this id and took it.
+   *
+   * One id is one jelly, and the last place to claim it has it (the user's
+   * call), so this page is the one that lost. There is nothing to do about
+   * it from here but say so: the jelly is gone, the record is theirs now,
+   * and taking the id back is a reload away.
+   */
+  const [pushedOut, setPushedOut] = useState(false);
 
   useEffect(() => {
     if (!container.current) return;
@@ -1416,7 +1425,20 @@ export default function SharedViewer() {
       const said: unknown = await response.json().catch(() => null);
       setLikes(readLikes((said as { likes?: unknown } | null)?.likes));
       const got = readPlayer((said as { player?: unknown } | null)?.player);
-      if (got) setPlayer(got);
+
+      if (got) {
+        setPlayer(got);
+        return;
+      }
+
+      // Told nobody, having been somebody: another place claimed this id
+      // and the room let it. Said once, and the page stops asking.
+      if ((said as { keeps?: unknown } | null)?.keeps === true) {
+        setPlayer((was) => {
+          if (was !== null) setPushedOut(true);
+          return null;
+        });
+      }
     } catch {
       // The next ask will say the same thing.
     }
@@ -1506,11 +1528,17 @@ export default function SharedViewer() {
     const settle = async () => {
       // An id this browser is holding: claimed without being asked again.
       // Somebody who set one yesterday did not set it to be asked twice.
-      if (kept !== null && tidyId(kept) !== null) {
-        await claimId(kept);
+      if (kept !== null && tidyId(kept) !== null && await claimId(kept)) {
         if (!gone) setMeReady(true);
         return;
       }
+
+      if (gone) return;
+
+      // A kept id that could not be claimed - a room that could not be
+      // reached, or one that keeps no records - falls through to the
+      // question below, so this player can try again or start as a guest
+      // rather than being dropped in namelessly.
 
       let keepsRecords = false;
       try {
@@ -1544,19 +1572,21 @@ export default function SharedViewer() {
   }, [claimId]);
 
   /**
-   * Keeps the open card up to date.
+   * Keeps the record up to date while this page has one.
    *
-   * The room adds up time, morsels and rooms every few seconds; a card
-   * sitting open would otherwise show the numbers from when it opened. Only
-   * while it is open, and not counted as activity by the room.
+   * Two reasons, and neither is only about the open card: the room adds up
+   * time, morsels and rooms every few seconds, and this is also how a page
+   * finds out that another place has claimed its id and taken it. A few
+   * bytes every five seconds, and the room does not count it as activity -
+   * a page watching its own record is still a page nobody is at.
    */
   useEffect(() => {
-    if (!meOpen || !player) return;
+    if (!player || pushedOut) return;
 
     const timer = window.setInterval(() => { void refreshMe(); }, 5000);
 
     return () => window.clearInterval(timer);
-  }, [meOpen, player, refreshMe]);
+  }, [player, pushedOut, refreshMe]);
 
   /**
    * Puts the view back on your own jelly.
@@ -1689,7 +1719,11 @@ export default function SharedViewer() {
    * time, in this order - being out of the room beats everything, because
    * nothing else on this list does anything until you are back in it.
    */
-  const popup = idle ? "idle" : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
+  const popup = idle
+    ? "idle"
+    : pushedOut
+      ? "pushed"
+      : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
 
   return <main className="app">
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
@@ -1915,6 +1949,22 @@ export default function SharedViewer() {
         ask for nothing; the map this replaced came under ODbL, where the
         same line was a licence condition. See `src/world/moon.ts`. */}
     <p className="map-credit">{MAP_CREDIT}</p>
+    {popup === "pushed" && (
+      /* 한 아이디는 한 곳만 쓴다. 뒤에 온 쪽이 가져가므로, 이 페이지가
+         진 쪽이다(사용자 지정). 여기서 할 수 있는 말은 이것뿐이다. */
+      <div className="hud-badge idle-notice" role="alertdialog" aria-label="아이디 사용 중">
+        <p>다른 곳에서 같은 아이디로 들어왔어요.</p>
+        <p className="lab-help">
+          한 아이디는 한 곳에서만 쓸 수 있어요. 이 화면의 젤리는 방에서 나왔고,
+          기록은 지금 접속한 쪽에 쌓여요. 이 아이디를 다시 쓰려면 새로 연결해 주세요.
+        </p>
+        <div className="lab-actions">
+          <button type="button" onClick={() => window.location.reload()}>
+            다시 연결
+          </button>
+        </div>
+      </div>
+    )}
     {popup === "idle" && (
       <div className="hud-badge idle-notice" role="alertdialog" aria-label="연결 종료">
         <p>조작이 없어 방에서 나왔어요.</p>
