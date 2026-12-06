@@ -47,13 +47,12 @@ export function createSharedApi(
     jump?(token: string): boolean;
     /** Says which of this client's jellies it is moving. Optional, as above. */
     choose?(token: string, body: string): boolean;
-    /** What this client has to spend. Optional: an older room has no coins. */
+    /** Where this client's dials stand. Optional: an older room has none. */
     wallet?(token: string): {
-      coins: number;
-      speed: number;
+      speedSteps: number;
       speedUsing: number;
       size: number;
-      sizeGrown: number;
+      sizeLimit: number;
     };
     goTo?(token: string, code: string): boolean;
     /**
@@ -84,11 +83,9 @@ export function createSharedApi(
      */
     setSpeed?(token: string, steps: number): boolean;
     setSize?(token: string, scale: number): boolean;
-    /** Spends coins on a bigger or faster jelly. Optional, as above. */
-    buy?(token: string, what: "size" | "speed"): boolean;
     /**
-     * Lets go of a silent client entirely, purse included. Optional: an
-     * older room is given up on with `clearView` and `removeJellies`.
+     * Lets go of a silent client entirely. Optional: an older room is
+     * given up on with `clearView` and `removeJellies`.
      */
     forget?(token: string): number;
     push(token: string, x: number, z: number): boolean;

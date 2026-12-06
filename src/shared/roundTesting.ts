@@ -114,16 +114,3 @@ export function eatSomething(
 
   return target;
 }
-
-/** Runs the world until this client has coins, or for this long. */
-export function earn(world: SharedWorld, token: string, seconds = 12): number {
-  const until = Math.round(seconds * 60);
-
-  for (let step = 0; step < until; step += 1) {
-    if (world.wallet(token).coins > 0) break;
-    if (step % 60 === 0) eatSomething(world, token, 1);
-    world.advance(1 / 60);
-  }
-
-  return world.wallet(token).coins;
-}

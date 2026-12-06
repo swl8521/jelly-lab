@@ -259,17 +259,6 @@ describe("pushing a jelly with the keyboard", () => {
   }, 15000);
 });
 
-/**
- * Puts coins in a client's purse.
- *
- * Eating is what pays, and sitting through a jelly finding its lunch is not
- * what these tests are about.
- */
-function paid(world: SharedWorld, token: string, coins = 20): void {
-  (world as unknown as { coinsByClient: Map<string, number> })
-    .coinsByClient.set(token, coins);
-}
-
 describe("painting a jelly", () => {
   it("starts with no colour of its own, so the owner's is used", () => {
     const world = new SharedWorld();
@@ -281,9 +270,6 @@ describe("painting a jelly", () => {
   it("shows the chosen colour to everyone", () => {
     const world = new SharedWorld();
     world.addJelly("mine");
-    // Colour is bought with what the floor paid, so there has to be some.
-    paid(world, "mine");
-
     expect(world.setColor("mine", 0x112233)).toBe(true);
     expect(world.snapshot().bodies[0].color).toBe(0x112233);
   });
@@ -520,7 +506,7 @@ describe("growing on the morsels in the room", () => {
     })).toBe(false);
   }, 20000);
 
-  it("pays the jelly that lands on them, and does not grow it back at once", () => {
+  it("takes the morsel it lands on, and does not grow by it", () => {
     const world = roomWithJelly();
     const before = world.snapshot().pieces.map((piece) => piece.id);
 
@@ -528,9 +514,10 @@ describe("growing on the morsels in the room", () => {
     settle(world, 1);
     const after = world.snapshot().pieces;
 
-    // The jelly is the size it was. What it got is coins.
+    // The jelly is the size it was: eating pays nothing and grows nothing,
+    // it sounds the morsel's note and takes it off the floor.
     expect(world.snapshot().bodies[0].scale).toBe(1);
-    expect(world.wallet("mine").coins).toBeGreaterThan(0);
+    expect(world.snapshot().bodies[0].fed).toBeGreaterThan(0);
     expect(before).toContain(eaten?.id);
     // Eating costs five minutes a morsel, so the floor it ate from is left
     // short rather than topped up. Counted among the morsels that were
@@ -556,20 +543,18 @@ describe("growing on the morsels in the room", () => {
 
     expect(world.snapshot().bodies[0].scale).toBe(before);
     expect(world.snapshot().pieces.map((piece) => piece.id)).toEqual(ids);
-    expect(world.wallet("mine").coins).toBe(0);
+    expect(world.snapshot().bodies[0].fed).toBe(0);
   }, 20000);
 
-  it("can be bought up to the limit, and no further", () => {
+  it("can be dialled up to the limit, and no further", () => {
     const world = roomWithJelly();
-    paid(world, "mine", 1000);
 
-    // Bought a step at a time until the room says no more.
-    let steps = 0;
-    while (world.buy("mine", "size")) steps++;
+    // Asked for more than the room allows, which is not refused - it is
+    // held at the limit, the way a dial pushed past its end is.
+    expect(world.setSize("mine", 99)).toBe(true);
     settle(world, 10);
 
     const full = world.snapshot();
-    expect(steps).toBe(full.piecesToFull);
     expect(full.bodies).toHaveLength(1);
     expect(full.bodies[0].scale).toBeCloseTo(full.scaleLimit, 2);
     expect(isSharedSnapshot(full)).toBe(true);

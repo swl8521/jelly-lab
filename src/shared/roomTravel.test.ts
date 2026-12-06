@@ -46,9 +46,7 @@ describe("going to a room by its code", () => {
 
     const there = rooms.keyOf(nextRoomAlong());
     expect(rooms.keyOf(standing(world, "mine"))).toBe(there);
-    // It cost fifty once. Going back somewhere already walked to is free,
-    // and an empty purse is no reason to be stuck in a room.
-    expect(world.wallet("mine").coins).toBe(0);
+    // It cost fifty once, when there were coins to charge.
     // The room it is sent now is the room it arrived in.
     expect(world.cellKeyOf("mine")).toBe(there);
   });

@@ -14,17 +14,9 @@ function room(): SharedWorld {
   world.addJelly("yours");
   // Colour is bought with what the floor paid, and these tests are about
   // bytes rather than about earning it.
-  paid(world, "mine");
-  paid(world, "yours");
   world.setColor("yours", 0x3366cc);
   world.advance(0.5);
   return world;
-}
-
-/** Puts coins in a client's purse. */
-function paid(world: SharedWorld, token: string, coins = 20): void {
-  (world as unknown as { coinsByClient: Map<string, number> })
-    .coinsByClient.set(token, coins);
 }
 
 function round(snapshot: SharedSnapshot): SharedSnapshot {

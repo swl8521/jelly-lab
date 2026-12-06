@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SharedWorld, VISITED_LIMIT } from "./SharedWorld";
+import { SPEED_STEPS, SharedWorld, VISITED_LIMIT } from "./SharedWorld";
+import { MAX_JELLY_SCALE } from "../physics/JellyGrowth";
 import { spherePartition } from "./partition";
 import { columnCount } from "./sphereCells";
 import { above } from "./roundTesting";
@@ -117,11 +118,13 @@ describe("the rooms a client has been in", () => {
     expect(world.visited("mine")).toEqual([]);
   });
 
-  it("stays out of the purse, which is polled twice a second", () => {
+  it("stays out of the dials, which are polled twice a second", () => {
     const world = new SharedWorld();
     world.setView("mine", roomAt(0));
 
-    expect(world.wallet("mine")).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
+    expect(world.wallet("mine")).toEqual({
+      speedSteps: SPEED_STEPS, speedUsing: SPEED_STEPS, size: 1, sizeLimit: MAX_JELLY_SCALE,
+    });
   });
 });
 

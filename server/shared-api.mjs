@@ -372,21 +372,22 @@ export function createSharedApi(world, options = {}) {
       }
 
       /**
-       * What this client has to spend, and what it has bought.
+       * Where this client's two dials stand, and how far they go.
        *
-       * A wallet belongs to one client, and cell payloads are shared by
-       * everyone standing in a cell, so this is asked for rather than sent:
+       * The route kept the purse's name when the coins went. It belongs to
+       * one client, and cell payloads are shared by everyone standing in a
+       * cell, so this is asked for rather than sent:
        * a few bytes on its own channel instead of a payload per person.
        *
-       * Deliberately does not count as activity. A page polling its own
-       * wallet would otherwise keep a client alive for ever, and the five
-       * minutes is about whether anybody is there.
+       * Deliberately does not count as activity. A page polling this would
+       * otherwise keep a client alive for ever, and the five minutes is
+       * about whether anybody is there.
        */
       if (path === "/api/shared/wallet" && request.method === "GET") {
         const token = readToken(request);
         const wallet = token && world.wallet
           ? world.wallet(token)
-          : { coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 };
+          : { speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1 };
 
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
@@ -434,40 +435,12 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
-      /** Spends coins on a bigger or a faster jelly. */
-      if (path === "/api/shared/buy" && request.method === "POST") {
-        const token = readToken(request);
-
-        if (!token || !sameOrigin(request, "buy")) {
-          response.writeHead(403).end();
-          return true;
-        }
-
-        touch(token);
-
-        readBody(request).then((value) => {
-          const what = value?.what;
-
-          if (what !== "size" && what !== "speed") {
-            response.writeHead(400).end();
-            return;
-          }
-
-          // 409 covers both too few coins and nothing left to buy: the room
-          // is the one that knows, and the page asks it again either way.
-          const bought = world.buy?.(token, what) ?? false;
-          response.writeHead(bought ? 204 : 409, { "cache-control": "no-store" }).end();
-        });
-
-        return true;
-      }
-
       /**
-       * Turns this client's speed or size down, or back up to what it has.
+       * Sets this client's speed or size, anywhere the room allows.
        *
-       * Costs nothing and refunds nothing - it is a dial, not a purchase -
-       * but it changes the world, so it is checked for origin and counts as
-       * activity like a push does.
+       * Nothing is earned or spent in this room, so this is the whole of
+       * it - but it changes the world, so it is checked for origin and
+       * counts as activity like a push does.
        */
       if (path === "/api/shared/dial" && request.method === "POST") {
         const token = readToken(request);
@@ -502,7 +475,7 @@ export function createSharedApi(world, options = {}) {
       }
 
       /**
-       * Takes this client's jelly to a room by its code, for coins.
+       * Takes this client's jelly to a room by its code.
        *
        * A real request like a push: it changes the world, so it counts as
        * activity and is checked for origin.
@@ -525,9 +498,9 @@ export function createSharedApi(world, options = {}) {
             return;
           }
 
-          // 409 covers every reason the room can refuse - no such room, too
-          // few coins, nowhere free to stand - because the page's answer is
-          // the same: ask the room again.
+          // 409 covers every reason the room can refuse - no such room,
+          // never been there, nowhere free to stand - because the page's
+          // answer is the same: ask the room again.
           const went = world.goTo?.(token, code) ?? false;
           response.writeHead(went ? 204 : 409, { "cache-control": "no-store" }).end();
         });

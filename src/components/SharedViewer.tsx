@@ -1,9 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
-import {
-  COLOR_PRICE, IDLE_MS, SIZE_PRICE, SPEED_PRICE, SPEED_STEPS,
-  type SharedSnapshot,
-} from "../shared/SharedWorld";
+import { IDLE_MS, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
@@ -21,33 +18,12 @@ import { useButtonClicks } from "./useButtonClicks";
 
 /** How many rooms one page of the visited list holds. */
 /**
- * Spends coins. At module level, like `jump`, so the two buttons that call
- * it can hold on to one handler apiece and stop asking the panel to draw
- * itself again.
- */
-async function buy(what: "size" | "speed", said: (message: string) => void): Promise<void> {
-  said("");
-  sentAt.when = Date.now();
-  try {
-    const response = await fetch("/api/shared/buy", {
-      method: "POST",
-      headers: { "x-jelly-action": "buy", "content-type": "application/json" },
-      body: JSON.stringify({ what }),
-    });
-    if (!response.ok) {
-      said(what === "size"
-        ? "코인이 모자라거나, 젤리가 더 커질 수 없어요."
-        : "코인이 모자라거나, 속도를 더 올릴 수 없어요.");
-    }
-  } catch { said("서버에 연결할 수 없습니다."); }
-}
-
-/**
- * Turns speed or size down, or back up to what has been bought.
+ * Sets speed or size, anywhere in the range the room allows.
  *
- * No coins either way: this is a dial over what is already paid for. It is
- * here because a tune is played by walking it at the right pace, and before
- * this the only pace on offer was "as fast as I have bought".
+ * Both used to be bought with coins and dialled only as far as what had
+ * been bought. Nothing is earned or spent now (the user's decision), so
+ * this is the whole of it: a tune is played by walking it at the right
+ * pace, and the pace is the player's to pick.
  */
 async function dial(
   what: "size" | "speed",
@@ -297,54 +273,26 @@ const STICK_DEAD_ZONE = 10;
  * every one of them while the jelly stands still.
  */
 /**
- * One thing to buy: what it is, and what it costs under it.
+ * The two dials: how fast, and how big.
  *
- * Two lines rather than one. "크기 -2코인" read as a sentence the eye has to
- * finish before it knows the price; stacked, the name and the number are two
- * glances, and the coin says which currency without a word for it.
- */
-const BuyButton = memo(function BuyButton({ what, price, disabled, onBuy }: {
-  what: string;
-  price: number;
-  disabled: boolean;
-  onBuy: () => void;
-}) {
-  return (
-    <button type="button" className="buy-button" disabled={disabled} onClick={onBuy}>
-      <span className="buy-what">{what}</span>
-      <span className="buy-price">
-        <span className="coin-mark" aria-hidden="true" />
-        {price}
-      </span>
-    </button>
-  );
-});
-
-/**
- * The dials over what has been bought: how fast, and how big.
- *
- * A slider rather than another button, because what it sets is a level and
- * not an event, and because the point of it is to go back down. Nothing is
- * spent or refunded here - buying raises the top of the slider, and this
- * picks where on it to be.
- *
- * Shown only where there is something to pick: a client that has bought no
- * speed has one choice of speed, and a slider with one stop on it is a
- * control that lies about what it can do.
+ * A slider rather than a button, because what it sets is a level and not an
+ * event. There used to be a priced button over each one raising its top
+ * end; now the whole range the room allows is open from the start, and
+ * these are the only two controls in here.
  */
 const Dials = memo(function Dials({
-  speedSteps, speedUsing, size, sizeGrown, disabled, onSpeed, onSize,
+  speedSteps, speedUsing, size, sizeLimit, disabled, onSpeed, onSize,
 }: {
   speedSteps: number;
   speedUsing: number;
   size: number;
-  sizeGrown: number;
+  sizeLimit: number;
   disabled: boolean;
   onSpeed: (to: number) => void;
   onSize: (to: number) => void;
 }) {
   const canSpeed = speedSteps > 0;
-  const canSize = sizeGrown > 1.001;
+  const canSize = sizeLimit > 1.001;
 
   if (!canSpeed && !canSize) return null;
 
@@ -371,9 +319,9 @@ const Dials = memo(function Dials({
           <input
             type="range"
             min={1}
-            max={sizeGrown}
+            max={sizeLimit}
             step={0.05}
-            value={Math.min(size, sizeGrown)}
+            value={Math.min(size, sizeLimit)}
             disabled={disabled}
             onChange={(event) => onSize(Number(event.target.value))}
           />
@@ -452,11 +400,12 @@ const ShapeIcon = memo(function ShapeIcon({ ball }: { ball: boolean }) {
     </>;
 });
 
-/** A coin: the purse, and what it buys. */
-const PurseIcon = memo(function PurseIcon() {
+/** Two sliders: the size and speed dials. */
+const DialsIcon = memo(function DialsIcon() {
   return <>
-    <circle cx="12" cy="12" r="7.6" fill="none" strokeWidth="1.8" />
-    <circle cx="12" cy="12" r="4" fill="none" strokeWidth="1.3" />
+    <path d="M3.4 8.5h17M3.4 15.5h17" fill="none" strokeWidth="1.8" />
+    <circle cx="9" cy="8.5" r="2.6" strokeWidth="1.8" />
+    <circle cx="15" cy="15.5" r="2.6" strokeWidth="1.8" />
   </>;
 });
 
@@ -625,8 +574,8 @@ export default function SharedViewer() {
    * is cheaper than a payload per client, and the room does not count it as
    * activity - a page watching its own wallet is still a page nobody is at.
    */
-  const [wallet, setWallet] = useState({
-    coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1,
+  const [dials, setDials] = useState({
+    speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1,
   });
   /**
    * The rooms this client has been in, newest first, and how many there are.
@@ -898,23 +847,24 @@ export default function SharedViewer() {
       void fetch("/api/shared/wallet")
         .then((response) => (response.ok ? response.json() : null))
         .then((value) => {
-          if (value && typeof value.coins === "number" && typeof value.speed === "number") {
+          if (value && typeof value.speedSteps === "number") {
             // Twice a second, and almost always the same numbers: a new
             // object every time would redraw the page for nothing. Size is
-            // rounded to the hundredth, or a jelly part way through growing
-            // would redraw it on every reading.
+            // rounded to the hundredth, or a jelly part way to where the
+            // dial was set would redraw it on every reading.
             const next = {
-              coins: value.coins,
-              speed: value.speed,
-              speedUsing: typeof value.speedUsing === "number" ? value.speedUsing : value.speed,
+              speedSteps: value.speedSteps,
+              speedUsing: typeof value.speedUsing === "number"
+                ? value.speedUsing
+                : value.speedSteps,
               size: Math.round((value.size ?? 1) * 100) / 100,
-              sizeGrown: Math.round((value.sizeGrown ?? 1) * 100) / 100,
+              sizeLimit: Math.round((value.sizeLimit ?? 1) * 100) / 100,
             };
 
-            setWallet((was) => (
-              was.coins === next.coins && was.speed === next.speed
+            setDials((was) => (
+              was.speedSteps === next.speedSteps
                 && was.speedUsing === next.speedUsing
-                && was.size === next.size && was.sizeGrown === next.sizeGrown
+                && was.size === next.size && was.sizeLimit === next.sizeLimit
                 ? was
                 : next
             ));
@@ -1110,12 +1060,12 @@ export default function SharedViewer() {
         headers: { "x-jelly-action": "color", "content-type": "application/json" },
         body: JSON.stringify({ color }),
       });
-      if (!response.ok) setError(`색을 바꾸려면 ${COLOR_PRICE}코인이 필요해요.`);
+      if (!response.ok) setError("색을 바꾸지 못했어요.");
     } catch { setError("서버에 연결할 수 없습니다."); }
   }, []);
 
   /**
-   * Takes this client's jelly to a room it has been in, for coins.
+   * Takes this client's jelly to a room it has been in.
    *
    * Fixed identity, because the list of rooms is `memo`'d and a handler made
    * afresh every render would rebuild it with every snapshot the room sends.
@@ -1157,7 +1107,6 @@ export default function SharedViewer() {
   }, []);
   const closeWallet = useCallback(() => setWalletOpen(false), []);
 
-  /** Spends coins on a bigger or a faster jelly. */
   /**
    * Puts the view back on your own jelly.
    *
@@ -1265,18 +1214,15 @@ export default function SharedViewer() {
   }, []);
   const closeTest = useCallback(() => setTestOpen(false), []);
 
-  const buySize = useCallback(() => { void buy("size", setError); }, []);
-  const buySpeed = useCallback(() => { void buy("speed", setError); }, []);
-
   const dialSize = useCallback((to: number) => {
     // Shown at once rather than waiting for the next wallet reading: the
     // jelly takes a moment to get there, and a slider that springs back
     // under the finger is unusable.
-    setWallet((was) => ({ ...was, size: to }));
+    setDials((was) => ({ ...was, size: to }));
     void dial("size", to, setError);
   }, []);
   const dialSpeed = useCallback((to: number) => {
-    setWallet((was) => ({ ...was, speedUsing: to }));
+    setDials((was) => ({ ...was, speedUsing: to }));
     void dial("speed", to, setError);
   }, []);
 
@@ -1333,14 +1279,6 @@ export default function SharedViewer() {
         )}
       </> : "공유 방"}
     </p>
-    {/* Money is what the room is played with, so the number stays on the
-        screen - but what it buys is behind the purse in the rail rather
-        than beside it. A pill is something to read and a square is
-        something to press; this one only says how much there is. */}
-    <p className="hud-badge coin-badge" aria-label={`코인 ${wallet.coins}`}>
-      <span className="coin-mark" aria-hidden="true" />
-      <span>{wallet.coins}</span>
-    </p>
     {walletOpen && (
       <aside className="visited-panel wallet-panel is-open" aria-label="크기와 속도">
         <div className="visited-heading">
@@ -1354,34 +1292,18 @@ export default function SharedViewer() {
             <CloseIcon />
           </button>
         </div>
-        {room && mine ? <>
-          <div className="wallet-buys">
-            <BuyButton
-              what="크기"
-              price={SIZE_PRICE}
-              disabled={!connected || wallet.coins < SIZE_PRICE || room.myScale >= room.scaleLimit}
-              onBuy={buySize}
-            />
-            <BuyButton
-              what="속도"
-              price={SPEED_PRICE}
-              disabled={!connected || wallet.coins < SPEED_PRICE || wallet.speed >= SPEED_STEPS}
-              onBuy={buySpeed}
-            />
-          </div>
-          {/* The dials under what raised their top end, which is the one
-              place the two belong together. */}
+        {room && mine ? (
           <Dials
-            speedSteps={wallet.speed}
-            speedUsing={wallet.speedUsing}
-            size={wallet.size}
-            sizeGrown={wallet.sizeGrown}
+            speedSteps={dials.speedSteps}
+            speedUsing={dials.speedUsing}
+            size={dials.size}
+            sizeLimit={dials.sizeLimit}
             disabled={!connected}
             onSpeed={dialSpeed}
             onSize={dialSize}
           />
-        </> : (
-          <p className="visited-note">방에 젤리가 있어야 살 수 있어요.</p>
+        ) : (
+          <p className="visited-note">방에 젤리가 있어야 조절할 수 있어요.</p>
         )}
       </aside>
     )}
@@ -1394,15 +1316,16 @@ export default function SharedViewer() {
         and the squares live here. Nothing is a word except inside a panel
         one of these opens. */}
     <div className="side-rail">
-      {/* What the coins are for. The number is up in the corner where it is
-          read; this is where it is spent. */}
+      {/* How big and how fast. Both used to be bought, and the coins they
+          were bought with were a pill up in the corner; nothing is earned
+          now, so what is left is the two dials behind this. */}
       <IconButton
         label="크기와 속도"
         disabled={false}
         on={walletOpen}
         onPress={toggleWallet}
       >
-        <PurseIcon />
+        <DialsIcon />
       </IconButton>
       {visitedTotal > 0 && !visitedOpen && (
         /* The way in to the log. Gone while the log is open: it stands in

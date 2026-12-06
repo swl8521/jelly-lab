@@ -244,28 +244,22 @@ function morselsFor(extent: number): number {
 
 /** Speed one keyboard push adds, and the most a jelly can be pushed to. */
 /**
- * Morsels are money.
+ * Nothing is earned and nothing is paid for.
  *
- * Eating no longer makes a jelly bigger. What it gives is coins, and the
- * coins buy things: a bigger body, a faster one, a different colour. The
- * change is what it does to a room - a floor of food used to be growth that
- * happened to you, and now it is what you spend on what you wanted.
- *
- * A morsel is worth its tier, so the fourfold ones are worth walking to.
+ * It went the other way twice. Eating used to make a jelly bigger, then it
+ * paid coins and the coins bought size, speed and colour. Both made the
+ * floor of food into the price of the controls, and a player who wanted a
+ * slower walk for a slow tune had to go and eat for it first. So the dials
+ * are simply open now (the user's decision): size and speed are set to
+ * whatever the room allows, colour is free, and a morsel is a note to
+ * sound and nothing else.
  */
 
-/** Coins for one step of size: a morsel's worth of volume, as eating was. */
-export const SIZE_PRICE = 2;
-
-/** Coins for one step of speed, and how many steps there are. */
-export const SPEED_PRICE = 8;
+/** How many steps of speed the dial has. */
 export const SPEED_STEPS = 4;
 
 /** How much faster each step of speed makes a jelly. */
 export const SPEED_STEP = 0.25;
-
-/** Coins for a change of colour. */
-export const COLOR_PRICE = 3;
 
 /**
  * How many of the rooms a client has been in are kept.
@@ -358,8 +352,6 @@ export class SharedWorld {
    * Taking hold of a jelly is how you choose it.
    */
   private readonly chosenByClient = new Map<string, string>();
-  /** What each client has earned and not yet spent. */
-  private readonly coinsByClient = new Map<string, number>();
   /**
    * Which test is laid out on the floor, or null for a room playing as
    * usual. While it is set the rooms do not stock: see `layTest`.
@@ -368,14 +360,11 @@ export class SharedWorld {
   /** Whether what is laid was laid back to front. */
   private testingBack = false;
 
-  /** How many steps of speed each client has bought. */
-  private readonly speedByClient = new Map<string, number>();
   /**
    * Steps of speed in use, where a client has turned itself down.
    *
-   * Absent means "all of what was bought", which is what everybody wants
-   * until they want to play something slow. Nothing is refunded by turning
-   * it down and nothing is charged by turning it back up.
+   * Absent means all of them, which is what everybody wants until they
+   * want to play something slow.
    */
   private readonly speedUsedByClient = new Map<string, number>();
   /** What each jelly has earned in its life, so the viewer can show it. */
@@ -698,14 +687,12 @@ export class SharedWorld {
    *
    * For a client the room has given up on after five minutes of silence,
    * which is not the same as somebody taking their own jelly out and
-   * carrying on - that keeps the purse.
+   * carrying on - that keeps where it has been and how it was dialled.
    */
   forget(token: string): number {
     const removed = this.removeJellies(token);
 
     this.clearView(token);
-    this.coinsByClient.delete(token);
-    this.speedByClient.delete(token);
     this.speedUsedByClient.delete(token);
     this.chosenByClient.delete(token);
     this.visitedByClient.delete(token);
@@ -907,21 +894,14 @@ export class SharedWorld {
     }
   }
 
-  /**
-   * Paints this client's jelly, so everyone sees the same colour. Bought
-   * with coins like everything else: a colour somebody paid a few morsels
-   * for is a colour they chose on purpose.
-   */
+  /** Paints this client's jelly, so everyone sees the same colour. */
   setColor(token: string, color: number): boolean {
     if (!Number.isSafeInteger(color) || color < 0 || color > 0xffffff) return false;
-    if ((this.coinsByClient.get(token) ?? 0) < COLOR_PRICE) return false;
 
     let painted = false;
     for (const [id, owner] of this.ownerByBody) if (owner === token) {
       this.colorByBody.set(id, color); painted = true;
     }
-    // Only a change that happened is paid for.
-    if (painted) this.spend(token, COLOR_PRICE);
 
     return painted;
   }
@@ -1134,102 +1114,66 @@ export class SharedWorld {
 
   /** Steps of speed this client is actually moving at. */
   private speedStepsUsed(token: string): number {
-    const bought = this.speedByClient.get(token) ?? 0;
     const used = this.speedUsedByClient.get(token);
 
-    return used === undefined ? bought : Math.min(bought, Math.max(0, used));
+    return used === undefined
+      ? SPEED_STEPS
+      : Math.min(SPEED_STEPS, Math.max(0, used));
   }
 
   /**
-   * What this client has to spend, what it has bought, and what it is using.
+   * Where this client's two dials stand, and how far they go.
    *
-   * The size dial's two numbers ride here rather than in the snapshot: the
-   * snapshot is a packed byte format shared by everybody in the room, and
-   * this is one client's own business asked for over HTTP.
+   * It was a purse, and the name stuck to the route (`/api/shared/wallet`)
+   * when the coins went: what a client asks for here is still its own
+   * business rather than the room's, which is why it is not in the
+   * snapshot - that is a packed byte format everybody in the room shares.
    */
   wallet(token: string): {
-    coins: number;
-    speed: number;
+    speedSteps: number;
     speedUsing: number;
     size: number;
-    sizeGrown: number;
+    sizeLimit: number;
   } {
     const bodyId = this.chosenBody(token);
 
     return {
-      coins: this.coinsByClient.get(token) ?? 0,
-      speed: this.speedByClient.get(token) ?? 0,
+      speedSteps: SPEED_STEPS,
       speedUsing: this.speedStepsUsed(token),
       size: bodyId === null ? 1 : this.growth.scaleOf(bodyId),
-      sizeGrown: bodyId === null ? 1 : this.growth.peakOf(bodyId),
+      sizeLimit: this.growth.limit,
     };
   }
 
   /**
-   * Turns this client's speed down, or back up to what it has paid for.
+   * Sets this client's speed, anywhere from a standstill's worth to the
+   * fastest the room pushes.
    *
-   * Nothing is spent either way. A tune is played by walking it at the
-   * right pace, and the only pace a player could pick before was "as fast
-   * as I have bought" - which makes a slow piece unplayable for anyone who
-   * had bought the speed for something else.
+   * A tune is played by walking it at the right pace, so the pace is the
+   * player's to pick - it is not something to earn first.
    */
   setSpeed(token: string, steps: number): boolean {
     if (!Number.isFinite(steps)) return false;
 
-    const bought = this.speedByClient.get(token) ?? 0;
     this.speedUsedByClient.set(
-      token, Math.min(bought, Math.max(0, Math.round(steps))),
+      token, Math.min(SPEED_STEPS, Math.max(0, Math.round(steps))),
     );
     return true;
   }
 
   /**
-   * Turns this client's jelly down in size, or back up to what it has grown.
+   * Sets this client's jelly anywhere between its built size and the
+   * biggest the room allows.
    *
-   * As with speed, nothing is spent or refunded: what it ate stays eaten.
-   * A smaller jelly reaches less far, which is the point - a grown one
-   * takes two morsels of a close-laid tune in the pass where a small one
-   * takes only the note it is standing on.
+   * A smaller jelly reaches less far, which is the point of being able to
+   * turn it down - a big one takes two morsels of a close-laid tune in the
+   * pass where a small one takes only the note it is standing on.
    */
   setSize(token: string, scale: number): boolean {
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return false;
 
     return this.growth.setScale(bodyId, scale);
-  }
-
-  /**
-   * Spends coins on a bigger or a faster jelly.
-   *
-   * Size goes to the jelly this client is moving, by the step eating used to
-   * give; speed is the client's own. Refused rather than part-spent when
-   * there is nothing to apply it to: a jelly already as big as the room
-   * allows, or speed already paid up.
-   */
-  buy(token: string, what: "size" | "speed"): boolean {
-    const price = what === "size" ? SIZE_PRICE : SPEED_PRICE;
-    if ((this.coinsByClient.get(token) ?? 0) < price) return false;
-
-    if (what === "speed") {
-      const steps = this.speedByClient.get(token) ?? 0;
-      if (steps >= SPEED_STEPS) return false;
-
-      this.speedByClient.set(token, steps + 1);
-      this.spend(token, price);
-      return true;
-    }
-
-    const bodyId = this.chosenBody(token);
-    if (bodyId === null) return false;
-    // One morsel's worth of volume, which is the step growth was made of.
-    if (!this.growth.addVolume(bodyId, this.pieces.volumeFraction)) return false;
-
-    this.spend(token, price);
-    return true;
-  }
-
-  private spend(token: string, price: number): void {
-    this.coinsByClient.set(token, (this.coinsByClient.get(token) ?? 0) - price);
   }
 
   /**
@@ -1563,12 +1507,12 @@ export class SharedWorld {
         .filter((bodyId) => !world.isBodyFrozen(bodyId)),
     );
 
-    // Coins, not volume. A morsel is worth its tier.
+    // Nothing is earned by it. What eating does is sound the morsel's note
+    // and take it off the floor; the tally is kept so the room can say how
+    // many a jelly has taken.
     for (const { bodyId, tier } of fed) {
-      const owner = this.ownerByBody.get(bodyId);
-      if (owner === undefined) continue;
+      if (!this.ownerByBody.has(bodyId)) continue;
 
-      this.coinsByClient.set(owner, (this.coinsByClient.get(owner) ?? 0) + tier);
       this.earnedByBody.set(bodyId, (this.earnedByBody.get(bodyId) ?? 0) + tier);
     }
     if (fed.length > 0) this.restock();

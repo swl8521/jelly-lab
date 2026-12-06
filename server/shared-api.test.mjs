@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from "vitest";
 import { createServer } from "node:http";
 import { createSharedApi } from "./shared-api.mjs";
-import { SharedWorld } from "../src/shared/SharedWorld";
+import { SPEED_STEPS, SharedWorld } from "../src/shared/SharedWorld";
+import { MAX_JELLY_SCALE } from "../src/physics/JellyGrowth";
 import { createWorldBounds } from "../src/physics/WorldBounds";
 import { MOON_SPHERE_RADIUS } from "../src/world/moon";
 import { above } from "../src/shared/roundTesting";
@@ -305,10 +306,6 @@ it("paints only the caller's own jelly", async () => {
 
   const owner = await fetch(`${base}/api/shared/events`);
   const ownerCookie = cookieOf(owner);
-  // A colour is bought with what the floor paid. This test is about whose
-  // jelly gets painted, not about earning, so the purse is filled here
-  // rather than by sitting through a jelly finding its lunch.
-  world.coinsByClient.set(ownerCookie.split("=")[1], 50);
   const ownerReader = owner.body.getReader();
   await readSnapshot(ownerReader, (s) => s.you !== undefined);
 
@@ -468,36 +465,34 @@ it("lets go of a client that has sent nothing for long enough", async () => {
   expect(jellies).toBe(0);
 });
 
-it("tells a client its own purse, and spends it only on its own asking", async () => {
+it("tells a client where its dials stand, and tells a stranger nothing", async () => {
   const base = await start();
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
 
-  const purse = async () => (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json();
+  const dials = async () => (await fetch(`${base}/api/shared/wallet`, { headers: { cookie } })).json();
 
-  // Nothing eaten yet.
-  expect(await purse()).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
-
-  const buy = (body, action = "buy") => fetch(`${base}/api/shared/buy`, {
-    method: "POST",
-    headers: { cookie, "x-jelly-action": action, "content-type": "application/json" },
-    body: JSON.stringify(body),
+  // Open from the start: there is nothing to earn and nothing to buy, so
+  // the speed dial is already at the top of its range.
+  expect(await dials()).toEqual({
+    speedSteps: SPEED_STEPS, speedUsing: SPEED_STEPS, size: 1, sizeLimit: MAX_JELLY_SCALE,
   });
 
-  // No coins, so nothing to buy; and the room only sells these two things.
-  expect((await buy({ what: "size" })).status).toBe(409);
-  expect((await buy({ what: "speed" })).status).toBe(409);
-  expect((await buy({ what: "wings" })).status).toBe(400);
-  // A request dressed as something else is refused before the room hears it.
-  expect((await buy({ what: "size" }, "push")).status).toBe(403);
+  // Nothing is sold here any more, so the route that sold it is gone.
+  expect((await fetch(`${base}/api/shared/buy`, {
+    method: "POST",
+    headers: { cookie, "x-jelly-action": "buy", "content-type": "application/json" },
+    body: JSON.stringify({ what: "size" }),
+  })).status).toBe(404);
 
-  // A stranger with no cookie is told about an empty purse, not somebody
-  // else's.
-  expect(await (await fetch(`${base}/api/shared/wallet`)).json()).toEqual({ coins: 0, speed: 0, speedUsing: 0, size: 1, sizeGrown: 1 });
+  // A stranger with no cookie is told about an empty room, not somebody
+  // else's jelly.
+  expect(await (await fetch(`${base}/api/shared/wallet`)).json())
+    .toEqual({ speedSteps: 0, speedUsing: 0, size: 1, sizeLimit: 1 });
 });
 
-it("turns a bought size or speed down and back up again", async () => {
-  // The dial is not a purchase: it says how much of what was bought to use,
-  // so there is nothing to refund and nothing to check a purse for.
+it("turns size or speed down and back up again", async () => {
+  // A dial, and the whole range is open: there is nothing to earn first
+  // and nothing to refund.
   const base = await start();
   const cookie = cookieOf(await fetch(`${base}/api/shared/events`));
 
@@ -507,8 +502,7 @@ it("turns a bought size or speed down and back up again", async () => {
     body: JSON.stringify(body),
   });
 
-  // Nothing bought yet, so a speed of none is all there is to ask for, and
-  // asking for it is allowed.
+  // Down to a standstill's worth, which is what a slow tune is walked at.
   expect((await dial({ what: "speed", to: 0 })).status).toBe(204);
 
   // The room sells two dials and no others, and a dial needs a number.

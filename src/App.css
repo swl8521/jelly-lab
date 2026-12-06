@@ -280,13 +280,6 @@ button:not(:disabled):active {
 .test-end:hover:not(:disabled) { background: #f6f1f5; }
 .test-end:disabled { opacity: 0.45; cursor: default; }
 
-/* The test button while a test is laid out, so the mode is visible from
-   the room rather than only from inside the list. */
-.buy-button.is-on {
-  border-color: #77334e;
-  background: #fdf3f7;
-}
-
 .jelly-context-menu {
   position: fixed;
   z-index: 21;
@@ -454,9 +447,8 @@ button:not(:disabled):active {
   height: 28px;
 }
 
-/* Give the readouts one box and one font, including Korean text and numerals. */
-.count-badge,
-.coin-badge {
+/* Give the readout one box and one font, including Korean text and numerals. */
+.count-badge {
   height: 34px;
   padding: 0 14px;
   line-height: 1.2;
@@ -567,16 +559,6 @@ button:not(:disabled):active {
   justify-content: center;
 }
 
-.coin-badge {
-  right: 12px;
-  font-weight: 600;
-}
-
-.coin-badge .coin-mark {
-  width: 16px;
-  height: 16px;
-}
-
 /* The dials under what has been bought, inside the purse: the slider
    belongs with the button that raises its top end, and it only appears once
    there is a range to pick from. */
@@ -610,53 +592,9 @@ button:not(:disabled):active {
 .dial-what { font-weight: 600; }
 .dial-now { min-width: 34px; color: #9a8f96; }
 
-/* Two lines, both centred: what it is, and what it costs under it. */
-.buy-button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 86px;
-  padding: 9px 16px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 24px rgba(61, 38, 49, 0.12);
-  color: #352c32;
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.buy-what {
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.buy-price {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 650;
-  color: #6a5f66;
-}
-
-/* A coin, so the number does not need the word for what it is counting.
-   Used by every price on this screen, and sized from the text around it so
-   it is a coin in that line rather than a fixed-size badge dropped in. */
-.coin-mark {
-  width: 1.08em;
-  height: 1.08em;
-  flex: none;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #ffe9a8, #f0b63c 62%, #cf8f1c);
-  box-shadow: inset 0 0 0 1px rgba(150, 100, 10, 0.35);
-}
-
-/* Square, and only as big as the picture needs. A crossed-out speaker and a
-   crosshair are the two signs every map and every player already reads, so
-   the word for either one would be width spent saying nothing new. */
+/* Square, and only as big as the picture needs. A crossed-out speaker is
+   the sign every player already reads, and the word for it would be width
+   spent saying nothing new. These are the only controls on the screen. */
 .icon-button {
   display: flex;
   align-items: center;
@@ -681,14 +619,12 @@ button:not(:disabled):active {
   stroke-linejoin: round;
 }
 
-.icon-button:disabled,
-.buy-button:disabled {
+.icon-button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.icon-button:focus-visible,
-.buy-button:focus-visible {
+.icon-button:focus-visible {
   outline: 3px solid #77334e;
   outline-offset: 3px;
 }
@@ -889,9 +825,9 @@ button:not(:disabled):active {
   outline-offset: 2px;
 }
 
-/* What the coins are for, hanging off the purse that pays for it. Borrows
-   the log's box, because it is the same thing in the same corner: a panel
-   under a badge, opened by pressing that badge. */
+/* The two dials, hanging off the button that opens them. Borrows the log's
+   box, because it is the same thing in the same place: a panel under the
+   rail, opened by one of the rail's buttons. */
 .wallet-panel {
   /* Under the purse, which is fixed 12 from the right and 34 tall. Not the
      full-width sheet the log becomes on a phone: two buttons and two
@@ -904,19 +840,6 @@ button:not(:disabled):active {
   max-width: calc(100vw - 90px);
   max-height: none;
   z-index: 14;
-}
-
-.wallet-buys {
-  display: flex;
-  gap: 8px;
-}
-
-/* Two buttons sharing the panel's width, rather than keeping the width they
-   had in a row that ran off the side of a phone. */
-.wallet-buys .buy-button {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 8px 10px;
 }
 
 /* Put away rather than always on: the button in the panel opens it. */

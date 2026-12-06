@@ -88,18 +88,22 @@ export class JellyGrowth {
   }
 
   /**
-   * Turns a jelly down, or back up to what it has already paid for.
+   * Sets a jelly anywhere between the size it was built at and the biggest
+   * this world allows.
    *
-   * Nothing is spent and nothing is lost: `peak` stays where it is, so the
-   * dial goes back up again. A smaller jelly reaches less far, which is the
-   * point of being able to do it - a grown one takes two morsels of a tune
-   * in a pass where a small one takes the one it is standing on.
+   * The dial used to stop at `peak`, the biggest it had been fed or bought
+   * up to. Nothing is earned here any more, so the whole range is open and
+   * `peak` is left to say how far it has actually been. A smaller jelly
+   * reaches less far, which is the point of being able to turn it down - a
+   * big one takes two morsels of a tune in a pass where a small one takes
+   * the one it is standing on.
    */
   setScale(bodyId: string, scale: number): boolean {
     const state = this.growing.get(bodyId);
     if (!state || !Number.isFinite(scale)) return false;
 
-    state.wanted = Math.min(state.peak, Math.max(1, scale));
+    state.wanted = Math.min(this.maxScale, Math.max(1, scale));
+    state.peak = Math.max(state.peak, state.wanted);
     return true;
   }
 
