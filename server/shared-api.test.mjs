@@ -1045,9 +1045,13 @@ it("lays out chosen notes in any room, and takes them away", async () => {
   expect(keys.status).toBe(200);
   expect(await keys.json()).toEqual({ laid: 88, test: "keys", back: false });
 
-  // A page opened now is told what is already on the floor.
-  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+  // A page opened now is told what is already on the floor **where it is
+  // standing**: a tune is laid in a place, so a client somewhere else - or
+  // one the room has never heard of - is in a room playing as usual.
+  expect(await (await fetch(`${base}/api/shared/notes`, { headers: { cookie } })).json())
     .toEqual({ allowed: true, laid: "keys", back: false });
+  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+    .toEqual({ allowed: true, laid: null, back: false });
 
   const tune = await ask({ lay: "ode" });
   expect(tune.status).toBe(200);
@@ -1059,7 +1063,7 @@ it("lays out chosen notes in any room, and takes them away", async () => {
   const backwards = await ask({ lay: "ode", back: true });
   expect(backwards.status).toBe(200);
   expect(await backwards.json()).toEqual({ laid: 142, test: "ode", back: true });
-  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+  expect(await (await fetch(`${base}/api/shared/notes`, { headers: { cookie } })).json())
     .toEqual({ allowed: true, laid: "ode", back: true });
 
   // Which way is a yes or a no, not a number.
@@ -1073,7 +1077,7 @@ it("lays out chosen notes in any room, and takes them away", async () => {
   const off = await ask({});
   expect(off.status).toBe(200);
   expect(await off.json()).toEqual({ laid: 0, cleared: 142, test: null });
-  expect(await (await fetch(`${base}/api/shared/notes`)).json())
+  expect(await (await fetch(`${base}/api/shared/notes`, { headers: { cookie } })).json())
     .toEqual({ allowed: true, laid: null, back: false });
 
   // Not from somebody else's page, like every other action.

@@ -990,12 +990,21 @@ export function createSharedApi(world, options = {}) {
         // where pressing it would only be refused. It is told what is laid
         // as well, so a page opened while a test is running says so.
         if (request.method === "GET") {
+          // What is laid **where this page is standing**: a tune is laid in
+          // a place now, so a player in another part of the Moon is in a
+          // room playing as usual (the user's call - one player in play
+          // mode used to empty the floor under everybody).
+          const token = readToken(request);
+          const here = allowed && token && world.testLaidFor
+            ? world.testLaidFor(token)
+            : null;
+
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify({
               allowed,
-              laid: allowed ? world.testLaid ?? null : null,
-              back: allowed ? Boolean(world.testLaidBack) : false,
+              laid: here?.what ?? null,
+              back: here?.back ?? false,
             }));
           return true;
         }
@@ -1035,7 +1044,8 @@ export function createSharedApi(world, options = {}) {
           // Nothing to lay means take the test away, which is how the page
           // turns the mode off.
           if (lay === undefined || lay === null) {
-            const gone = world.endTest();
+            // Their own tune, not everybody's.
+            const gone = world.endTest(token);
             response
               .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
               .end(JSON.stringify({ laid: 0, cleared: gone, test: null }));

@@ -1663,7 +1663,10 @@ export default function SharedViewer() {
       .catch(() => {});
 
     return () => { gone = true; };
-  }, []);
+    // Asked again whenever this page changes room: a tune is laid in a
+    // place, so walking out of the rooms it lies across is walking into a
+    // room playing as usual, and the button must say which.
+  }, [room?.code]);
 
   // A tap and a dim for every button of the page, with the sound.
   useButtonClicks(notesOn);

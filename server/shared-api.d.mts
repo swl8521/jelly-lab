@@ -101,12 +101,18 @@ export function createSharedApi(
      * know. Optional: only a room that knows the piano has notes to lay.
      */
     layTest?(token: string, what: string, back?: boolean): number;
-    /** Takes the test away and lets the rooms grow their floors again. */
-    endTest?(): number;
-    /** Which test is laid out, or null for a room playing as usual. */
+    /**
+     * Takes this client's test away and lets those rooms grow their floors
+     * again. Told nothing, every test there is.
+     */
+    endTest?(token?: string): number;
+    /** Whether any test is laid anywhere, which is what offers the button. */
     readonly testLaid?: string | null;
-    /** Whether what is laid was laid back to front. */
-    readonly testLaidBack?: boolean;
+    /**
+     * What is laid where this client is standing, or null for a room
+     * playing as usual. Optional: an older room lays for everybody.
+     */
+    testLaidFor?(token: string): { what: string; back: boolean } | null;
     visitedPage?(
       token: string,
       from: number,

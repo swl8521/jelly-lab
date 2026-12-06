@@ -41,6 +41,22 @@ export { decodeSnapshot, encodeSnapshot } from "./snapshotCodec";
 // reach for is what stops that happening twice.
 export { roundGroundFrom } from "../world/moonHeight";
 
+/**
+ * One tune laid out on the floor, and where it lies.
+ *
+ * `cells` is every region its morsels landed in, which is what stops those
+ * regions growing food of their own; `pieces` is what it laid, so taking
+ * this tune away leaves anybody else's standing.
+ */
+interface Stage {
+  what: string;
+  back: boolean;
+  /** The region it was laid from, which is the room the player was in. */
+  from: string;
+  cells: Set<string>;
+  pieces: Set<number>;
+}
+
 export interface SharedBodySnapshot {
   id: string;
   /** Opaque number for the client that owns this jelly; 0 means nobody. */
@@ -358,9 +374,18 @@ export class SharedWorld {
    * Which test is laid out on the floor, or null for a room playing as
    * usual. While it is set the rooms do not stock: see `layTest`.
    */
-  private testing: string | null = null;
+  /**
+   * The tunes laid out, one entry per player who has laid one.
+   *
+   * It was a single world-wide switch: laying a tune swept every room's
+   * food away and stopped stocking everywhere, so one player in play mode
+   * emptied the floor under everybody (the user's report). A tune is laid
+   * in a place, so what it holds is the regions it actually covers - and
+   * those are the only ones whose floors stop.
+   */
+  private readonly stages: Stage[] = [];
   /** Whether what is laid was laid back to front. */
-  private testingBack = false;
+
 
   /**
    * Steps of speed in use, where a client has turned itself up.
@@ -1109,15 +1134,19 @@ export class SharedWorld {
     // keyboard it is the eighty-eight walked downhill instead of up.
     const notes = back ? [...written].reverse() : written;
 
-    const middle = this.partition.centreOf(this.cellKeyOf(token));
+    const from = this.cellKeyOf(token);
+    const middle = this.partition.centreOf(from);
     const at = this.round.placeOf(middle.x, middle.y ?? 0, middle.z);
 
-    // On before the morsels go down: laying is the thing that turns the
-    // mode on, and `restock` must already be held off when it does.
-    this.testing = what;
-    this.testingBack = back;
-    this.pieces.clearLaid();
-    this.pieces.clearGrown();
+    // Whatever this player had out goes first, wherever they left it.
+    this.endTest(token);
+
+    const stage: Stage = { what, back, from, cells: new Set([from]), pieces: new Set() };
+    // On the list before the morsels go down: laying is the thing that
+    // turns the mode on, and `restock` must already be held off for these
+    // regions when it does. The regions the tune reaches are added as it
+    // is laid - a long tune runs well past the room it starts in.
+    this.stages.push(stage);
 
     let ground = this.round.surfaceAt(at.lat, at.lon);
     let laid = 0;
@@ -1134,9 +1163,13 @@ export class SharedWorld {
           ? ground
           : this.round.stepFrom(ground, 0, across[hand]);
 
-        if (this.pieces.layNote(
+        const piece = this.pieces.layNote(
           spot, this.round.up(spot.x, spot.y, spot.z), keys[hand],
-        ) !== null) {
+        );
+
+        if (piece !== null) {
+          stage.pieces.add(piece);
+          stage.cells.add(this.partition.keyOf(spot));
           laid++;
         }
       }
@@ -1146,17 +1179,38 @@ export class SharedWorld {
       );
     }
 
+    // The rooms the tune lies across give up their own floors, and only
+    // those: a note of the room's own between two notes of the tune reads
+    // as the tune being wrong, and anywhere else it is just the floor.
+    this.pieces.clearGrown(stage.cells);
+
     return laid;
   }
 
-  /** Which test is laid out, or null for a room playing as usual. */
-  get testLaid(): string | null {
-    return this.testing;
+  /** The tune laid out where this client is, or null for an ordinary room. */
+  private stageFor(token: string): Stage | null {
+    const key = this.cellKeyOf(token);
+
+    for (const stage of this.stages) if (stage.cells.has(key)) return stage;
+
+    return null;
   }
 
-  /** Whether what is laid was laid back to front. */
-  get testLaidBack(): boolean {
-    return this.testingBack;
+  /**
+   * Which test is laid out where this client is standing.
+   *
+   * By client rather than by world: a tune is laid in a place now, and a
+   * player in another part of the Moon is in a room playing as usual.
+   */
+  testLaidFor(token: string): { what: string; back: boolean } | null {
+    const stage = this.stageFor(token);
+
+    return stage === null ? null : { what: stage.what, back: stage.back };
+  }
+
+  /** Whether any tune is laid out anywhere. For tests and for tidying up. */
+  get testLaid(): string | null {
+    return this.stages.length === 0 ? null : this.stages[0].what;
   }
 
   /**
@@ -1166,13 +1220,22 @@ export class SharedWorld {
    * theirs - the coins were paid when it was eaten - and the rooms start
    * from whatever they were holding when the test began.
    */
-  endTest(): number {
-    if (this.testing === null) return 0;
+  endTest(token?: string): number {
+    // One client's own tune, or - told nothing - every tune out there,
+    // which is what starting the room over wants.
+    const ending = token === undefined
+      ? [...this.stages]
+      : [this.stageFor(token)].filter((one): one is Stage => one !== null);
 
-    this.testingBack = false;
+    if (ending.length === 0) return 0;
 
-    this.testing = null;
-    const gone = this.pieces.clearLaid();
+    let gone = 0;
+    for (const stage of ending) {
+      const at = this.stages.indexOf(stage);
+      if (at >= 0) this.stages.splice(at, 1);
+      gone += this.pieces.clearLaid(stage.pieces);
+    }
+
     this.restock();
 
     return gone;
@@ -1428,10 +1491,11 @@ export class SharedWorld {
    * is put out beyond the wall where nothing could ever eat it.
    */
   private restock(): void {
-    // Test mode holds the floors where they are: what is on the ground has
-    // to be what the test laid, or a note heard between two notes of a tune
-    // is a room's own food and reads as the tune being wrong.
-    if (this.testing !== null) return;
+    // Test mode holds a floor where it is: what is on the ground under a
+    // tune has to be what the tune laid, or a note heard between two of its
+    // notes is the room's own food and reads as the tune being wrong. Only
+    // the rooms a tune lies across - the rest of the Moon goes on eating.
+    const staged = this.stagedCells();
 
     const now = this.now();
     const held = this.morselsByRoom();
@@ -1442,7 +1506,7 @@ export class SharedWorld {
 
     for (const watched of watching) {
       for (const key of this.partition.within(watched, this.bounds.interestRadius)) {
-        if (regions.has(key)) continue;
+        if (regions.has(key) || staged.has(key)) continue;
 
         // Looking into a part of the world nobody has been to makes the room
         // there, with its own floor and its own stock.
@@ -1457,6 +1521,15 @@ export class SharedWorld {
     }
 
     this.pieces.stock(regions.values());
+  }
+
+  /** Every region a tune is laid across, so its floor is left alone. */
+  private stagedCells(): Set<string> {
+    const cells = new Set<string>();
+
+    for (const stage of this.stages) for (const key of stage.cells) cells.add(key);
+
+    return cells;
   }
 
   /**

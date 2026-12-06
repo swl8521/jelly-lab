@@ -85,7 +85,7 @@ describe("laying out the whole keyboard", () => {
     world.setView("one", above(0, 0, 2));
 
     expect(world.layTest("one", KEYBOARD_LAYOUT, true)).toBe(PIANO_KEYS);
-    expect(world.testLaidBack).toBe(true);
+    expect(world.testLaidFor("one")).toEqual({ what: KEYBOARD_LAYOUT, back: true });
 
     const pieces = [...world.snapshot().pieces].sort((a, b) => a.note - b.note);
     const top = pieces[pieces.length - 1];
@@ -116,8 +116,8 @@ describe("laying out the whole keyboard", () => {
       .toEqual([...keysOf(first)].sort());
 
     // And the mode forgets the direction when it is turned off.
-    world.endTest();
-    expect(world.testLaidBack).toBe(false);
+    world.endTest("one");
+    expect(world.testLaidFor("one")).toBeNull();
   });
 
   it("gives each room the part of the line it holds, and all of it in all", () => {
@@ -404,4 +404,70 @@ describe("laying out a tune", () => {
     expect(world.testLaid).toBeNull();
     expect(world.snapshot().pieces.length).toBe(0);
   });
+});
+
+describe("a tune is laid in a place, not over the whole Moon", () => {
+  /** How many morsels lie in the room this client is looking at. */
+  function morselsHere(world: SharedWorld, token: string): number {
+    const key = world.cellKeyOf(token);
+    const rooms = spherePartition();
+
+    return world.snapshot().pieces
+      .filter((piece) => rooms.keyOf(piece) === key).length;
+  }
+
+  it("leaves the floor of a room on the other side of the Moon alone", () => {
+    // Two players, far apart. One lays a tune; the other should not notice
+    // (the user's report - play mode swept everybody's floor away).
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.setView("two", above(-40, 170, 2));
+    world.addJelly("two");
+    world.advance(1);
+
+    const theirs = morselsHere(world, "two");
+    expect(theirs).toBeGreaterThan(0);
+
+    expect(world.layTest("one", "ode")).toBeGreaterThan(0);
+    world.advance(1);
+
+    // Their room still has its own food, and no note of somebody else's
+    // tune has turned up in it.
+    expect(morselsHere(world, "two")).toBe(theirs);
+    expect(world.testLaidFor("two")).toBeNull();
+    expect(world.testLaidFor("one")).toEqual({ what: "ode", back: false });
+  }, 20000);
+
+  it("keeps growing food in that room while the tune is out", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.setView("two", above(-40, 170, 2));
+    world.addJelly("two");
+    world.advance(1);
+
+    world.layTest("one", "ode");
+    // Eating over there is answered the way it always was: the room that
+    // is not staged goes on stocking itself.
+    const before = morselsHere(world, "two");
+    expect(before).toBeGreaterThan(0);
+    world.advance(5);
+    expect(morselsHere(world, "two")).toBeGreaterThan(0);
+  }, 20000);
+
+  it("takes away only the tune that this player laid", () => {
+    const world = new SharedWorld();
+    world.setView("one", above(0, 0, 2));
+    world.setView("two", above(-40, 170, 2));
+
+    world.layTest("one", "ode");
+    world.layTest("two", "ode");
+    const both = world.snapshot().pieces.length;
+
+    const gone = world.endTest("one");
+    expect(gone).toBeGreaterThan(0);
+    // The other player's tune is still on the floor, note for note.
+    expect(world.testLaidFor("two")).toEqual({ what: "ode", back: false });
+    expect(world.snapshot().pieces.length).toBeLessThan(both);
+    expect(world.testLaidFor("one")).toBeNull();
+  }, 20000);
 });

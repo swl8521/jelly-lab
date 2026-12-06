@@ -388,12 +388,16 @@ export class JellyPieces {
    * fault in the tune. The rooms grow their floors back on their own clock
    * once stocking is let go again, so this is not a loss of anything.
    */
-  clearGrown(): number {
+  clearGrown(regions?: ReadonlySet<string>): number {
     let gone = 0;
 
     for (let i = this.live.length - 1; i >= 0; i--) {
       const piece = this.live[i];
       if (this.laid.has(piece.id)) continue;
+      // Only the regions asked for, where any were: a tune is laid in one
+      // part of the world, and sweeping the whole floor for it would take
+      // the food out from under everybody else (the user's report).
+      if (regions && !regions.has(this.regionById.get(piece.id) ?? "")) continue;
 
       this.regionById.delete(piece.id);
       this.live.splice(i, 1);
@@ -402,24 +406,36 @@ export class JellyPieces {
 
     // The ones set aside while nobody was watching are the rooms' floors
     // too, and would walk back in with the first player who looked.
-    for (const [, waiting] of this.dormant) gone += waiting.length;
-    this.dormant.clear();
+    if (!regions) {
+      for (const [, waiting] of this.dormant) gone += waiting.length;
+      this.dormant.clear();
+      return gone;
+    }
+
+    for (const key of regions) {
+      gone += this.dormant.get(key)?.length ?? 0;
+      this.dormant.delete(key);
+    }
 
     return gone;
   }
 
-  /** Takes away the hand-laid morsels still standing. */
-  clearLaid(): number {
+  /** Takes away the hand-laid morsels still standing, or the named ones. */
+  clearLaid(only?: ReadonlySet<number>): number {
     let gone = 0;
 
     for (let i = this.live.length - 1; i >= 0; i--) {
       if (!this.laid.has(this.live[i].id)) continue;
+      if (only && !only.has(this.live[i].id)) continue;
       this.laid.delete(this.live[i].id);
       this.live.splice(i, 1);
       gone++;
     }
-    // Any left in the set were eaten; nothing holds their ids now.
-    this.laid.clear();
+    // Any left in the set were eaten; nothing holds their ids now. With a
+    // named handful, the rest of the floor's laid morsels are somebody
+    // else's tune and stay where they are.
+    if (only) for (const id of only) this.laid.delete(id);
+    else this.laid.clear();
 
     return gone;
   }
