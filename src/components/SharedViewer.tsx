@@ -1364,9 +1364,15 @@ export default function SharedViewer() {
 
       setPlayer(got);
       setKeeps(true);
-      // The room put a jelly down at the place on record, so the page must
-      // not ask for another one.
-      if ((said as { back?: unknown } | null)?.back) asked.current = true;
+      // Whatever happened under the last id is over: this page is somebody
+      // again, so the notice that it had been thrown out goes (the user's
+      // report - it stayed up, and only a reload got past it).
+      setPushedOut(false);
+      // A jelly, if the room did not already put one back at the place on
+      // record. Asking again is how somebody who lost theirs - thrown out,
+      // or let go for sitting still - gets another without reloading; the
+      // effect that does it still checks whether one is standing.
+      asked.current = Boolean((said as { back?: unknown } | null)?.back);
       try {
         window.localStorage.setItem(ID_KEPT, got.id);
         // Having an id is the answer to the arrival question, so a guest
