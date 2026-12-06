@@ -558,6 +558,9 @@ button:not(:disabled):active {
 
 .first-notice p {
   margin: 0;
+  /* One line for moving and one for jumping: the newline in the message is
+     the break, rather than two paragraphs for what is one notice. */
+  white-space: pre-line;
 }
 
 .first-notice .lab-actions {

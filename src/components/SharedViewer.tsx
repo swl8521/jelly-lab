@@ -1062,7 +1062,7 @@ export default function SharedViewer() {
       // One line. It said four things in three sentences and sat over the
       // room while it did; what a player needs on arrival is which keys
       // move them (the user asked for it cut down to this).
-      setNotice("이동 : 방향키 or WASD or 터치 조작, 점프 : 스페이스");
+      setNotice("이동 : 방향키, WASD, 터치 조작\n점프 : 스페이스");
       return;
     }
 
