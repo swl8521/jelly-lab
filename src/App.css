@@ -552,30 +552,61 @@ button:not(:disabled):active {
    guessed and subtracted. */
 .buy-stack {
   position: absolute;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  /* Eight less than it was, because the scrolling row carries that much
+     padding under it now for its shadows. */
+  bottom: 16px;
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
   gap: 10px;
+  /* The stack reaches across the screen so the row inside it can scroll the
+     whole width; nothing here takes a touch but the two rows themselves,
+     or it would swallow drags meant for the room. */
+  pointer-events: none;
 }
 
+/* The row never leaves the screen. On a narrow phone the buttons add up to
+   more than the width (the user's report: the right-hand ones were off the
+   edge), so the row scrolls sideways under the finger instead of being cut
+   off. It still sits in the middle while it fits - `safe center` is what
+   keeps the left end reachable once it does not, which plain centring in a
+   scroller does not. */
 .buy-bar {
   display: flex;
+  max-width: 100%;
+  /* The shadows live outside the buttons; without the padding the scroller
+     would cut them off. */
+  padding: 8px 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   /* The icons are shorter than the priced buttons and are not stretched to
      match: a row of unequal heights reads as a row when the bottoms line
      up, which is where the thumb is anyway. */
   align-items: flex-end;
+  justify-content: safe center;
   gap: 8px;
+  pointer-events: auto;
 }
+
+.buy-bar::-webkit-scrollbar { display: none; }
+
+/* A button is as wide as it is; the row scrolls rather than squeezing them
+   into something the thumb misses. */
+.buy-bar > * { flex: none; }
 
 /* The dials over what has been bought, under the row that buys it: the
    slider belongs with the button that raises its top end, and it only
    appears once there is a range to pick from. */
 .dials {
   display: flex;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 8px;
+  pointer-events: auto;
   padding: 7px 12px;
   border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 14px;
@@ -583,8 +614,11 @@ button:not(:disabled):active {
   box-shadow: 0 6px 18px rgba(61, 38, 49, 0.1);
 }
 
+.dials::-webkit-scrollbar { display: none; }
+
 .dial {
   display: flex;
+  flex: none;
   gap: 7px;
   align-items: center;
   color: #5e525a;
@@ -691,7 +725,7 @@ button:not(:disabled):active {
    down here is gone. */
 @media (max-width: 600px), (max-height: 500px) {
   .buy-stack {
-    bottom: 56px;
+    bottom: 48px;
   }
 }
 
