@@ -399,19 +399,27 @@ const Dials = memo(function Dials({
  *
  * The picture is not the whole label. `title` and `aria-label` carry the
  * words, for a pointer that hovers and for a reader that does not see.
+ *
+ * `on` tints the square for a switch that is holding something open or
+ * turned on. A picture cannot say "켜짐" the way two lines of text could,
+ * so the state is the colour - which is also what makes play mode fit in
+ * the rail with the rest instead of standing alone as the one button made
+ * of words.
  */
-const IconButton = memo(function IconButton({ label, disabled, onPress, children }: {
+const IconButton = memo(function IconButton({ label, disabled, on, onPress, children }: {
   label: string;
   disabled: boolean;
+  on?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      className="icon-button"
+      className={`icon-button${on ? " is-on" : ""}`}
       title={label}
       aria-label={label}
+      aria-pressed={on}
       disabled={disabled}
       onClick={onPress}
     >
@@ -463,6 +471,24 @@ const ShapeIcon = memo(function ShapeIcon({ ball }: { ball: boolean }) {
       <path d="M5 8.2l7-3.4 7 3.4v7.6l-7 3.4-7-3.4z" fill="none" strokeWidth="1.8" />
       <path d="M5 8.2l7 3.4 7-3.4M12 11.6v7.6" fill="none" strokeWidth="1.3" />
     </>;
+});
+
+/** A coin: the purse, and what it buys. */
+const PurseIcon = memo(function PurseIcon() {
+  return <>
+    <circle cx="12" cy="12" r="7.6" fill="none" strokeWidth="1.8" />
+    <circle cx="12" cy="12" r="4" fill="none" strokeWidth="1.3" />
+  </>;
+});
+
+/** A note over a line: a tune laid along the ground. */
+const PlayIcon = memo(function PlayIcon() {
+  return <>
+    <path d="M10 15V5.6l7-1.4V13" fill="none" strokeWidth="1.8" />
+    <circle cx="7.6" cy="15.2" r="2.4" stroke="none" />
+    <circle cx="14.6" cy="13.6" r="2.4" stroke="none" />
+    <path d="M3.5 20.5h17" fill="none" strokeWidth="1.8" />
+  </>;
 });
 
 /** A list with a clock hand: where this client has been. */
@@ -1345,19 +1371,13 @@ export default function SharedViewer() {
       </p>
     )}
     {/* Money is what the room is played with, so the number stays on the
-        screen - but what it buys is behind it rather than beside it. The
-        purse is the thing a player already looks at to see what they can
-        afford, so it is the thing they press to spend it. */}
-    <button
-      type="button"
-      className={`hud-badge coin-badge${walletOpen ? " is-on" : ""}`}
-      aria-label={`코인 ${wallet.coins}. 크기와 속도`}
-      aria-expanded={walletOpen}
-      onClick={toggleWallet}
-    >
+        screen - but what it buys is behind the purse in the rail rather
+        than beside it. A pill is something to read and a square is
+        something to press; this one only says how much there is. */}
+    <p className="hud-badge coin-badge" aria-label={`코인 ${wallet.coins}`}>
       <span className="coin-mark" aria-hidden="true" />
       <span>{wallet.coins}</span>
-    </button>
+    </p>
     {walletOpen && (
       <aside className="visited-panel wallet-panel is-open" aria-label="크기와 속도">
         <div className="visited-heading">
@@ -1402,11 +1422,25 @@ export default function SharedViewer() {
         )}
       </aside>
     )}
-    {/* Every switch that is a picture, in one column down the right under
-        the purse. They were a row along the bottom with the priced buttons,
-        which on a phone ran off the side of the screen; a column has the
-        height a phone has to spare and leaves the bottom to the stick. */}
+    {/* Every control on the screen, in one column down the right under the
+        purse, as one card rather than seven loose buttons.
+        
+        They had ended up in six places and three shapes, which is what the
+        user asked to have cleaned up ("버튼 배치가 너무 여기저기 통일성도
+        없고"). The rule now: a pill is a readout, a square is a control,
+        and the squares live here. Nothing is a word except inside a panel
+        one of these opens. */}
     <div className="side-rail">
+      {/* What the coins are for. The number is up in the corner where it is
+          read; this is where it is spent. */}
+      <IconButton
+        label="크기와 속도"
+        disabled={false}
+        on={walletOpen}
+        onPress={toggleWallet}
+      >
+        <PurseIcon />
+      </IconButton>
       {visitedTotal > 0 && !visitedOpen && (
         /* The way in to the log. Gone while the log is open: it stands in
            the log's own top right corner, and the way out is there. */
@@ -1444,6 +1478,19 @@ export default function SharedViewer() {
       >
         <ShapeIcon ball={shape === "ball"} />
       </IconButton>
+      {/* In every room now: play mode is something a player turns on. The
+          probe is still asked, so a build whose room cannot lay notes at all
+          does not offer a button that only fails. */}
+      {notesTest && (
+        <IconButton
+          label={testLaid ? "연주 모드 켜짐. 곡 고르기" : "연주 모드. 곡 고르기"}
+          disabled={!connected}
+          on={testLaid !== null}
+          onPress={openTest}
+        >
+          <PlayIcon />
+        </IconButton>
+      )}
       {room && mine && (
         <IconButton label="내 위치로" disabled={!connected} onPress={goToMine}>
           <LocationIcon />
@@ -1487,23 +1534,6 @@ export default function SharedViewer() {
           </button>
         </div>
       </div>
-    )}
-    {/* In every room now: play mode is something a player turns on. The
-        probe is still asked, so a build whose room cannot lay notes at all
-        does not offer a button that only fails. Bottom left, over the room's
-        code: the middle of the bottom is the stick's, and this is the one
-        control down here that says its state in words. */}
-    {notesTest && (
-      <button
-        type="button"
-        className={`buy-button play-toggle${testLaid ? " is-on" : ""}`}
-        title="놓을 것을 고릅니다. 켜 두는 동안 방이 스스로 놓는 먹이는 멈춥니다."
-        disabled={!connected}
-        onClick={openTest}
-      >
-        <span className="buy-what">연주 모드</span>
-        <span className="buy-price">{testLaid ? "켜짐" : "고르기"}</span>
-      </button>
     )}
     {/* The panel that stood here is gone. It held a button that made a
         jelly, one that unmade it, a link out and a paragraph about the
