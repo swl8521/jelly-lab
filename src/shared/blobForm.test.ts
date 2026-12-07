@@ -81,19 +81,25 @@ describe("what somebody in the room is made of", () => {
     expect(height(world, again!)).toBeLessThan(height(world, theirs!) - 0.05);
   }, 30000);
 
-  it("should stop flowing when they turn back into jelly", () => {
+  it("should stand back up when they turn back into jelly", () => {
     const world = new SharedWorld();
     const mine = world.addJelly("mine");
+    const theirs = world.addJelly("theirs");
+    run(world, 12);
+
+    const asJelly = height(world, mine!);
     world.setForm("mine", "blob");
-    run(world, 2);
+    run(world, 12);
+    expect(height(world, mine!)).toBeLessThan(asJelly - 0.05);
+
     world.setForm("mine", "jelly");
-    run(world, 2);
+    run(world, 6);
 
-    const settled = height(world, mine!);
-    run(world, 10);
-
-    // Springy again: whatever shape it was left in, it keeps it.
-    expect(Math.abs(height(world, mine!) - settled)).toBeLessThan(0.02);
+    // Jelly again, and the flow is handed back: a body that has stopped
+    // flowing stands as tall as one that never flowed, not as the puddle it
+    // was last left as.
+    expect(height(world, mine!)).toBeGreaterThan(asJelly - 0.05);
+    expect(height(world, mine!)).toBeCloseTo(height(world, theirs!), 1);
   }, 30000);
 
   it("should forget the choice along with the client", () => {

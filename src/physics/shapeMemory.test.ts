@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PhysicsWorld } from "./PhysicsWorld";
 import { createDemoSimulation } from "./createDemoSimulation";
+import { scaleRest } from "./JellyGrowth";
 import { PhysicsDiagnostics } from "./diagnostics/PhysicsDiagnostics";
 
 const DELTA_TIME = 1 / 60;
@@ -182,6 +183,41 @@ describe("shape memory", () => {
     // Sagging under its own weight is nowhere near a fifth of a link.
     expect(Math.abs(restLengthSum(world) - before) / before).toBeLessThan(0.001);
   });
+
+  it("should hand the shape back when the flow is switched off", () => {
+    const { world } = createDemoSimulation("standard", 1);
+    run(world, 120);
+    const built = restLengthSum(world);
+
+    world.shapeRelaxationEnabled = true;
+    run(world, 600);
+    // Ten seconds of clay under its own weight writes the slump down.
+    expect(Math.abs(restLengthSum(world) - built) / built).toBeGreaterThan(0.01);
+
+    world.shapeRelaxationEnabled = false;
+
+    // Off again, and the rest shape is the one it was built in: springy
+    // means it springs home, not that it keeps the dent.
+    expect(restLengthSum(world)).toBeCloseTo(built, 6);
+    run(world, 120);
+    expect(restLengthSum(world)).toBeCloseTo(built, 6);
+  }, 20000);
+
+  it("should hand back the shape at the size it has grown to", () => {
+    const { world, bodies } = createDemoSimulation("standard", 1);
+    run(world, 120);
+    const built = restLengthSum(world);
+
+    world.shapeRelaxationEnabled = true;
+    run(world, 600);
+    // It eats while it is flowing: rest lengths are scaled, not re-measured.
+    scaleRest(bodies[0], 1.5);
+    world.shapeRelaxationEnabled = false;
+
+    // Home is the shape it was built in, at the size it is now - not the
+    // size it hatched at.
+    expect(restLengthSum(world)).toBeCloseTo(built * 1.5, 6);
+  }, 20000);
 
   it("should park a body that has stopped flowing, and only that one", () => {
     const settling = createDemoSimulation("standard", 1);

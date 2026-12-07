@@ -55,33 +55,6 @@ export interface RoundWorld {
   radiusAt(x: number, y: number, z: number): number;
 }
 
-/**
- * The rest lengths a set of links is registered with, remembering the ones
- * already known.
- *
- * Taken on registration rather than on the first relaxing step: by then the
- * body has already sagged under its own weight, and that sag would become
- * the shape a remembering body calls home. A link seen before keeps the
- * length it was first seen with - the lists are handed in again whenever a
- * jelly is added or taken out, and re-reading them would hand every body in
- * the room a new idea of its own shape every time somebody arrives.
- */
-function originsOf(
-  links: readonly DistanceConstraint[],
-  known: Map<DistanceConstraint, number>,
-): Float64Array<ArrayBuffer> {
-  const origins = new Float64Array(links.length);
-
-  for (let i = 0; i < links.length; i++) {
-    const link = links[i];
-    const seen = known.get(link) ?? link.restLength;
-    known.set(link, seen);
-    origins[i] = seen;
-  }
-
-  return origins;
-}
-
 export class PhysicsWorld {
   public readonly gravity: Vector3;
   /**
@@ -192,11 +165,18 @@ export class PhysicsWorld {
   private readonly flowingBodies = new Set<string>();
   private relaxationLinks: readonly DistanceConstraint[] = [];
   private forgetLinks: readonly DistanceConstraint[] = [];
-  /** The rest lengths the links were registered with: the shape to go home to. */
-  private relaxationOrigins = new Float64Array(0);
-  private forgetOrigins = new Float64Array(0);
-  /** Every link's first-seen rest length, so handing the lists in again keeps it. */
-  private readonly originByLink = new Map<DistanceConstraint, number>();
+  /**
+   * How much of each link's rest length is flow rather than the shape the
+   * body was built in: 1 for a link that has never crept, 1.2 for one whose
+   * rest length has been stretched a fifth by flowing. Absent means 1.
+   *
+   * Kept as a factor rather than as the length it started with, because a
+   * jelly's rest lengths are also scaled when it grows (`JellyGrowth`). A
+   * remembered length would send a grown body back to the size it hatched
+   * at; a factor divides out, so the shape it goes home to is the shape it
+   * was built in **at whatever size it is now**.
+   */
+  private readonly flowByLink = new Map<DistanceConstraint, number>();
   private readonly relaxIndex = new Map<Particle, number>();
   private relaxSums = new Float64Array(0);
   private relaxCounts = new Float64Array(0);
@@ -216,17 +196,47 @@ export class PhysicsWorld {
   set shapeRelaxationEnabled(enabled: boolean) {
     if (this._shapeRelaxationEnabled === enabled) return;
     this._shapeRelaxationEnabled = enabled;
+    // Stopping the flow hands the shape back: a body that is no longer clay
+    // should spring home, not keep the dent it was last left with.
+    if (!enabled) this.rememberShape();
     // A material change must resume prediction and volume solving before
     // relaxation moves particles, including when selected while paused.
     this.wakeAll();
+  }
+
+  /**
+   * Gives bodies their built shape back: every link that has flowed returns
+   * to the length it would have without the flow, so the solver pulls the
+   * body home over the next few steps. Named a body, only that one is handed
+   * back; named none, every body that is not still flowing.
+   */
+  rememberShape(bodyId?: string): void {
+    for (const [link, flowed] of this.flowByLink) {
+      if (flowed === 1) continue;
+
+      const mine = this.bodyOf.get(link.particleA);
+      if (bodyId === undefined) {
+        if (mine !== undefined && this.flowingBodies.has(mine)) continue;
+      } else if (mine !== bodyId) {
+        continue;
+      }
+
+      link.restLength = link.restLength / flowed;
+      this.flowByLink.set(link, 1);
+    }
   }
 
   /** Makes this one body flow, or stops it, without touching anybody else. */
   setBodyFlowing(bodyId: string, flowing: boolean): void {
     if (flowing === this.flowingBodies.has(bodyId)) return;
 
-    if (flowing) this.flowingBodies.add(bodyId);
-    else this.flowingBodies.delete(bodyId);
+    if (flowing) {
+      this.flowingBodies.add(bodyId);
+    } else {
+      this.flowingBodies.delete(bodyId);
+      // Same as the world switch: turning back into jelly returns the shape.
+      if (!this._shapeRelaxationEnabled) this.rememberShape(bodyId);
+    }
     // Same reason the world switch wakes everything: relaxation moves
     // particles, and a parked body would never notice it had been asked to.
     this.wakeAll();
@@ -542,7 +552,7 @@ export class PhysicsWorld {
       const constraint = this.constraints[i];
       if (!constraint.containsParticle(particle)) continue;
 
-      if (constraint instanceof DistanceConstraint) this.originByLink.delete(constraint);
+      if (constraint instanceof DistanceConstraint) this.flowByLink.delete(constraint);
       this.removeConstraint(constraint);
     }
   }
@@ -763,7 +773,7 @@ export class PhysicsWorld {
     this.bodyOf.clear();
     this.correctionDisabledBodies.clear();
     this.flowingBodies.clear();
-    this.originByLink.clear();
+    this.flowByLink.clear();
     this.contactedBodies.clear();
     this.contactedComponents.clear();
     this.asleepBodies.clear();
@@ -870,7 +880,6 @@ export class PhysicsWorld {
    */
   setRelaxationLinks(links: readonly DistanceConstraint[]): void {
     this.relaxationLinks = links;
-    this.relaxationOrigins = originsOf(links, this.originByLink);
   }
 
   /**
@@ -887,7 +896,6 @@ export class PhysicsWorld {
    */
   setForgetLinks(links: readonly DistanceConstraint[]): void {
     this.forgetLinks = links;
-    this.forgetOrigins = originsOf(links, this.originByLink);
   }
 
   /**
@@ -980,14 +988,13 @@ export class PhysicsWorld {
     // leave the rest lengths describing the shape before the smoothing, and
     // the solver would spend every step fighting back: the lump would never
     // stop trembling.
-    this.creep(this.relaxationLinks, this.relaxationOrigins, rate, holding);
-    this.creep(this.forgetLinks, this.forgetOrigins, rate, holding);
+    this.creep(this.relaxationLinks, rate, holding);
+    this.creep(this.forgetLinks, rate, holding);
   }
 
   /** Moves one set of rest lengths: away from the shape built, and back toward it. */
   private creep(
     links: readonly DistanceConstraint[],
-    origins: Float64Array,
     rate: number,
     holding: boolean,
   ): void {
@@ -1002,6 +1009,10 @@ export class PhysicsWorld {
         link.particleB.position.z - link.particleA.position.z,
       );
       const rest = link.restLength;
+      const flowed = this.flowByLink.get(link) ?? 1;
+      // The length this link would have with no flow in it at all: the shape
+      // the body was built in, at the size it has grown to.
+      const home = rest / flowed;
       let next = rest;
 
       // Forgetting, but only past the yield: at zero every step of leftover
@@ -1014,18 +1025,21 @@ export class PhysicsWorld {
       // at the same rate the smoothing runs at, so one dial sets the speed of
       // both halves and the body gathers itself up over a breath or two.
       if (this._shapeMemory > 0) {
-        next += (origins[i] - next) * this._shapeMemory * rate;
+        next += (home - next) * this._shapeMemory * rate;
       }
 
       // However far it has flowed, a link stays within reach of the length it
       // was built with, so the lattice cannot be stretched into slivers.
       if (this._shapeStretchMost !== Infinity) {
-        const origin = origins[i];
-        next = Math.min(origin * this._shapeStretchMost, Math.max(origin / this._shapeStretchMost, next));
+        next = Math.min(
+          home * this._shapeStretchMost,
+          Math.max(home / this._shapeStretchMost, next),
+        );
       }
 
       if (next !== rest) {
         link.restLength = next;
+        if (home > 0) this.flowByLink.set(link, next / home);
         if (Math.abs(next - rest) > PhysicsWorld.RELAX_STILL) this.relaxStirred = true;
       }
     }

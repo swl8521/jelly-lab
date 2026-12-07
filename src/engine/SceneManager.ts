@@ -15,6 +15,8 @@ import { NoteLabels } from "../objects/NoteLabels";
 import { JellyNames } from "../objects/JellyNames";
 import type { EatenMorsel } from "../shared/eaten";
 import { RoundGround, basisAt } from "./RoundGround";
+import { HoldWalk } from "../interaction/HoldWalk";
+import { groundHit, walkPush } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import { homePlace } from "../shared/partition";
@@ -358,6 +360,12 @@ export class SceneManager {
   private pieceVisualizer!: PieceVisualizer;
   private readonly pickRaycaster = new THREE.Raycaster();
   private readonly pickPointer = new THREE.Vector2();
+  /**
+   * Press and hold the floor to walk that way. Only in a shared room: the
+   * lab has no ground to cross and nothing that walks.
+   */
+  private readonly holdWalk = new HoldWalk();
+  private walkAllowed = false;
   private readonly controls: OrbitControls;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
 
@@ -1066,6 +1074,7 @@ export class SceneManager {
     this.stop();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
 
+    this.setWalkEnabled(false);
     this.pointerInteraction.dispose();
     this.controls.dispose();
 
@@ -1379,6 +1388,102 @@ export class SceneManager {
     const bodyId = this.bodies[index]?.bodyId;
     if (!bodyId) return false;
     return this.sharedOwnerByBody.get(bodyId) === this.sharedOwnerNumber;
+  }
+
+  /**
+   * Turns press-and-hold-to-walk on, for a shared room.
+   *
+   * The handlers go on the canvas beside the ones that grab a jelly and the
+   * ones that turn the view, and they get on by minding what is under the
+   * pointer rather than by racing them: a press on a jelly is a grab and
+   * never a walk, and a press that moves before the hold is earned is the
+   * view being turned (`HoldWalk`).
+   */
+  setWalkEnabled(enabled: boolean): void {
+    if (enabled === this.walkAllowed) return;
+    this.walkAllowed = enabled;
+
+    const canvas = this.renderer.domElement;
+    if (enabled) {
+      canvas.addEventListener("pointerdown", this.onWalkDown);
+      canvas.addEventListener("pointermove", this.onWalkMove);
+      canvas.addEventListener("pointerup", this.onWalkUp);
+      canvas.addEventListener("pointercancel", this.onWalkUp);
+      window.addEventListener("blur", this.onWalkOff);
+      return;
+    }
+
+    canvas.removeEventListener("pointerdown", this.onWalkDown);
+    canvas.removeEventListener("pointermove", this.onWalkMove);
+    canvas.removeEventListener("pointerup", this.onWalkUp);
+    canvas.removeEventListener("pointercancel", this.onWalkUp);
+    window.removeEventListener("blur", this.onWalkOff);
+    this.onWalkOff();
+  }
+
+  private readonly onWalkDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    // A jelly under the pointer is something to take hold of, not a place to
+    // walk to. Somebody else's counts: pulling theirs is refused by the room,
+    // but it is still what the press was aimed at.
+    if (this.pickJellyAt(event.clientX, event.clientY) !== null) {
+      this.holdWalk.release();
+      return;
+    }
+
+    this.holdWalk.down(event.pointerId, event.clientX, event.clientY, performance.now());
+  };
+
+  private readonly onWalkMove = (event: PointerEvent): void => {
+    this.holdWalk.move(event.pointerId, event.clientX, event.clientY, performance.now());
+  };
+
+  private readonly onWalkUp = (event: PointerEvent): void => {
+    this.holdWalk.up(event.pointerId);
+    this.controls.enableRotate = true;
+  };
+
+  private readonly onWalkOff = (): void => {
+    this.holdWalk.release();
+    this.controls.enableRotate = true;
+  };
+
+  /**
+   * Which way the held pointer is asking the jelly to walk, or null if
+   * nothing is.
+   *
+   * Worked out when asked rather than every frame: the page sends pushes
+   * twenty times a second, and the ground is solved for each one.
+   *
+   * It also takes the view's rotation away while a walk is on. The gesture
+   * and a one-finger turn of the camera are the same drag, and the hold is
+   * what tells them apart - so once it is a walk, the same finger moving
+   * must steer and not spin the room.
+   */
+  getWalkPush(): { x: number; z: number } | null {
+    if (!this.walkAllowed) return null;
+
+    const aim = this.holdWalk.aimAt(performance.now());
+    this.controls.enableRotate = aim === null;
+    if (!aim) return null;
+
+    const mine = this.getOwnCentre();
+    const ground = this.roundGround;
+    if (!mine || !ground) return null;
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pickPointer.x = ((aim.x - rect.left) / rect.width) * 2 - 1;
+    this.pickPointer.y = -((aim.y - rect.top) / rect.height) * 2 + 1;
+    this.pickRaycaster.setFromCamera(this.pickPointer, this.camera);
+
+    const spot = groundHit(
+      this.pickRaycaster.ray.origin,
+      this.pickRaycaster.ray.direction,
+      (x, y, z) => ground.radiusAt(x, y, z),
+    );
+    if (!spot) return null;
+
+    return walkPush(mine, spot);
   }
 
   /** Index of the jelly under these client coordinates, or null for none. */

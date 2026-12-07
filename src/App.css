@@ -39,6 +39,11 @@ button:not(:disabled):active {
 .jelly-canvas canvas {
   display: block;
   touch-action: none;
+  /* Holding a finger on the floor walks the jelly there, and a phone would
+     otherwise answer a long press with a text cursor and a magnifier. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .lab-panel {

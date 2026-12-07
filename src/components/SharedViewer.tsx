@@ -1001,10 +1001,12 @@ export default function SharedViewer() {
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
 
+    // Press and hold the floor to walk that way. The room reads a push as a
+    // direction, so this is the same message the keys and the stick send.
+    manager.setWalkEnabled(true);
+
     const shoving = window.setInterval(() => {
       const pushed = stick.current;
-      if (held.size === 0 && !pushed) return;
-
       let sideways = pushed?.right ?? 0;
       let forward = pushed?.ahead ?? 0;
       for (const code of held) {
@@ -1012,19 +1014,32 @@ export default function SharedViewer() {
         sideways += side;
         forward += ahead;
       }
-      if (sideways === 0 && forward === 0) return;
 
-      const view = manager.getViewForward();
-      const right = { x: -view.z, z: view.x };
+      // Asked whatever the keys are doing: this is also what takes the
+      // view's rotation away while a finger is walking.
+      const walk = manager.getWalkPush();
+      let way: { x: number; z: number } | null = null;
+
+      if (sideways !== 0 || forward !== 0) {
+        // A key or the stick beats the finger: it is the plainer thing to
+        // have meant, and holding both should not fight.
+        const view = manager.getViewForward();
+        const right = { x: -view.z, z: view.x };
+        way = {
+          x: view.x * forward + right.x * sideways,
+          z: view.z * forward + right.z * sideways,
+        };
+      } else if (walk) {
+        way = walk;
+      }
+
+      if (!way) return;
 
       sentAt.when = Date.now();
       void fetch("/api/shared/push", {
         method: "POST",
         headers: { "x-jelly-action": "push", "content-type": "application/json" },
-        body: JSON.stringify({
-          x: view.x * forward + right.x * sideways,
-          z: view.z * forward + right.z * sideways,
-        }),
+        body: JSON.stringify(way),
       }).catch(() => {});
     }, 50);
     // Dragging is sent to the room rather than solved here.
@@ -1297,7 +1312,7 @@ export default function SharedViewer() {
       // One line. It said four things in three sentences and sat over the
       // room while it did; what a player needs on arrival is which keys
       // move them (the user asked for it cut down to this).
-      setNotice("이동 : 방향키, WASD, 터치 조작\n점프 : 스페이스");
+      setNotice("이동 : 바닥을 꾹 누르기, 방향키, WASD\n점프 : 스페이스");
       return;
     }
 
