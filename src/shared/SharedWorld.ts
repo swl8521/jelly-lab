@@ -164,6 +164,48 @@ const WALK_RISE = 1;
 const JUMP_GRACE_MS = 1200;
 
 /**
+ * How long after a shove a jelly is still held to the floor.
+ *
+ * A little longer than the 50 ms between shoves, so a held key or finger
+ * holds it down without a gap, and short enough that letting go hands the
+ * jelly straight back to the ordinary physics.
+ */
+const WALK_HOLD_MS = 120;
+
+/**
+ * How far off the floor a walking jelly is pulled back down from, and how
+ * hard.
+ *
+ * Capping the rise took away every launch - measured on the Moon's own
+ * ground, the rise at the moment a walking jelly was off the floor came to
+ * zero everywhere - and left the other half of flying: walk off a lip at
+ * nine units a second and the ground drops away underneath while the jelly
+ * carries straight on. Nothing lifted it; it was simply not followed.
+ *
+ * So a walking jelly is pulled towards the floor it is walking on, at a
+ * speed that grows with the gap, up to a walking pace of its own. Only
+ * within reach of the ground: past that it is falling off something, and a
+ * jelly dropped down a crater wall should fall the way everything else does.
+ *
+ * Measured over five places on the real ground, a tune laid across each and
+ * walked at the top speed step, 60 s apiece:
+ *
+ * | pull | out of eating reach | airborne | highest | eaten |
+ * |------|--------------------|----------|---------|-------|
+ * | none | 0.7%               | 1.6%     | 1.12    | 409/410 |
+ * | 3    | 0.0%               | 0.2%     | 0.83    | 410/410 |
+ * | 6    | 0.0%               | 0.1%     | 0.53    | 410/410 |
+ * | 12   | 0.0%               | 0.0%     | 0.49    | 410/410 |
+ *
+ * Six: the first that misses nothing without yanking the jelly down faster
+ * than it walks.
+ */
+const WALK_STICK_REACH = 1.5;
+const WALK_STICK_FROM = 0.15;
+const WALK_STICK_RATE = 24;
+const WALK_STICK_MOST = 6;
+
+/**
  * How long a client may send nothing before the room lets its jellies go.
  *
  * Five minutes. Watching sends nothing at all, which is the point: a room
@@ -352,6 +394,11 @@ export class SharedWorld {
    * may own more than one.
    */
   private readonly jumpedAt = new Map<string, number>();
+  /**
+   * When each body was last shoved, so the floor can be held onto for as
+   * long as somebody is walking and no longer.
+   */
+  private readonly walkedAt = new Map<string, number>();
   private readonly grabs = new Map<
     string,
     {
@@ -867,6 +914,7 @@ export class SharedWorld {
     this.ownerByBody.delete(bodyId);
     this.colorByBody.delete(bodyId);
     this.jumpedAt.delete(bodyId);
+    this.walkedAt.delete(bodyId);
     this.growth.forget(bodyId);
     this.earnedByBody.delete(bodyId);
     for (const [owner, chosen] of this.chosenByClient) {
@@ -972,8 +1020,8 @@ export class SharedWorld {
     const ceiling = MAX_PUSH_SPEED * bought;
     const world = this.session.simulation.world;
     // Walking does not lift a jelly off the floor, unless it has just jumped.
-    const jumped = this.jumpedAt.get(bodyId) ?? -Infinity;
-    const rise = this.now() - jumped < JUMP_GRACE_MS ? Infinity : WALK_RISE;
+    this.walkedAt.set(bodyId, this.now());
+    const rise = this.risingAllowed(bodyId);
     this.shoveRound(this.round, world.getBodyParticles(bodyId),
       x / length, z / length, bought, ceiling, rise);
     world.wakeBody(bodyId);
@@ -1552,6 +1600,7 @@ export class SharedWorld {
     this.session.removeJelly(0);
     this.ownerByBody.clear();
     this.jumpedAt.clear();
+    this.walkedAt.clear();
     // Stocked last, because food follows people: asked before the jellies
     // were taken out, it would lay a floor for rooms nobody is in any more.
     this.restock();
@@ -1744,10 +1793,93 @@ export class SharedWorld {
     return this.session.simulation.world.frozenBodyCount;
   }
 
+  /**
+   * How fast this body is allowed to be rising while it is walked.
+   *
+   * No limit at all for a moment after a jump: a jump is a rise somebody
+   * asked for, and the walk they are holding down would take it straight
+   * back off.
+   */
+  private risingAllowed(bodyId: string): number {
+    const jumped = this.jumpedAt.get(bodyId) ?? -Infinity;
+
+    return this.now() - jumped < JUMP_GRACE_MS ? Infinity : WALK_RISE;
+  }
+
+  /**
+   * Keeps whoever is walking on the floor, every step rather than every
+   * shove.
+   *
+   * The shove arrives every 50 ms and the world is solved every 16, and the
+   * launch is not the shove's doing: the ground rises under a jelly moving
+   * fast and the floor pushes its particles out. Taking the rise off only
+   * where the shove lands leaves two steps in three to be thrown by a bump,
+   * which is a jelly that still flies - measured, after capping the shove.
+   */
+  private holdWalkersDown(): void {
+    if (this.walkedAt.size === 0) return;
+
+    const world = this.session.simulation.world;
+    const now = this.now();
+
+    for (const [bodyId, when] of this.walkedAt) {
+      // Only while somebody is actually walking: let go of a jelly that was
+      // last shoved a moment ago, or a thrown jelly would never fly again.
+      if (now - when > WALK_HOLD_MS) {
+        this.walkedAt.delete(bodyId);
+        continue;
+      }
+
+      const rising = this.risingAllowed(bodyId);
+      if (rising === Infinity) continue;
+
+      const particles = world.getBodyParticles(bodyId);
+      if (particles.length === 0) {
+        this.walkedAt.delete(bodyId);
+        continue;
+      }
+      // Standing on the floor, not falling into a crater: a jelly on its way
+      // down is not being lifted by anything.
+      const middle = centreOf(particles);
+      const up = this.round.up(middle.x, middle.y, middle.z);
+      let lifting = 0;
+      for (const particle of particles) {
+        const speed = particle.velocity;
+        lifting += (speed.x * up.x + speed.y * up.y + speed.z * up.z) / particles.length;
+      }
+      // Up to the cap while walking, and no further.
+      let take = lifting > rising ? lifting - rising : 0;
+
+      // And then held to the floor: a gap this walk did not ask for is
+      // closed at a speed that grows with it.
+      const clear = Math.min(...particles.map(
+        (one) => this.round.heightOver(one.position.x, one.position.y, one.position.z),
+      ));
+      if (Number.isFinite(clear) && clear > WALK_STICK_FROM && clear < WALK_STICK_REACH) {
+        const wanted = Math.min(
+          WALK_STICK_MOST, (clear - WALK_STICK_FROM) * WALK_STICK_RATE,
+        );
+        // What it is already doing counts: a jelly on its way down fast
+        // enough needs no help.
+        const falling = take - lifting;
+        if (falling < wanted) take = lifting + wanted;
+      }
+      if (take <= 0) continue;
+
+      for (const particle of particles) {
+        const speed = particle.velocity;
+        speed.x -= up.x * take;
+        speed.y -= up.y * take;
+        speed.z -= up.z * take;
+      }
+    }
+  }
+
   advance(seconds: number): void {
     this.session.advance(seconds, (dt) => {
       this.step++;
       this.growth.advance(this.session.simulation.world, dt, DEMO_BODY_COLLISION_RADIUS);
+      this.holdWalkersDown();
     });
     this.stepMs = this.session.lastStepMs;
 

@@ -78,11 +78,18 @@ function standing() {
   return { world, bodyId: bodyId! };
 }
 
+/**
+ * How high a jelly may be and still reach a morsel lying under it: the
+ * morsel's middle sits 0.38 over the floor and is eaten from 0.28 away.
+ */
+const EATING_HEIGHT = 0.66;
+
 /** Walks east for a while and says how much air it caught on the way. */
 function dash(world: SharedWorld, bodyId: string, seconds: number) {
   const start = middleOf(world, bodyId);
   let highest = 0;
   let airborne = 0;
+  let tooHighToEat = 0;
   let steps = 0;
 
   for (let i = 0; i < Math.round(seconds * 60); i++) {
@@ -92,26 +99,33 @@ function dash(world: SharedWorld, bodyId: string, seconds: number) {
     const off = clearance(world, bodyId);
     steps++;
     if (off > 0.45) airborne++;
+    if (off > EATING_HEIGHT) tooHighToEat++;
     if (off > highest) highest = off;
   }
   const end = middleOf(world, bodyId);
 
   return {
     highest,
+    tooHighToEat: tooHighToEat / steps,
     airborne: airborne / steps,
     went: Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z),
   };
 }
 
-describe("walking does not lift a jelly off the floor", () => {
+describe("walking keeps a jelly on the floor", () => {
   it("should stay near the ground across ripples at the top speed", () => {
     const { world, bodyId } = standing();
     const run = dash(world, bodyId, 20);
 
     // Uncapped, this run was a fifth to a third of its time in the air and
-    // well over two units up, and a jelly in the air eats nothing.
-    expect(run.airborne).toBeLessThan(0.1);
-    expect(run.highest).toBeLessThan(1.3);
+    // well over two units up, and a jelly in the air eats nothing. A morsel
+    // on the ground has its middle 0.38 up and is eaten from 0.28 away, so
+    // anything over about 0.66 is a jelly walking over its food.
+    // Never once over its food without being able to reach it, which is the
+    // thing that was being reported: notes it walked across and did not eat.
+    expect(run.tooHighToEat).toBe(0);
+    expect(run.airborne).toBeLessThan(0.02);
+    expect(run.highest).toBeLessThan(0.8);
     // And it is still a walk: the point of it is to get somewhere.
     expect(run.went).toBeGreaterThan(60);
   }, 30000);
