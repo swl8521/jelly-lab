@@ -144,6 +144,26 @@ const JUMP_SPEED = 5;
 const STANDING_HEIGHT = 0.35;
 
 /**
+ * How fast a walking jelly may be rising, before the walk stops lifting it.
+ *
+ * Walking is along the floor. The floor is not flat, so a jelly shoved over
+ * a rise is also shoved up it, and at the speeds the dial now allows that is
+ * a jelly that leaves the ground: at the top step it was spending a tenth of
+ * its time airborne and getting more than two units up, and a jelly in the
+ * air eats nothing - the morsels it is walking over pass under it. Measured
+ * on the real height grid with a tune laid across it.
+ *
+ * So the rise a shove gains is taken back, down to this, and nothing else
+ * is: falling is untouched, a jump is untouched, and so is being knocked
+ * about by somebody else. Not zero, because a jelly walking up a hill really
+ * is rising, and taking all of it away is a jelly that cannot climb.
+ */
+const WALK_RISE = 1;
+
+/** How long after a jump a jelly is allowed to be going up. */
+const JUMP_GRACE_MS = 1200;
+
+/**
  * How long a client may send nothing before the room lets its jellies go.
  *
  * Five minutes. Watching sends nothing at all, which is the point: a room
@@ -325,6 +345,13 @@ export class SharedWorld {
   bounds: WorldBounds;
   private readonly session: SimulationSession;
   private readonly ownerByBody = new Map<string, string>();
+  /**
+   * When each body last jumped, so a shove does not undo the jump.
+   *
+   * By body rather than by client: what jumped is the jelly, and a client
+   * may own more than one.
+   */
+  private readonly jumpedAt = new Map<string, number>();
   private readonly grabs = new Map<
     string,
     {
@@ -839,6 +866,7 @@ export class SharedWorld {
     }
     this.ownerByBody.delete(bodyId);
     this.colorByBody.delete(bodyId);
+    this.jumpedAt.delete(bodyId);
     this.growth.forget(bodyId);
     this.earnedByBody.delete(bodyId);
     for (const [owner, chosen] of this.chosenByClient) {
@@ -912,6 +940,8 @@ export class SharedWorld {
       particle.velocity.y += up.y * JUMP_SPEED;
       particle.velocity.z += up.z * JUMP_SPEED;
     }
+    // So the next shove does not take the jump straight back off it.
+    this.jumpedAt.set(bodyId, this.now());
     world.wakeBody(bodyId);
     return true;
   }
@@ -941,8 +971,11 @@ export class SharedWorld {
     const bought = 1 + this.speedStepsUsed(token) * SPEED_STEP;
     const ceiling = MAX_PUSH_SPEED * bought;
     const world = this.session.simulation.world;
+    // Walking does not lift a jelly off the floor, unless it has just jumped.
+    const jumped = this.jumpedAt.get(bodyId) ?? -Infinity;
+    const rise = this.now() - jumped < JUMP_GRACE_MS ? Infinity : WALK_RISE;
     this.shoveRound(this.round, world.getBodyParticles(bodyId),
-      x / length, z / length, bought, ceiling);
+      x / length, z / length, bought, ceiling, rise);
     world.wakeBody(bodyId);
     return true;
   }
@@ -971,6 +1004,7 @@ export class SharedWorld {
     south: number,
     bought: number,
     ceiling: number,
+    riseMost: number = Infinity,
   ): void {
     const middle = centreOf(particles);
     const frame = round.basis(middle.x, middle.y, middle.z);
@@ -1003,6 +1037,27 @@ export class SharedWorld {
       speed.x = up.x * rising + flat.x * held;
       speed.y = up.y * rising + flat.y * held;
       speed.z = up.z * rising + flat.z * held;
+    }
+
+    if (riseMost === Infinity) return;
+
+    // What the whole jelly is doing, not each particle: taking the rise off
+    // one particle at a time would flatten the wobble a walk is made of, and
+    // on a slope the near side rises while the far side falls. One number for
+    // the body keeps its shape and takes away only the launch.
+    let lifting = 0;
+    for (const particle of particles) {
+      const speed = particle.velocity;
+      lifting += (speed.x * up.x + speed.y * up.y + speed.z * up.z) / particles.length;
+    }
+    if (lifting <= riseMost) return;
+
+    const take = lifting - riseMost;
+    for (const particle of particles) {
+      const speed = particle.velocity;
+      speed.x -= up.x * take;
+      speed.y -= up.y * take;
+      speed.z -= up.z * take;
     }
   }
 
@@ -1496,6 +1551,7 @@ export class SharedWorld {
     this.session.setJellyCount(1);
     this.session.removeJelly(0);
     this.ownerByBody.clear();
+    this.jumpedAt.clear();
     // Stocked last, because food follows people: asked before the jellies
     // were taken out, it would lay a floor for rooms nobody is in any more.
     this.restock();
