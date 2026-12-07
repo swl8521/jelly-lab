@@ -6,6 +6,8 @@ import { viewToReport } from "../shared/cameraFollow";
 import { connectShared, type ConnectionStatus } from "../shared/sharedTransport";
 import { CloseIcon } from "./CloseIcon";
 import { TestModeMenu } from "./TestModeMenu";
+import { viewOfLaid } from "../shared/testView";
+import type { TestView } from "../shared/testView";
 import { JellyColorMenu } from "./JellyColorMenu";
 import { readNotePreference, writeNotePreference } from "../audio/soundPreference";
 import {
@@ -761,6 +763,18 @@ export default function SharedViewer() {
   /** Whether what is laid was laid back to front. */
   const [testBack, setTestBack] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
+  /**
+   * How the tune list was last being looked at: page, search, composer and
+   * whether it was cut down to favourites. Null until it is first opened.
+   *
+   * Here rather than in the dialog because the dialog does not survive:
+   * closing it takes it down, and so does anything more urgent taking the
+   * middle of the screen (`popup`). Somebody who paged into the eighties,
+   * closed the list to look at the floor, and opened it again was put back
+   * at the top - except when a tune happened to be laid, which is why it
+   * seemed to remember sometimes and not others.
+   */
+  const [testView, setTestView] = useState<TestView | null>(null);
   /**
    * Whether the camera keeps up with this player's own jelly.
    *
@@ -1830,8 +1844,11 @@ export default function SharedViewer() {
     setNotice(null);
     setColorMenu(null);
     setWalletOpen(false);
+    // The first look starts on the tune that is laid; after that the list
+    // opens where it was left.
+    setTestView((was) => was ?? viewOfLaid(testLaid));
     setTestOpen(true);
-  }, []);
+  }, [testLaid]);
   const closeTest = useCallback(() => setTestOpen(false), []);
 
   const dialSize = useCallback((to: number) => {
@@ -1877,6 +1894,8 @@ export default function SharedViewer() {
         starred={player?.starred ?? EMPTY_TUNES}
         likes={likes}
         canMark={player !== null}
+        view={testView ?? viewOfLaid(testLaid)}
+        onView={setTestView}
         onLay={layTest}
         onMark={onMark}
         onEnd={endTest}
