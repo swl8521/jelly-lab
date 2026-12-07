@@ -332,22 +332,6 @@ function jump(): void {
   }).catch(() => {});
 }
 
-/** How far from the stick's middle counts as "not pushed anywhere". */
-const STICK_DEAD_ZONE = 10;
-
-/**
- * The thumbstick that moves the jelly.
- *
- * Not four arrow buttons: a thumb lands in a circle and pushes a direction,
- * and the eight ways a pair of arrows can manage is not how anybody steers
- * (the first try was arrows, and the user asked for "the kind pad games
- * use - you touch and drag the way you want to go"). Any direction, held
- * for as long as the finger is down.
- *
- * `memo`, and the handlers it is given never change: the room sends a
- * snapshot many times a second and this would otherwise be rebuilt with
- * every one of them while the jelly stands still.
- */
 /**
  * The two dials: how fast, and how big.
  *
@@ -644,74 +628,6 @@ const MeCard = memo(function MeCard({
   );
 });
 
-const MoveStick = memo(function MoveStick({ onSteer }: {
-  /** A direction on the screen, right and ahead from -1 to 1, or null. */
-  onSteer: (way: { right: number; ahead: number } | null) => void;
-}) {
-  const pad = useRef<HTMLDivElement>(null);
-  /** Where the knob sits, so the finger has something that answers it. */
-  const [knob, setKnob] = useState<{ x: number; y: number } | null>(null);
-
-  const steerTo = (at: { clientX: number; clientY: number }) => {
-    const box = pad.current?.getBoundingClientRect();
-    if (!box) return;
-
-    const dx = at.clientX - (box.left + box.width / 2);
-    const dy = at.clientY - (box.top + box.height / 2);
-    const away = Math.hypot(dx, dy);
-    // How far the knob may travel: the pad's radius, less its own.
-    const reach = Math.max(1, box.width / 2 - 23);
-
-    if (away < STICK_DEAD_ZONE) {
-      setKnob({ x: 0, y: 0 });
-      onSteer(null);
-      return;
-    }
-
-    // A direction and how far it is pushed, and the push is capped at the
-    // edge: dragging past the pad is still only one stick's worth.
-    const pushed = Math.min(1, away / reach);
-    const x = dx / away;
-    const y = dy / away;
-
-    setKnob({ x: x * pushed * reach, y: y * pushed * reach });
-    // Up the screen is away from the camera, which is forward.
-    onSteer({ right: x * pushed, ahead: -y * pushed });
-  };
-
-  const letGo = () => {
-    setKnob(null);
-    onSteer(null);
-  };
-
-  return <div className="move-stick-area">
-    <div
-      className="move-stick"
-      ref={pad}
-      role="group"
-      aria-label="젤리 조작"
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        steerTo(event);
-      }}
-      onPointerMove={(event) => {
-        // Only while held: a pointer that happens to pass over the pad is
-        // not somebody steering.
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        steerTo(event);
-      }}
-      onPointerUp={letGo}
-      onPointerCancel={letGo}
-      onLostPointerCapture={letGo}
-    >
-      <span
-        className={`move-knob${knob ? " is-held" : ""}`}
-        style={knob ? { transform: `translate(${knob.x}px, ${knob.y}px)` } : undefined}
-      />
-    </div>
-  </div>;
-});
-
 /**
  * How the connection is doing comes from the transport, which also says which
  * one it is using.
@@ -815,25 +731,13 @@ export default function SharedViewer() {
   const [visited, setVisited] = useState<{ code: string; at: number }[]>([]);
   const [visitedTotal, setVisitedTotal] = useState(0);
   /**
-   * Which directions are being held, by keys or by the buttons on screen.
+   * Which arrow or WASD keys are being held.
    *
-   * A ref shared by both: the loop that sends shoves is set up once and the
-   * buttons are not part of it, and the jelly must not care which of them a
-   * direction came from.
+   * A ref rather than state: the loop that sends shoves is set up once, and
+   * a key that redrew the page would redraw it sixty times a second while
+   * somebody walked across a room.
    */
   const steering = useRef<Set<string>>(new Set());
-  /**
-   * Which way the thumbstick is pushed, or null while nothing is pushing it.
-   *
-   * Beside the held keys rather than inside them: a stick is a direction,
-   * not a set of four, and the shoving loop adds the two together.
-   */
-  const stick = useRef<{ right: number; ahead: number } | null>(null);
-
-  /** Which way the thumbstick is pushed, for the loop that shoves. */
-  const steer = useCallback((way: { right: number; ahead: number } | null) => {
-    stick.current = way;
-  }, []);
   /** Whether the jelly this page asks for on arrival has been asked for. */
   const asked = useRef(false);
   /** Which page of it is on screen, counted from zero. */
@@ -1015,14 +919,13 @@ export default function SharedViewer() {
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
 
-    // Press and hold the floor to walk that way. The room reads a push as a
-    // direction, so this is the same message the keys and the stick send.
+    // Press and hold the floor to walk that way. The room reads a push as
+    // a direction, so this is the same message the keys send.
     manager.setWalkEnabled(true);
 
     const shoving = window.setInterval(() => {
-      const pushed = stick.current;
-      let sideways = pushed?.right ?? 0;
-      let forward = pushed?.ahead ?? 0;
+      let sideways = 0;
+      let forward = 0;
       for (const code of held) {
         const [side, ahead] = axes[code];
         sideways += side;
@@ -1035,8 +938,8 @@ export default function SharedViewer() {
       let way: { x: number; z: number } | null = null;
 
       if (sideways !== 0 || forward !== 0) {
-        // A key or the stick beats the finger: it is the plainer thing to
-        // have meant, and holding both should not fight.
+        // A key beats the finger: it is the plainer thing to have meant,
+        // and holding both should not fight.
         const view = manager.getViewForward();
         const right = { x: -view.z, z: view.x };
         way = {
@@ -2157,6 +2060,5 @@ export default function SharedViewer() {
       onGo={goToRoom}
       onClose={closeVisited}
     />
-    <MoveStick onSteer={steer} />
   </main>;
 }
