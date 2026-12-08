@@ -10,6 +10,8 @@ import {
 } from "../physics/deformation/LatticeDeformer";
 import type { ParticleColorField, Rgb } from "./ParticleColorField";
 import { inverseToneMapped, linearRgbToMaterial } from "./colorPreview";
+import { albedoAt, HEIGHT_LIFT, loadHeights, radiusAt, type Heights } from "../world/moonHeight";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
 
 /** Surface and inner-glow colors of one jelly. */
 export interface JellyAppearance {
@@ -66,13 +68,16 @@ export class Jelly {
   private readonly targetColor: Rgb = { r: 0, g: 0, b: 0 };
   private readonly meanColor: Rgb = { r: 0, g: 0, b: 0 };
   private lastColorVersion = -1;
+  private moonHeights: Heights | null = null;
+  private moonLoading = false;
+  private disposed = false;
 
   constructor(
     lattice: ParticleLattice,
     appearance: JellyAppearance = jellyAppearances[0],
     shape: JellyShape = "box",
   ) {
-    const box = new THREE.BoxGeometry(1, 1, 1, 10, 10, 10);
+    const box = new THREE.BoxGeometry(1, 1, 1, 20, 20, 20);
     const boxPositions = box.attributes.position;
     const point = new THREE.Vector3();
     const core = new THREE.Vector3();
@@ -136,6 +141,7 @@ export class Jelly {
     this.mesh.position.set(0, 0, 0);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    this.applyShapeMaterial();
     this.update();
   }
 
@@ -162,6 +168,7 @@ export class Jelly {
 
     this.shape = shape;
     this.bindTo(this.mesh.geometry, shape);
+    this.applyShapeMaterial();
     this.geometryInitialized = false;
     this.update();
 
@@ -178,6 +185,13 @@ export class Jelly {
       const at = shapedVertex(
         shape, this.restBox[i * 3], this.restBox[i * 3 + 1], this.restBox[i * 3 + 2],
       );
+      if (shape === "moon" && this.moonHeights) {
+        const radius = radiusAt(this.moonHeights, at.x, at.y, at.z);
+        const relief = radius / MOON_SPHERE_RADIUS;
+        at.x *= relief;
+        at.y *= relief;
+        at.z *= relief;
+      }
 
       positions.setXYZ(i, at.x, at.y, at.z);
       // The lattice is the unit box about the middle, so the surface's own
@@ -186,6 +200,41 @@ export class Jelly {
     }
 
     positions.needsUpdate = true;
+  }
+
+  private applyShapeMaterial(): void {
+    const moon = this.shape === "moon";
+    const material = this.mesh.material;
+    material.roughness = moon ? 0.95 : 0.28;
+    material.clearcoat = moon ? 0 : 0.35;
+    material.transmission = moon ? 0 : Jelly.TRANSMISSION;
+    material.needsUpdate = true;
+    this.lastColorVersion = -1;
+    if (!moon) return;
+    this.paintMoon();
+    if (this.moonLoading) return;
+    this.moonLoading = true;
+    void loadHeights().then((heights) => {
+      if (this.disposed) return;
+      this.moonHeights = heights;
+      if (this.shape !== "moon") return;
+      this.bindTo(this.mesh.geometry, "moon");
+      this.paintMoon();
+      this.geometryInitialized = false;
+      this.update();
+    });
+  }
+
+  private paintMoon(): void {
+    const colours = this.mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
+    for (let i = 0; i < colours.count; i++) {
+      const at = shapedVertex("ball", this.restBox[i * 3], this.restBox[i * 3 + 1], this.restBox[i * 3 + 2]);
+      const radius = this.moonHeights ? radiusAt(this.moonHeights, at.x, at.y, at.z) : MOON_SPHERE_RADIUS;
+      const metres = (radius - MOON_SPHERE_RADIUS) * 10000 / HEIGHT_LIFT;
+      const grey = new THREE.Color().setRGB(albedoAt(metres), albedoAt(metres), albedoAt(metres), THREE.SRGBColorSpace);
+      colours.setXYZ(i, grey.r, grey.g, grey.b);
+    }
+    colours.needsUpdate = true;
   }
 
   /**
@@ -197,6 +246,7 @@ export class Jelly {
    * the glow from contradicting a mixed surface.
    */
   updateColors(field: ParticleColorField, particles: readonly Particle[]): boolean {
+    if (this.shape === "moon") return false;
     if (field.version === this.lastColorVersion) return false;
     this.lastColorVersion = field.version;
 
@@ -233,7 +283,7 @@ export class Jelly {
    */
   setTransmissionEnabled(enabled: boolean): void {
     const material = this.mesh.material;
-    const wanted = enabled ? Jelly.TRANSMISSION : 0;
+    const wanted = enabled && this.shape !== "moon" ? Jelly.TRANSMISSION : 0;
 
     if (material.transmission === wanted) return;
 
@@ -252,6 +302,7 @@ export class Jelly {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

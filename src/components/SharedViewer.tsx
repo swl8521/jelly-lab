@@ -1,5 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
+import type { AwakeningView } from "../objects/AwakeningTrial";
+import { SEED_REWARDS } from "../shared/awakening";
+import "./awakening.css";
 import { IDLE_MS, type JellyForm, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
@@ -32,6 +35,7 @@ import {
  */
 const EMPTY_PLAYED: Record<string, number> = {};
 const EMPTY_TUNES: readonly string[] = [];
+const AWAKENING_TRIAL = new URLSearchParams(window.location.search).get("awaken") === "1";
 
 /** Where the browser keeps this player's id between visits. */
 const ID_KEPT = "jelly-player-id";
@@ -172,17 +176,17 @@ const GoByCode = memo(function GoByCode({ canGo, here, onGo }: {
 
 const VisitedRooms = memo(function VisitedRooms(
   { rooms, total, page, here, canGo, open, onPage, onGo, onClose }: {
-  rooms: { code: string; at: number }[];
-  total: number;
-  page: number;
-  /** The room this client is in now, which is not somewhere to travel to. */
-  here: string | undefined;
-  canGo: boolean;
-  /** Whether it is on screen, which on a narrow screen is a choice. */
-  open: boolean;
-  onPage: (page: number) => void;
-  onGo: (code: string) => void;
-  onClose: () => void;
+    rooms: { code: string; at: number }[];
+    total: number;
+    page: number;
+    /** The room this client is in now, which is not somewhere to travel to. */
+    here: string | undefined;
+    canGo: boolean;
+    /** Whether it is on screen, which on a narrow screen is a choice. */
+    open: boolean;
+    onPage: (page: number) => void;
+    onGo: (code: string) => void;
+    onClose: () => void;
   },
 ) {
   const pages = Math.max(1, Math.ceil(total / VISITED_PAGE));
@@ -329,7 +333,7 @@ function jump(): void {
   void fetch("/api/shared/jump", {
     method: "POST",
     headers: { "x-jelly-action": "jump" },
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 /**
@@ -455,9 +459,9 @@ const SoundIcon = memo(function SoundIcon({ on }: { on: boolean }) {
     <path d="M4 9.5h3.2L11.5 6v12L7.2 14.5H4z" stroke="none" />
     {on
       ? <>
-          <path d="M15 9.2a4 4 0 0 1 0 5.6" fill="none" strokeWidth="1.8" />
-          <path d="M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" strokeWidth="1.8" />
-        </>
+        <path d="M15 9.2a4 4 0 0 1 0 5.6" fill="none" strokeWidth="1.8" />
+        <path d="M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" strokeWidth="1.8" />
+      </>
       : <path d="M15 9.5l5 5m0-5l-5 5" fill="none" strokeWidth="1.8" />}
   </>;
 });
@@ -638,6 +642,7 @@ const MeCard = memo(function MeCard({
  * what will not come back without help.
  */
 export default function SharedViewer() {
+  const [awakening, setAwakening] = useState<AwakeningView | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<ConnectionStatus>(
     { tone: "waiting", text: "연결 중", kind: "socket" },
@@ -699,6 +704,8 @@ export default function SharedViewer() {
    * loaded.
    */
   const scene = useRef<SceneManager | null>(null);
+  const seedRoomReady = useRef(!AWAKENING_TRIAL);
+  const seedRoomRequests = useRef<Promise<void>>(Promise.resolve());
   const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
   /**
    * Whether the room has let go of this client for sending nothing.
@@ -834,6 +841,7 @@ export default function SharedViewer() {
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
+    if (AWAKENING_TRIAL) manager.enableAwakeningTrial(setAwakening);
     // The jelly's own wobble is the lab's noise, not the room's: the room
     // has one switch and it is the morsel's note. The scene reads the
     // shared preference when it starts, so it is told here.
@@ -900,8 +908,14 @@ export default function SharedViewer() {
     const onKeyDown = (event: KeyboardEvent) => {
       // Typing in the colour picker is not steering.
       if (event.target instanceof HTMLInputElement) return;
+      if (manager.shouldRestAtSeed() && (event.code in axes || event.code === "Space")) {
+        event.preventDefault();
+        return;
+      }
 
+      if (event.code === "Escape") manager.cancelAutoWalk();
       if (event.code === "Space") {
+        manager.cancelAutoWalk();
         event.preventDefault();
         if (event.repeat) return;
         jump();
@@ -910,6 +924,7 @@ export default function SharedViewer() {
 
       if (!(event.code in axes)) return;
       event.preventDefault();
+      manager.cancelAutoWalk();
       held.add(event.code);
     };
     const onKeyUp = (event: KeyboardEvent) => { held.delete(event.code); };
@@ -924,6 +939,7 @@ export default function SharedViewer() {
     manager.setWalkEnabled(true);
 
     const shoving = window.setInterval(() => {
+      if (AWAKENING_TRIAL && !seedRoomReady.current) return;
       let sideways = 0;
       let forward = 0;
       for (const code of held) {
@@ -934,10 +950,20 @@ export default function SharedViewer() {
 
       // Asked whatever the keys are doing: this is also what takes the
       // view's rotation away while a finger is walking.
+      if (manager.shouldRestAtSeed()) {
+        manager.cancelAutoWalk();
+        held.clear();
+        sentAt.when = Date.now();
+        void fetch("/api/shared/rest", {
+          method: "POST", headers: { "x-jelly-action": "rest" },
+        }).catch(() => { });
+        return;
+      }
       const walk = manager.getWalkPush();
       let way: { x: number; z: number } | null = null;
 
       if (sideways !== 0 || forward !== 0) {
+        manager.cancelAutoWalk();
         // A key beats the finger: it is the plainer thing to have meant,
         // and holding both should not fight.
         const view = manager.getViewForward();
@@ -957,7 +983,7 @@ export default function SharedViewer() {
         method: "POST",
         headers: { "x-jelly-action": "push", "content-type": "application/json" },
         body: JSON.stringify(way),
-      }).catch(() => {});
+      }).catch(() => { });
     }, 50);
     // Dragging is sent to the room rather than solved here.
     let lastSent = 0;
@@ -971,7 +997,7 @@ export default function SharedViewer() {
         method: "POST",
         headers: { "x-jelly-action": "grab", "content-type": "application/json" },
         body: JSON.stringify({ x: point.x, y: point.y, z: point.z, drag }),
-      }).catch(() => {});
+      }).catch(() => { });
     };
     const sender = {
       begin: (point: { x: number; y: number; z: number }) => {
@@ -994,7 +1020,7 @@ export default function SharedViewer() {
           headers: { "x-jelly-action": "grab" },
           // Still sent when the page is going away.
           keepalive: true,
-        }).catch(() => {});
+        }).catch(() => { });
       },
     };
 
@@ -1004,13 +1030,19 @@ export default function SharedViewer() {
     const connection = connectShared({
       onSnapshot: (data) => {
         manager.receiveSharedSnapshot(data);
+        if (!AWAKENING_TRIAL && data.you !== undefined) {
+          void fetch("/api/shared/seed-room", {
+            method: "POST", headers: { "x-jelly-action": "seed-room", "content-type": "application/json" },
+            body: JSON.stringify({ key: null }),
+          }).catch(() => {});
+        }
 
         // Every morsel carries a key of a piano, and eating it sounds that
         // key. Several eaten on one frame sound together, which is the whole
         // point of giving them notes: see `audio/PianoVoices`.
         // Sounded and printed where it was eaten, so a morsel that goes
         // quiet says which half of that dropped it.
-        manager.soundEaten(notesEaten(heard.current, data));
+        if (!AWAKENING_TRIAL) manager.soundEaten(notesEaten(heard.current, data));
         heard.current = data;
         // Only the first message of a connection carries it. Dragging can
         // only be set up once this client knows which jelly is its own.
@@ -1076,7 +1108,7 @@ export default function SharedViewer() {
             ));
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     readWallet();
     // Twice a second: eating is what changes it, and a purse that lags
@@ -1124,7 +1156,7 @@ export default function SharedViewer() {
             body: JSON.stringify(reported),
           }).catch(() => { reported = null; });
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => { asking = false; });
     };
 
@@ -1189,6 +1221,29 @@ export default function SharedViewer() {
    * visit: if their jelly goes - eaten into somebody else's, or let go for
    * sitting still - the page does not quietly put another one down.
    */
+  const seedRoomKey = AWAKENING_TRIAL && awakening && !awakening.complete ? awakening.roomKey : null;
+  const hasSeedRoom = awakening !== null;
+  const seedRoomEpoch = awakening?.epoch;
+  useEffect(() => {
+    if (!AWAKENING_TRIAL || !hasSeedRoom) return;
+    let left = false;
+    let retry: number | undefined;
+    seedRoomReady.current = false;
+    const sync = () => {
+      seedRoomRequests.current = seedRoomRequests.current.catch(() => {}).then(async () => {
+        if (left) return;
+        const response = await fetch("/api/shared/seed-room", {
+          method: "POST", headers: { "x-jelly-action": "seed-room", "content-type": "application/json" },
+          body: JSON.stringify({ key: seedRoomKey }),
+        });
+        if (!response.ok) throw new Error("seed room not ready");
+        if (!left) seedRoomReady.current = true;
+      }).catch(() => { if (!left) retry = window.setTimeout(sync, 500); });
+    };
+    sync();
+    return () => { left = true; window.clearTimeout(retry); };
+  }, [seedRoomKey, hasSeedRoom, seedRoomEpoch]);
+
   useEffect(() => {
     if (!connected || mine || asked.current) return;
     // Not before the room has been told who this is: a returning player's
@@ -1219,7 +1274,7 @@ export default function SharedViewer() {
       // Heard here as well as from the record poll, because this is the
       // moment it matters: the page has just tried to put a jelly back.
       if (why?.why === "taken") setPushedOut(true);
-    }).catch(() => {});
+    }).catch(() => { });
   }, [connected, meReady, mine, pushedOut]);
 
   /** What a player needs told, once each, when it first applies to them. */
@@ -1306,7 +1361,12 @@ export default function SharedViewer() {
    * afresh every render would rebuild it with every snapshot the room sends.
    */
   const goTo = useCallback(async (code: string) => {
+    if (AWAKENING_TRIAL && !awakening?.complete) {
+      setError("이 방의 점령지를 모두 점령하면 다른 방으로 이동할 수 있어요.");
+      return;
+    }
     setError("");
+    scene.current?.cancelAutoWalk();
     sentAt.when = Date.now();
     try {
       const response = await fetch("/api/shared/go", {
@@ -1321,7 +1381,7 @@ export default function SharedViewer() {
         setError(`${code} 방으로 갈 수 없어요. 코드가 맞는지, 그 방에 설 자리가 있는지 확인해 주세요.`);
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
-  }, []);
+  }, [awakening?.complete]);
 
   /** Fixed identities, so the menu is not rebuilt with every message. */
   const closeColors = useCallback(() => setColorMenu(null), []);
@@ -1527,7 +1587,7 @@ export default function SharedViewer() {
   const dropId = useCallback(() => {
     try { window.localStorage.removeItem(ID_KEPT); } catch { /* 이미 없으면 그걸로 됐다 */ }
     setPlayer(null);
-    void fetch("/api/shared/me", { method: "DELETE" }).catch(() => {});
+    void fetch("/api/shared/me", { method: "DELETE" }).catch(() => { });
   }, []);
 
   /**
@@ -1660,7 +1720,7 @@ export default function SharedViewer() {
         setTestLaid(typeof answer?.laid === "string" ? answer.laid : null);
         setTestBack(answer?.back === true);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => { gone = true; };
     // Asked again whenever this page changes room: a tune is laid in a
@@ -1710,7 +1770,7 @@ export default function SharedViewer() {
       // The room has just counted a play. Ask for the record again so the
       // list says so without waiting for the panel to be opened.
       void refreshMe();
-    }).catch(() => {});
+    }).catch(() => { });
   }, [refreshMe]);
 
   /** Takes the test away, which lets the rooms grow their floors again. */
@@ -1726,13 +1786,13 @@ export default function SharedViewer() {
       }
       setTestLaid(null);
       setTestBack(false);
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   /** Draws your jellies as boxes or as balls. Nothing is sent anywhere. */
   const toggleShape = useCallback(() => {
     setShape((was) => {
-      const next: JellyShape = was === "ball" ? "box" : "ball";
+      const next: JellyShape = was === "moon" ? "box" : was === "box" ? "ball" : "moon";
 
       writeShapePreference(next);
       scene.current?.setJellyShape(next);
@@ -1786,6 +1846,46 @@ export default function SharedViewer() {
       : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
 
   return <main className="app">
+    <div className="shared-hud-stack">
+      <p className="hud-badge room-code-badge" aria-label={room?.code ? `방 코드 ${room.code}` : "방 연결 중"}>
+        {room?.code ? `#${room.code}` : "방 연결 중"}
+      </p>
+      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="잠든 달 깨우기">
+        <span className="awakening-eyebrow">달 탐험 · 방 점령</span>
+        <h2>{awakening?.complete ? "이 방을 해금했어요" : "잠든 달 깨우기"}</h2>
+        <p>{awakening?.complete
+          ? "장식 하나를 받았어요. 이제 다른 방으로 탐험을 이어갈 수 있어요."
+          : `이 방의 점령지는 ${awakening?.total ?? "…"}곳이에요. 씨앗을 눌러 다가간 뒤 중앙에서 3초 머물러 주세요.`}</p>
+        <div className="awakening-seeds" aria-label={`${awakening?.awake ?? 0} / ${awakening?.total ?? 0} 점령`}>
+          {Array.from({ length: awakening?.total ?? 0 }, (_, index) => index + 1).map((i) => <span key={i} className={awakening?.captured.includes(i) ? "is-awake" : ""}>{i}</span>)}
+          <strong>{awakening?.awake ?? 0} / {awakening?.total ?? "…"}</strong>
+        </div>
+        {!awakening?.complete && <p className="awakening-hint">이 방을 모두 점령해야 다른 방으로 나갈 수 있어요. 순서에 상관없이 해금 시 장식 1개를 무작위로 받아요.</p>}
+        {awakening && !awakening.complete && <>
+          <progress max="100" value={awakening.charge} aria-label="씨앗 깨우기" />
+          <p className="awakening-hint">{awakening.charge > 0 ? `깨어나는 중 · ${awakening.charge}%` : `다음 씨앗까지 약 ${awakening.distance}걸음`}</p>
+        </>}
+        {awakening?.moving && <div className="awakening-travel" role="status">
+          씨앗으로 걸어가는 중
+          <button type="button" onClick={() => scene.current?.cancelAutoWalk()}>이동 멈추기</button>
+        </div>}
+        {awakening?.complete && <div className="awakening-reward">
+          <strong>{awakening.reward} 획득 · 방 이동 해금</strong>
+          <div className="awakening-actions">
+            <button type="button" onClick={() => scene.current?.toggleSeedAdornment()}>
+              {awakening.wearing ? "장식 벗기" : "장식 쓰기"}
+            </button>
+            <button type="button" disabled={!awakening.returnCode || !connected || !mine}
+              onClick={() => { if (awakening.returnCode) goToRoom(awakening.returnCode); }}>이 방으로 귀환</button>
+          </div>
+        </div>}
+        <details className="awakening-items">
+          <summary>무작위 장식 · 수집 {awakening?.collected ?? 0} / {SEED_REWARDS.length}</summary>
+          <ul>{SEED_REWARDS.map((reward) => <li key={reward.id}>{reward.name}</li>)}</ul>
+        </details>
+        <button type="button" onClick={() => { seedRoomReady.current = false; scene.current?.resetAwakeningTrial(); setAwakening(null); }}>이 방 다시 점령</button>
+      </aside>}
+    </div>
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
     {popup === "test" && (
       <TestModeMenu
@@ -1813,28 +1913,6 @@ export default function SharedViewer() {
         onPick={pickColor}
       />
     )}
-    {/* Where you are, in one pill: how many jellies are in this room, how
-        many are in the world, and which room it is.
-        
-        Three readings that answer the same question had been three pills in
-        three corners with a word apiece. The words are gone - two numbers
-        with a slash is a count, and a hash with five letters is a room
-        code, and nothing else on the screen looks like either. The words
-        stay in the label that is read aloud, where there is room for
-        them. */}
-    <p
-      className="hud-badge count-badge"
-      aria-label={room
-        ? `이 방의 젤리 ${room.jellies}, 전체 젤리 ${room.all}, 방 코드 ${room.code ?? "없음"}`
-        : "공유 방"}
-    >
-      {room ? <>
-        <span aria-hidden="true">{room.jellies} / {room.all}</span>
-        {room.code && (
-          <span className="count-code" aria-hidden="true">#{room.code}</span>
-        )}
-      </> : "공유 방"}
-    </p>
     {walletOpen && (
       <aside className="visited-panel wallet-panel is-open" aria-label="크기와 속도">
         <div className="visited-heading">
@@ -1946,7 +2024,7 @@ export default function SharedViewer() {
       {/* What a jelly is drawn as. Yours alone: the body is the same
           lattice either way, and nobody else's page is told. */}
       <IconButton
-        label={shape === "ball" ? "젤리를 상자로" : "젤리를 공으로"}
+        label={shape === "moon" ? "상자 모양으로" : shape === "box" ? "공 모양으로" : "달 구 모양으로"}
         disabled={false}
         onPress={toggleShape}
       >
@@ -2054,7 +2132,7 @@ export default function SharedViewer() {
       total={visitedTotal}
       page={onPage}
       here={room?.code}
-      canGo={connected && mine}
+      canGo={connected && mine && (!AWAKENING_TRIAL || awakening?.complete === true)}
       open={visitedOpen}
       onPage={setVisitedPage}
       onGo={goToRoom}

@@ -869,6 +869,36 @@ export function createSharedApi(world, options = {}) {
         return true;
       }
 
+      if (path === "/api/shared/seed-room" && request.method === "POST") {
+        const token = readToken(request);
+        if (!token || !sameOrigin(request, "seed-room")) {
+          response.writeHead(403).end();
+          return true;
+        }
+        touch(token);
+        readBody(request).then((value) => {
+          const key = value?.key;
+          if (key !== null && (typeof key !== "string" || !/^\d+:\d+$/.test(key))) {
+            response.writeHead(400).end();
+            return;
+          }
+          response.writeHead(world.setSeedRoom?.(token, key) ? 204 : 409,
+            { "cache-control": "no-store" }).end();
+        });
+        return true;
+      }
+
+      if (path === "/api/shared/rest" && request.method === "POST") {
+        const token = readToken(request);
+        if (!token || !sameOrigin(request, "rest")) {
+          response.writeHead(403).end();
+          return true;
+        }
+        touch(token);
+        response.writeHead(world.rest?.(token) ? 204 : 409, { "cache-control": "no-store" }).end();
+        return true;
+      }
+
       if (path === "/api/shared/push" && request.method === "POST") {
         const token = readToken(request);
 

@@ -501,26 +501,29 @@ button:not(:disabled):active {
   height: 28px;
 }
 
-/* Give the readout one box and one font, including Korean text and numerals. */
-.count-badge {
+/* Room identity and story share a flow so neither can cover the other. */
+.shared-hud-stack {
+  position: fixed;
+  z-index: 5;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(300px, calc(100vw - 100px));
+  max-height: calc(100dvh - 90px - env(safe-area-inset-top));
+  pointer-events: none;
+}
+
+.shared-hud-stack > .room-code-badge {
+  position: static;
+  flex-shrink: 0;
   height: 34px;
+  box-sizing: border-box;
   padding: 0 14px;
   line-height: 1.2;
   font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
-}
-
-/* The count on the left of the top, the purse on the right of it. */
-.count-badge {
-  left: 12px;
-}
-
-/* The room's code after the count, behind a rule: one pill, two readings.
-   The numbers are what changes while you play and the code is what you
-   give somebody, so the code is the quieter of the two. */
-.count-code {
-  padding-left: 0.5rem;
-  border-left: 1px solid rgba(104, 120, 140, 0.3);
-  color: #6b788c;
   font-weight: 650;
   letter-spacing: 0.02em;
 }

@@ -449,6 +449,78 @@ export class SharedWorld {
    * Taking hold of a jelly is how you choose it.
    */
   private readonly chosenByClient = new Map<string, string>();
+  private readonly seedRooms = new Map<string, { key: string; inside: Map<string, number[]> }>();
+
+  /** The local trial asks the server to keep physical travel inside its room. */
+  setSeedRoom(token: string, key: string | null): boolean {
+    if (key === null) { this.seedRooms.delete(token); return true; }
+    const bodyId = this.chosenBody(token);
+    if (!bodyId) return false;
+    const particles = this.session.simulation.world.getBodyParticles(bodyId);
+    if (this.partition.keyOf(centreOf(particles)) !== key) return false;
+    if (this.seedRooms.get(token)?.key !== key) {
+      this.seedRooms.set(token, { key, inside: new Map([[bodyId,
+        particles.flatMap((p) => [p.position.x, p.position.y, p.position.z])]]) });
+    }
+    return true;
+  }
+
+  private holdSeedRooms(): void {
+    const world = this.session.simulation.world;
+    for (const [token, room] of this.seedRooms) {
+      for (const [id, owner] of this.ownerByBody) {
+        if (owner !== token) continue;
+        const particles = world.getBodyParticles(id);
+        if (!particles.length) continue;
+        if (this.partition.keyOf(centreOf(particles)) === room.key) {
+          room.inside.set(id, particles.flatMap((p) => [p.position.x, p.position.y, p.position.z]));
+          continue;
+        }
+        const last = room.inside.get(id);
+        if (!last || last.length !== particles.length * 3) continue;
+        this.restedBodies.delete(id);
+        particles.forEach((p, i) => {
+          p.position.set(last[i * 3], last[i * 3 + 1], last[i * 3 + 2]);
+          p.previousPosition.copy(p.position);
+          p.velocity.set(0, 0, 0);
+        });
+      }
+    }
+  }
+  private readonly restedBodies = new Map<string, { until: number; positions: number[] }>();
+
+  /** Short owner-requested rest, refreshed while a seed is being awakened. */
+  rest(token: string): boolean {
+    const id = this.chosenBody(token);
+    if (!id) return false;
+    const particles = this.session.simulation.world.getBodyParticles(id);
+    if (!particles.length) return false;
+    const held = this.restedBodies.get(id);
+    this.restedBodies.set(id, { until: this.now() + 250,
+      positions: held && held.until > this.now() ? held.positions
+        : particles.flatMap((p) => [p.position.x, p.position.y, p.position.z]) });
+    for (const p of particles) {
+      p.velocity.set(0, 0, 0);
+      p.previousPosition.copy(p.position);
+    }
+    return true;
+  }
+
+  private holdRestingBodies(): void {
+    const world = this.session.simulation.world;
+    for (const [id, held] of this.restedBodies) {
+      const particles = world.getBodyParticles(id);
+      if (held.until <= this.now() || particles.length * 3 !== held.positions.length) {
+        this.restedBodies.delete(id);
+        continue;
+      }
+      particles.forEach((p, i) => {
+        p.position.set(held.positions[i * 3], held.positions[i * 3 + 1], held.positions[i * 3 + 2]);
+        p.previousPosition.copy(p.position);
+        p.velocity.set(0, 0, 0);
+      });
+    }
+  }
   /**
    * Which test is laid out on the floor, or null for a room playing as
    * usual. While it is set the rooms do not stock: see `layTest`.
@@ -888,6 +960,7 @@ export class SharedWorld {
 
   /** Removes the jellies this token owns. Returns how many went. */
   removeJellies(token: string): number {
+    this.seedRooms.delete(token);
     this.endGrab(token);
     // Nothing of this client's is left to protect from its own late messages.
     this.endedDrags.delete(token);
@@ -961,6 +1034,7 @@ export class SharedWorld {
   jump(token: string): boolean {
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return false;
+    this.restedBodies.delete(bodyId);
 
     const world = this.session.simulation.world;
     const particles = world.getBodyParticles(bodyId);
@@ -1012,6 +1086,7 @@ export class SharedWorld {
 
     const length = Math.hypot(x, z);
     if (length === 0) return false;
+    this.restedBodies.delete(bodyId);
 
     // A direction, whatever was sent: the strength is not the caller's to pick.
     // Speed is bought a step at a time, and it is the client's rather than
@@ -1149,9 +1224,12 @@ export class SharedWorld {
 
     const bodyId = this.chosenBody(token);
     if (bodyId === null) return false;
+    this.restedBodies.delete(bodyId);
 
     const room = this.rooms.ofCode(code);
     if (!room) return false;
+    const seedRoom = this.seedRooms.get(token);
+    if (seedRoom && seedRoom.key !== room.key) return false;
 
     const middle = this.partition.centreOf(room.key);
 
@@ -1508,6 +1586,7 @@ export class SharedWorld {
       }
     }
     if (bodyId === undefined) return false;
+    this.restedBodies.delete(bodyId);
 
     this.endGrab(token);
 
@@ -1588,6 +1667,8 @@ export class SharedWorld {
 
   /** Starts the room over. Everything owned is released with it. */
   reset(): void {
+    this.seedRooms.clear();
+    this.restedBodies.clear();
     this.grabs.clear();
     this.colorByBody.clear();
     this.growth.clear();
@@ -1880,6 +1961,8 @@ export class SharedWorld {
       this.step++;
       this.growth.advance(this.session.simulation.world, dt, DEMO_BODY_COLLISION_RADIUS);
       this.holdWalkersDown();
+      this.holdRestingBodies();
+      this.holdSeedRooms();
     });
     this.stepMs = this.session.lastStepMs;
 

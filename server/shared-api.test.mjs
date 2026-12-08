@@ -57,6 +57,22 @@ function cookieOf(response) {
   return header.split(";")[0];
 }
 
+it("rests only the connected owner's jelly and requires the rest action header", async () => {
+  const base = await start();
+  const events = await fetch(`${base}/api/shared/events`);
+  const cookie = cookieOf(events);
+  const reader = events.body.getReader();
+  await readSnapshot(reader, (s) => s.you !== undefined);
+  const rest = (headers) => fetch(`${base}/api/shared/rest`, { method: "POST", headers });
+  expect((await rest({ cookie, "x-jelly-action": "rest" })).status).toBe(409);
+  await fetch(`${base}/api/shared/jelly`, {
+    method: "POST", headers: { cookie, "x-jelly-action": "jelly" },
+  });
+  expect((await rest({ cookie })).status).toBe(403);
+  expect((await rest({ cookie, "x-jelly-action": "rest" })).status).toBe(204);
+  await reader.cancel();
+});
+
 it("streams one world to two clients and tells each only its own number", async () => {
   const base = await start();
 

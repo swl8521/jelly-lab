@@ -1,0 +1,46 @@
+.awakening-card {
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #352c32;
+  box-shadow: 0 12px 40px rgba(61, 38, 49, 0.1);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  max-height: calc(100dvh - 134px - env(safe-area-inset-top));
+  overflow-y: auto;
+}
+.awakening-eyebrow { color: #a44c70; font-size: 11px; letter-spacing: 0.1em; }
+.awakening-card h2 { margin: 9px 0; font-size: 20px; line-height: 1.4; }
+.awakening-card p { font-size: 13px; line-height: 1.7; margin: 8px 0; }
+.awakening-seeds { display: flex; align-items: center; gap: 14px; margin: 16px 0; }
+.awakening-seeds span { color: #d7cbd3; font-size: 26px; }
+.awakening-seeds .is-awake { color: #a84269; text-shadow: 0 0 12px #f4cadb; }
+.awakening-seeds strong { margin-left: auto; font-size: 13px; }
+.awakening-card progress { width: 100%; height: 6px; accent-color: #a84269; }
+.awakening-card .awakening-hint { color: #766b73; font-size: 12px; }
+.awakening-card button { border: 1px solid #e7e1e5; border-radius: 8px; padding: 7px 12px; background: white; color: #77334e; cursor: pointer; }
+.awakening-card small { display: block; margin-top: 12px; color: #766b73; font-size: 10px; line-height: 1.6; }
+.awakening-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.awakening-reward { border-top: 1px solid #e7e1e5; margin: 14px 0; padding-top: 14px; }
+.awakening-reward strong { color: #923359; font-size: 13px; }
+.awakening-card blockquote { margin: 12px 0; padding-left: 10px; border-left: 2px solid #bb557d; font-size: 13px; line-height: 1.7; color: #77334e; }
+.awakening-travel { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; font-size: 12px; color: #923359; }
+.awakening-card button:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 600px) {
+  .awakening-card { padding: 14px; border-radius: 16px; }
+  .awakening-card h2 { font-size: 17px; }
+  .awakening-card p { font-size: 12px; }
+}
+
+.awakening-card button:hover:not(:disabled) { background: #fbf2f6; border-color: #bb557d; }
+.awakening-card button:focus-visible { outline: 3px solid #77334e; outline-offset: 2px; }
+
+.awakening-items { margin: 14px 0; font-size: 11px; color: #766b73; }
+.awakening-items summary { cursor: pointer; color: #923359; }
+.awakening-items ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.9; }

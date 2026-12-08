@@ -13,6 +13,15 @@ const surface = [
 ];
 
 describe("the shape a jelly is drawn as", () => {
+  it("draws the Moon as a complete sphere including its lower half", () => {
+    for (const at of surface) {
+      const to = shapedVertex("moon", at.x, at.y, at.z);
+      expect(Math.hypot(to.x, to.y, to.z)).toBeCloseTo(BALL_RADIUS, 10);
+      expect(to).toEqual(shapedVertex("ball", at.x, at.y, at.z));
+    }
+    expect(shapedVertex("moon", 0, 0.5, 0)).toEqual({ x: 0, y: 0.5, z: 0 });
+    expect(shapedVertex("moon", 0, -0.5, 0)).toEqual({ x: 0, y: -0.5, z: 0 });
+  });
   it("leaves the box alone", () => {
     for (const at of surface) expect(shapedVertex("box", at.x, at.y, at.z)).toEqual(at);
   });
@@ -71,12 +80,12 @@ describe("remembering the shape", () => {
     };
   }
 
-  it("is the box for somebody who has never said", () => {
-    expect(readShapePreference(store())).toBe("box");
+  it("starts with the Moon sphere", () => {
+    expect(readShapePreference(store())).toBe("moon");
   });
 
   it("comes back as it was left", () => {
-    for (const shape of ["ball", "box"] as JellyShape[]) {
+    for (const shape of ["moon", "ball", "box"] as JellyShape[]) {
       const kept = store();
 
       writeShapePreference(shape, kept);
@@ -92,7 +101,7 @@ describe("remembering the shape", () => {
       setItem() { throw new Error("denied"); },
     };
 
-    expect(readShapePreference(broken)).toBe("box");
+    expect(readShapePreference(broken)).toBe("moon");
     expect(() => writeShapePreference("ball", broken)).not.toThrow();
   });
 });

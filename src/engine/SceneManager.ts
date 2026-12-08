@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FrameProfile } from "./FrameProfile";
+import { AwakeningTrial, type AwakeningView } from "../objects/AwakeningTrial";
 import { Vector3 } from "../physics/math/Vector3";
 import { SnapshotBuffer } from "../shared/SnapshotBuffer";
 import type { SharedBodySnapshot, SharedSnapshot } from "../shared/SharedWorld";
@@ -16,6 +17,7 @@ import { JellyNames } from "../objects/JellyNames";
 import type { EatenMorsel } from "../shared/eaten";
 import { RoundGround, basisAt } from "./RoundGround";
 import { HoldWalk } from "../interaction/HoldWalk";
+import { AutoWalk } from "../interaction/AutoWalk";
 import { groundHit, walkPush } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
@@ -101,6 +103,47 @@ const ROOM_CEILING = 16;
 const ROOM_RELIEF = 12;
 
 export class SceneManager {
+  private awakening: AwakeningTrial | null = null;
+  private trialRoom = "";
+  private readonly autoWalk = new AutoWalk();
+  private seedPress: { id: number; x: number; y: number; at: number; target: THREE.Vector3 } | null = null;
+  private lastSharedAt = 0;
+
+  cancelAutoWalk(): void {
+    this.autoWalk.cancel();
+    if (this.awakening) this.awakening.moving = false;
+  }
+
+  toggleSeedAdornment(): void { this.awakening?.toggleAdornment(); }
+  shouldRestAtSeed(): boolean {
+    return this.awakening?.shouldRest === true && !document.hidden
+      && performance.now() - this.lastSharedAt < 1000;
+  }
+
+  private pickSeedAt(x: number, y: number): THREE.Vector3 | null {
+    if (!this.awakening) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pickPointer.set((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
+    this.pickRaycaster.setFromCamera(this.pickPointer, this.camera);
+    return this.awakening.pick(this.pickRaycaster);
+  }
+
+  enableAwakeningTrial(report: (view: AwakeningView) => void): void {
+    this.awakening = new AwakeningTrial(
+      (x, y, z) => this.roundGround?.radiusAt(x, y, z) ?? MOON_SPHERE_RADIUS, (view) => {
+        if (view.roomKey !== this.trialRoom) {
+          this.trialRoom = view.roomKey;
+          this.cancelAutoWalk();
+        }
+        report(view);
+      },
+    );
+    this.scene.add(this.awakening.group);
+    this.pieceVisualizer.mesh.visible = false;
+  }
+
+  resetAwakeningTrial(): void { this.cancelAutoWalk(); this.awakening?.reset(); }
+
   private soundWorld = "";
   private sharedBuffer: SnapshotBuffer | null = null;
   private sharedOwners = "";
@@ -152,6 +195,9 @@ export class SceneManager {
     this.attachPointer();
   }
   receiveSharedSnapshot(snapshot: SharedSnapshot): void {
+    this.lastSharedAt = performance.now();
+    this.awakening?.receive(snapshot);
+    if (this.awakening) this.pointerInteraction.setEnabled(this.pointerAllowed && !this.awakening.shouldRest);
     // A server from before the size was sent means the arena, which is what
     // this starts as.
     if (snapshot.halfExtent !== undefined) this.setWorldHalfExtent(snapshot.halfExtent);
@@ -572,6 +618,7 @@ export class SceneManager {
 
   private readonly onVisibilityChange = (): void => {
     this.resetSound();
+    if (document.hidden) this.onWalkOff();
     this.session.setSuspended(document.hidden);
     this.previousTime = null;
     this.pointerInteraction.setEnabled(this.pointerAllowed);
@@ -1045,6 +1092,7 @@ export class SceneManager {
 
       this.listenToJellies(deltaTime);
       this.noteLabels.update(deltaTime);
+      this.awakening?.animate(time / 1000);
       // Every frame, not every quarter second: "in the middle of the screen"
       // is a thing you see, and a jelly that catches up four times a second
       // reads as a stutter rather than as a camera.
@@ -1072,6 +1120,7 @@ export class SceneManager {
 
   dispose(): void {
     this.stop();
+    this.awakening?.dispose();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
 
     this.setWalkEnabled(false);
@@ -1407,7 +1456,7 @@ export class SceneManager {
     if (enabled) {
       canvas.addEventListener("pointerdown", this.onWalkDown);
       canvas.addEventListener("pointermove", this.onWalkMove);
-      canvas.addEventListener("pointerup", this.onWalkUp);
+      window.addEventListener("pointerup", this.onWalkUp);
       canvas.addEventListener("pointercancel", this.onWalkUp);
       window.addEventListener("blur", this.onWalkOff);
       return;
@@ -1415,7 +1464,7 @@ export class SceneManager {
 
     canvas.removeEventListener("pointerdown", this.onWalkDown);
     canvas.removeEventListener("pointermove", this.onWalkMove);
-    canvas.removeEventListener("pointerup", this.onWalkUp);
+    window.removeEventListener("pointerup", this.onWalkUp);
     canvas.removeEventListener("pointercancel", this.onWalkUp);
     window.removeEventListener("blur", this.onWalkOff);
     this.onWalkOff();
@@ -1423,10 +1472,17 @@ export class SceneManager {
 
   private readonly onWalkDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
+    this.cancelAutoWalk();
+    const alreadyPressed = this.seedPress !== null;
+    this.seedPress = null;
+    const seed = !alreadyPressed && event.isPrimary !== false ? this.pickSeedAt(event.clientX, event.clientY) : null;
+    if (seed) this.seedPress = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      at: performance.now(), target: seed };
     // A jelly under the pointer is something to take hold of, not a place to
     // walk to. Somebody else's counts: pulling theirs is refused by the room,
     // but it is still what the press was aimed at.
     if (this.pickJellyAt(event.clientX, event.clientY) !== null) {
+      this.seedPress = null;
       this.holdWalk.release();
       return;
     }
@@ -1435,15 +1491,29 @@ export class SceneManager {
   };
 
   private readonly onWalkMove = (event: PointerEvent): void => {
+    if (this.seedPress && Math.hypot(event.clientX - this.seedPress.x, event.clientY - this.seedPress.y) > 12) {
+      this.seedPress = null;
+    }
     this.holdWalk.move(event.pointerId, event.clientX, event.clientY, performance.now());
   };
 
   private readonly onWalkUp = (event: PointerEvent): void => {
+    const press = this.seedPress;
+    if (press?.id === event.pointerId) {
+      if (event.type === "pointerup" && performance.now() - press.at < 320
+        && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 12) {
+        this.autoWalk.start(press.target, performance.now());
+        if (this.awakening) this.awakening.moving = true;
+      }
+      this.seedPress = null;
+    }
     this.holdWalk.up(event.pointerId);
     this.controls.enableRotate = true;
   };
 
   private readonly onWalkOff = (): void => {
+    this.seedPress = null;
+    this.cancelAutoWalk();
     this.holdWalk.release();
     this.controls.enableRotate = true;
   };
@@ -1465,7 +1535,17 @@ export class SceneManager {
 
     const aim = this.holdWalk.aimAt(performance.now());
     this.controls.enableRotate = aim === null;
-    if (!aim) return null;
+    if (!aim) {
+      const mine = this.getOwnCentre();
+      if (!mine || performance.now() - this.lastSharedAt > 1000 || document.hidden) {
+        this.cancelAutoWalk();
+        return null;
+      }
+      const push = this.autoWalk.push(mine, performance.now());
+      if (this.awakening) this.awakening.moving = this.autoWalk.active;
+      return push;
+    }
+    this.cancelAutoWalk();
 
     const mine = this.getOwnCentre();
     const ground = this.roundGround;

@@ -93,6 +93,8 @@ export function createSharedApi(
     /** Turns this client's jelly into a blob, or back. Optional, as above. */
     setForm?(token: string, form: "jelly" | "blob"): boolean;
     goTo?(token: string, code: string): boolean;
+    rest?(token: string): boolean;
+    setSeedRoom?(token: string, key: string | null): boolean;
     /**
      * Where this client's jelly is. All three coordinates: the page points
      * its camera at it, and on a ball no pair of them says where that is.
