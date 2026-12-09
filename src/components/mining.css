@@ -37,3 +37,8 @@
   .mining-panel { display: none; top: calc(max(12px, env(safe-area-inset-top)) + 50px); max-height: calc(100dvh - 185px - env(safe-area-inset-top)); }
   .mining-panel.is-open { display: block; }
 }
+
+.mining-feedback { display: flex; gap: 8px; margin-top: 10px; }
+.mining-feedback button { padding: 9px 4px; background: #f4e5ec; border-color: #e5d9df; color: #775765; font-size: 11px; }
+.mining-feedback button[aria-pressed="false"] { background: transparent; color: #94858d; }
+

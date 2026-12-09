@@ -4,6 +4,8 @@ import { buyHold, harvest, HOLD_COST, MINING_KEY, readMiningSave, type MiningSav
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
 import { MineralInventory } from "./MineralInventory";
+import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
+import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import "./mining.css";
 
 function load() {
@@ -14,6 +16,9 @@ function load() {
 export default function MiningViewer() {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<MiningScene | null>(null);
+  const feedback = useRef<MiningFeedback | null>(null);
+  const [sound, setSound] = useState(readSoundPreference);
+  const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
   const [inventory, setInventory] = useState(false);
@@ -32,12 +37,18 @@ export default function MiningViewer() {
 
   useEffect(() => {
     if (!host.current) return;
+    const effects = new MiningFeedback();
+    effects.setSound(readSoundPreference());
+    effects.setVibration(readMiningVibration());
+    feedback.current = effects;
     let manager: MiningScene | undefined;
     const start = requestAnimationFrame(() => {
       try {
         manager = new MiningScene(host.current!, () => current.current, (id) => {
           const next = harvest(current.current, id);
+          if (next === current.current) return;
           persist(next); setGained(value => value + 1);
+          effects.play();
         }, (key, count) => { setPlace({ key, count }); setReady(true); },
           () => setError("지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요."));
         scene.current = manager;
@@ -45,7 +56,10 @@ export default function MiningViewer() {
         setError("3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.");
       }
     });
-    return () => { cancelAnimationFrame(start); manager?.dispose(); scene.current = null; };
+    return () => {
+      cancelAnimationFrame(start); manager?.dispose(); scene.current = null;
+      effects.dispose(); feedback.current = null;
+    };
   }, []);
 
   useEffect(() => { scene.current?.setBlocked(inventory); }, [inventory]);
@@ -81,6 +95,14 @@ export default function MiningViewer() {
         {!save.hold && <small>{save.rocks < HOLD_COST ? `${HOLD_COST - save.rocks}개 더 모으면 열려요` : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
       </div>
       <button className="mining-bag" onClick={() => setInventory(true)}>인벤토리</button>
+      <div className="mining-feedback" aria-label="채집 효과 설정">
+        <button aria-pressed={sound} onClick={() => {
+          const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
+        }}>소리 {sound ? "켜짐" : "꺼짐"}</button>
+        <button aria-pressed={vibration} onClick={() => {
+          const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
+        }}>진동 {vibration ? "켜짐" : "꺼짐"}</button>
+      </div>
     </section>
     <div className="mining-location"><span>탐색 구역 {place.key || "준비 중"}</span><span>주변 돌멩이 {place.count}개</span></div>
     <div className="mining-help mining-help-desktop"><span>돌멩이 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
