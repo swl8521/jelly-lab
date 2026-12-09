@@ -27,7 +27,7 @@
 .inventory-heading button { display: grid; place-items: center; width: 32px; height: 32px; padding: 7px; border: 1px solid #e7e1e5; border-radius: 10px; color: #766b73; background: white; cursor: pointer; }
 .inventory-heading button svg { width: 16px; height: 16px; }
 .inventory-heading button:hover { color: #923359; background: #fbf2f6; }
-.inventory-heading button:focus-visible { outline: 3px solid #a84269; outline-offset: 2px; }
+.inventory-heading button:focus { outline: none; }
 .inventory-summary { margin: 16px 0; font-size: 12px; font-weight: 600; }
 .inventory-summary span { color: #8b7d86; font-weight: 400; }
 .inventory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; }

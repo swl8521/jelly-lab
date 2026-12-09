@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import type { AwakeningView } from "../objects/AwakeningTrial";
-import { SEED_REWARDS, SEED_CHAPTER_KEY, readConquestBook } from "../shared/awakening";
+import { SEED_CHAPTER_KEY, readConquestBook } from "../shared/awakening";
 import { MineralInventory } from "./MineralInventory";
 import { MINERAL_INVENTORY_EVENT, readMineralInventory } from "../shared/lunarMinerals";
 import "./awakening.css";
@@ -711,8 +711,6 @@ export default function SharedViewer() {
    * loaded.
    */
   const scene = useRef<SceneManager | null>(null);
-  const seedRoomReady = useRef(!AWAKENING_TRIAL);
-  const seedRoomRequests = useRef<Promise<void>>(Promise.resolve());
   const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
   /**
    * Whether the room has let go of this client for sending nothing.
@@ -947,8 +945,6 @@ export default function SharedViewer() {
     manager.setWalkEnabled(true);
 
     const shoving = window.setInterval(() => {
-      if (AWAKENING_TRIAL && !seedRoomReady.current) return;
-      if (inventoryOpenRef.current) { held.clear(); manager.cancelAutoWalk(); }
       let sideways = 0;
       let forward = 0;
       for (const code of held) {
@@ -968,7 +964,6 @@ export default function SharedViewer() {
         }).catch(() => { });
         return;
       }
-      if (inventoryOpenRef.current) return;
       const walk = manager.getWalkPush();
       let way: { x: number; z: number } | null = null;
 
@@ -1040,12 +1035,7 @@ export default function SharedViewer() {
     const connection = connectShared({
       onSnapshot: (data) => {
         manager.receiveSharedSnapshot(data);
-        if (!AWAKENING_TRIAL && data.you !== undefined) {
-          void fetch("/api/shared/seed-room", {
-            method: "POST", headers: { "x-jelly-action": "seed-room", "content-type": "application/json" },
-            body: JSON.stringify({ key: null }),
-          }).catch(() => {});
-        }
+
 
         // Every morsel carries a key of a piano, and eating it sounds that
         // key. Several eaten on one frame sound together, which is the whole
@@ -1231,29 +1221,6 @@ export default function SharedViewer() {
    * visit: if their jelly goes - eaten into somebody else's, or let go for
    * sitting still - the page does not quietly put another one down.
    */
-  const seedRoomKey = AWAKENING_TRIAL && awakening && !awakening.complete ? awakening.roomKey : null;
-  const hasSeedRoom = awakening !== null;
-  const seedRoomEpoch = awakening?.epoch;
-  useEffect(() => {
-    if (!AWAKENING_TRIAL || !hasSeedRoom) return;
-    let left = false;
-    let retry: number | undefined;
-    seedRoomReady.current = false;
-    const sync = () => {
-      seedRoomRequests.current = seedRoomRequests.current.catch(() => {}).then(async () => {
-        if (left) return;
-        const response = await fetch("/api/shared/seed-room", {
-          method: "POST", headers: { "x-jelly-action": "seed-room", "content-type": "application/json" },
-          body: JSON.stringify({ key: seedRoomKey }),
-        });
-        if (!response.ok) throw new Error("seed room not ready");
-        if (!left) seedRoomReady.current = true;
-      }).catch(() => { if (!left) retry = window.setTimeout(sync, 500); });
-    };
-    sync();
-    return () => { left = true; window.clearTimeout(retry); };
-  }, [seedRoomKey, hasSeedRoom, seedRoomEpoch]);
-
   useEffect(() => {
     if (!connected || mine || asked.current) return;
     // Not before the room has been told who this is: a returning player's
@@ -1294,7 +1261,7 @@ export default function SharedViewer() {
       // One line. It said four things in three sentences and sat over the
       // room while it did; what a player needs on arrival is which keys
       // move them (the user asked for it cut down to this).
-      setNotice("이동 : 바닥을 꾹 누르기, 방향키, WASD\n점프 : 스페이스");
+      setNotice("이동 : 바닥 클릭, 방향키, WASD\n점프 : 스페이스");
       return;
     }
 
@@ -1371,10 +1338,6 @@ export default function SharedViewer() {
    * afresh every render would rebuild it with every snapshot the room sends.
    */
   const goTo = useCallback(async (code: string) => {
-    if (AWAKENING_TRIAL && !awakening?.complete) {
-      setError("이 방의 점령지를 모두 점령하면 다른 방으로 이동할 수 있어요.");
-      return;
-    }
     setError("");
     scene.current?.cancelAutoWalk();
     sentAt.when = Date.now();
@@ -1391,7 +1354,7 @@ export default function SharedViewer() {
         setError(`${code} 방으로 갈 수 없어요. 코드가 맞는지, 그 방에 설 자리가 있는지 확인해 주세요.`);
       }
     } catch { setError("서버에 연결할 수 없습니다."); }
-  }, [awakening?.complete]);
+  }, []);
 
   /** Fixed identities, so the menu is not rebuilt with every message. */
   const closeColors = useCallback(() => setColorMenu(null), []);
@@ -1444,7 +1407,6 @@ export default function SharedViewer() {
     inventoryOpenRef.current = next;
     setInventoryOpen(next);
     if (next) {
-      scene.current?.cancelAutoWalk();
       setWalletOpen(false); setVisitedOpen(false); setMeOpen(false);
       setTestOpen(false); setColorMenu(null);
     }
@@ -1906,41 +1868,24 @@ export default function SharedViewer() {
       <p className="hud-badge room-code-badge" aria-label={room?.code ? `방 코드 ${room.code}` : "방 연결 중"}>
         {room?.code ? `#${room.code}` : "방 연결 중"}
       </p>
-      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="달 광물 탐사">
-        <span className="awakening-eyebrow">달 탐험 · 방 점령</span>
-        <h2>{awakening?.complete ? "이 방을 해금했어요" : "달 광물 탐사"}</h2>
-        <p>{awakening?.complete
-          ? "장식 하나를 받았어요. 이제 다른 방으로 탐험을 이어갈 수 있어요."
-          : `이 방의 점령지는 ${awakening?.total ?? "…"}곳이에요. 광물을 눌러 다가간 뒤 중앙에서 3초 머물러 주세요.`}</p>
+      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="달 돌멩이 탐색">
+        <span className="awakening-eyebrow">달 탐험</span>
+        <h2>{awakening?.complete ? "이 방의 돌멩이를 모두 모았어요" : "달 돌멩이 탐색"}</h2>
         <div className="awakening-seeds" aria-label={`${awakening?.awake ?? 0} / ${awakening?.total ?? 0} 점령`}>
           {Array.from({ length: awakening?.total ?? 0 }, (_, index) => index + 1).map((i) => <span key={i} className={awakening?.captured.includes(i) ? "is-awake" : ""}>{i}</span>)}
           <strong>{awakening?.awake ?? 0} / {awakening?.total ?? "…"}</strong>
         </div>
         {awakening && <p className="awakening-hint">{awakening.minerals.map((name, index) => `${index + 1} ${name}`).join(" · ")}</p>}
-        {!awakening?.complete && <p className="awakening-hint">이 방을 모두 점령해야 다른 방으로 나갈 수 있어요. 순서에 상관없이 해금 시 장식 1개를 무작위로 받아요.</p>}
         {awakening && !awakening.complete && <>
-          <progress max="100" value={awakening.charge} aria-label="광물 점령" />
-          <p className="awakening-hint">{awakening.charge > 0 ? `조사하는 중 · ${awakening.charge}%` : `다음 광물까지 약 ${awakening.distance}걸음`}</p>
+          <progress max="100" value={awakening.charge} aria-label="돌멩이 점령" />
+          <p className="awakening-hint">{awakening.charge > 0 ? `조사하는 중 · ${awakening.charge}%` : `다음 돌멩이까지 약 ${awakening.distance}걸음`}</p>
         </>}
-        {awakening?.moving && <div className="awakening-travel" role="status">
-          광물로 걸어가는 중
-          <button type="button" onClick={() => scene.current?.cancelAutoWalk()}>이동 멈추기</button>
-        </div>}
-        {awakening?.complete && <div className="awakening-reward">
-          <strong>{awakening.reward} 획득 · 방 이동 해금</strong>
-          <div className="awakening-actions">
-            <button type="button" onClick={() => scene.current?.toggleSeedAdornment()}>
-              {awakening.wearing ? "장식 벗기" : "장식 쓰기"}
-            </button>
-            <button type="button" disabled={!awakening.returnCode || !connected || !mine}
-              onClick={() => { if (awakening.returnCode) goToRoom(awakening.returnCode); }}>이 방으로 귀환</button>
+        {
+          awakening?.moving && <div className="awakening-travel" role="status">
+            돌멩이로 걸어가는 중
+            <button type="button" onClick={() => scene.current?.cancelAutoWalk()}>이동 멈추기</button>
           </div>
-        </div>}
-        <details className="awakening-items">
-          <summary>무작위 장식 · 수집 {awakening?.collected ?? 0} / {SEED_REWARDS.length}</summary>
-          <ul>{SEED_REWARDS.map((reward) => <li key={reward.id}>{reward.name}</li>)}</ul>
-        </details>
-        <button type="button" onClick={() => { seedRoomReady.current = false; scene.current?.resetAwakeningTrial(); setAwakening(null); }}>이 방 다시 점령</button>
+        }
       </aside>}
     </div>
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
@@ -2194,7 +2139,7 @@ export default function SharedViewer() {
       total={visitedTotal}
       page={onPage}
       here={room?.code}
-      canGo={connected && mine && (!AWAKENING_TRIAL || awakening?.complete === true)}
+      canGo={connected && mine}
       open={visitedOpen}
       onPage={setVisitedPage}
       onGo={goToRoom}

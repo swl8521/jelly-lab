@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from "react";
+import { MiningScene } from "../engine/MiningScene";
+import { buyHold, harvest, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
+import { SEED_CHAPTER_KEY } from "../shared/awakening";
+import { MAP_CREDIT } from "../world/moon";
+import { MineralInventory } from "./MineralInventory";
+import "./mining.css";
+
+function load() {
+  try { return readMiningSave(localStorage.getItem(MINING_KEY), localStorage.getItem(SEED_CHAPTER_KEY)); }
+  catch { return readMiningSave(null); }
+}
+
+export default function MiningViewer() {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<MiningScene | null>(null);
+  const [save, setSave] = useState(load);
+  const current = useRef(save);
+  const [inventory, setInventory] = useState(false);
+  const [place, setPlace] = useState({ key: "", count: 0 });
+  const [error, setError] = useState("");
+  const [gained, setGained] = useState(0);
+  const [ready, setReady] = useState(false);
+
+  function persist(next: MiningSave) {
+    if (next === current.current) return;
+    current.current = next; setSave(next);
+    try { localStorage.setItem(MINING_KEY, JSON.stringify(next)); }
+    catch { setError("저장 공간을 사용할 수 없어 이번 수집은 새로고침 후 유지되지 않을 수 있어요."); }
+  }
+
+  useEffect(() => {
+    if (!host.current) return;
+    let manager: MiningScene | undefined;
+    const start = requestAnimationFrame(() => {
+      try {
+        manager = new MiningScene(host.current!, () => current.current, (id) => {
+          const next = harvest(current.current, id);
+          persist(next); setGained(value => value + 1);
+        }, (key, count) => { setPlace({ key, count }); setReady(true); },
+        () => setError("지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요."));
+        scene.current = manager;
+      } catch {
+        setError("3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.");
+      }
+    });
+    return () => { cancelAnimationFrame(start); manager?.dispose(); scene.current = null; };
+  }, []);
+
+  useEffect(() => { scene.current?.setBlocked(inventory); }, [inventory]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (event.code === "KeyI" && !event.repeat) { event.preventDefault(); setInventory(open => !open); }
+      if (event.code === "Escape") setInventory(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  return <main className="mining-app">
+    <div ref={host} className="mining-canvas" aria-label="마우스로 탐색하는 달 채집 화면" />
+    <section className="mining-panel" aria-labelledby="mining-title">
+      <p className="mining-eyebrow">MOON / EXPEDITION</p>
+      <h1 id="mining-title">달의 작은 수집가</h1>
+      <p className="mining-intro">마음 가는 곳을 둘러보고,<br />발견한 돌멩이를 모아 보세요.</p>
+      <div className="mining-balance"><span>돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
+      <p className="mining-total">지금까지 {save.lifetime.toLocaleString()}개 수집</p>
+      <div className="mining-upgrade">
+        <span className="mining-tag">{save.hold ? "업그레이드 완료" : "첫 번째 도구"}</span>
+        <h2>연속 채집</h2>
+        <p>{save.hold ? "돌멩이 위에서 누른 채 움직이면 연속으로 모아요." : "한 번씩 클릭하던 손길을, 누른 채 쓸어 담는 손길로."}</p>
+        <button disabled={save.hold || save.rocks < HOLD_COST} onClick={() => persist(buyHold(current.current))}>
+          {save.hold ? "사용 중 · 누른 채 채집" : `돌멩이 ${HOLD_COST}개로 업그레이드`}
+        </button>
+        {!save.hold && <small>{save.rocks < HOLD_COST ? `${HOLD_COST - save.rocks}개 더 모으면 열려요` : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
+      </div>
+      <button className="mining-bag" onClick={() => setInventory(true)}>인벤토리 <kbd>I</kbd></button>
+    </section>
+    <div className="mining-location"><span>탐색 구역 {place.key || "준비 중"}</span><span>주변 돌멩이 {place.count}개</span></div>
+    <div className="mining-help"><span>돌멩이 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
+    {!ready && !error && <p className="mining-message">달 표면을 준비하고 있어요…</p>}
+    {error && <p className="mining-message" role="alert">{error}</p>}
+    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">돌멩이 +1</span>}
+    <p className="mining-credit">{MAP_CREDIT}</p>
+    {inventory && <MineralInventory inventory={{ rock: save.rocks }} onClose={() => setInventory(false)} />}
+  </main>;
+}

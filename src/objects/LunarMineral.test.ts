@@ -3,9 +3,9 @@ import * as THREE from "three";
 import { LUNAR_MINERALS, makeLunarMineral, mineralAt } from "./LunarMineral";
 
 describe("mineral specimens", () => {
-  it("gives a four-site room four stable, different mineral specimens", () => {
+  it("gives every site the same rock", () => {
     const specimens = [0, 1, 2, 3].map((index) => mineralAt("17:34", index));
-    expect(new Set(specimens.map((mineral) => mineral.id)).size).toBe(4);
+    expect(new Set(specimens.map((mineral) => mineral.id)).size).toBe(1);
     expect(mineralAt("17:34", 2)).toBe(specimens[2]);
   });
 

@@ -26,8 +26,8 @@ export function MineralInventory({ inventory, onClose }: { inventory: Inventory;
         <div><p className="inventory-eyebrow">달에서 모은 표본</p><h2 id="inventory-title">인벤토리</h2></div>
         <button ref={close} type="button" onClick={onClose} aria-label="인벤토리 닫기"><CloseIcon /></button>
       </header>
-      <p className="inventory-summary" aria-live="polite" aria-atomic="true">광물 {total}개 <span>· {items.length} / {LUNAR_MINERALS.length}종</span></p>
-      <ul className="inventory-grid" aria-label="수집한 광물">
+      <p className="inventory-summary" aria-live="polite" aria-atomic="true">돌멩이 {total}개 <span>· {items.length} / {LUNAR_MINERALS.length}종</span></p>
+      <ul className="inventory-grid" aria-label="수집한 돌멩이">
         {Array.from({ length: Math.max(12, Math.ceil(items.length / 4) * 4) }, (_, index) => {
           const mineral = items[index];
           return mineral ? <li className="inventory-slot" key={mineral.id}
@@ -38,8 +38,8 @@ export function MineralInventory({ inventory, onClose }: { inventory: Inventory;
           </li> : <li className="inventory-slot is-empty" key={`empty-${index}`} aria-hidden="true" />;
         })}
       </ul>
-      {total === 0 && <p className="inventory-empty">아직 수집한 광물이 없어요.<br />광물 조사를 끝내면 이곳에 표본이 쌓여요.</p>}
-      <footer className="inventory-footer"><span>같은 광물은 한 칸에 모아 담아요</span><span><kbd>I</kbd> 열기 / 닫기</span></footer>
+      {total === 0 && <p className="inventory-empty">아직 수집한 돌멩이가 없어요.<br />돌멩이를 채집하면 이곳에 표본이 쌓여요.</p>}
+      <footer className="inventory-footer"><span>같은 돌멩이는 한 칸에 모아 담아요</span><span><kbd>I</kbd> 열기 / 닫기</span></footer>
     </section>
   </div>;
 }

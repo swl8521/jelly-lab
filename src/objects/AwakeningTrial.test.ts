@@ -87,7 +87,8 @@ describe("capturing rooms", () => {
     const fill = trial.group.children[3].getObjectByName("investigation-fill") as THREE.Mesh;
     const fillGeometry = fill.geometry;
     expect(fillGeometry.drawRange.count).toBe(0);
-    expect(new Set(view?.minerals).size).toBe(4);
+    expect((fill.material as THREE.MeshBasicMaterial).color.getHex()).not.toBe(0xd96b78);
+    expect(new Set(view?.minerals).size).toBe(1);
     // Click inside the circle, outside its tiny core.
     const outward = targets[0].clone().normalize();
     const across = new THREE.Vector3(0, 1, 0).cross(outward).normalize();
@@ -114,11 +115,12 @@ describe("capturing rooms", () => {
       expect(Object.values(displayedInventory as Record<string, number>).reduce((sum, count) => sum + count, 0))
         .toBe(specimens);
     }
+    expect((fill.material as THREE.MeshBasicMaterial).color.getHex()).toBe(0xd96b78);
     expect(fill.geometry).toBe(fillGeometry);
     expect(fillGeometry.drawRange.count).toBe(fillGeometry.index!.count);
     expect(view).toMatchObject({ awake: 4, total: 4, complete: true, reward: "달꽃 왕관", collected: 1 });
-    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
-    expect(displayedInventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
+    expect(view?.inventory).toEqual({ rock: 4 });
+    expect(displayedInventory).toEqual({ rock: 4 });
     expect(random).toHaveBeenCalledTimes(1);
     // No beacon or trail: exactly four sites and the wearable group.
     expect(trial.group.children).toHaveLength(5);
@@ -134,12 +136,14 @@ describe("capturing rooms", () => {
     const reroll = vi.fn(() => 0.99);
     const restored = new AwakeningTrial(() => 174, (next) => { view = next; }, reroll);
     restored.receive(snapshot);
+    const restoredFill = restored.group.children[0].getObjectByName("investigation-fill") as THREE.Mesh;
+    expect((restoredFill.material as THREE.MeshBasicMaterial).color.getHex()).toBe(0xd96b78);
     expect(view).toMatchObject({ complete: true, reward: "달꽃 왕관" });
     expect(reroll).not.toHaveBeenCalled();
-    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
+    expect(view?.inventory).toEqual({ rock: 4 });
     restored.reset(); restored.receive(snapshot);
     expect(view).toMatchObject({ awake: 0, complete: false, collected: 1 });
-    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
+    expect(view?.inventory).toEqual({ rock: 4 });
     expect(JSON.parse(held.get(SEED_CHAPTER_KEY)!).rooms[secondKey]).toBeDefined();
     expect(JSON.parse(held.get(SEED_ITEMS_KEY)!)).toEqual(["flower"]);
     restored.dispose();

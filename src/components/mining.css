@@ -1,0 +1,29 @@
+.mining-app { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: system-ui, "Malgun Gothic", sans-serif; color: #332f34; background: #080a10; }
+.mining-canvas { position: absolute; inset: 0; }
+.mining-canvas canvas { display: block; width: 100%; height: 100%; }
+.mining-panel { position: absolute; top: 24px; left: 24px; width: 278px; padding: 24px; border: 1px solid #fff9; border-radius: 24px; background: #fffaf4ed; box-shadow: 0 12px 48px #0002; backdrop-filter: blur(16px); max-height: calc(100dvh - 115px); overflow: auto; }
+.mining-eyebrow { font-size: 10px; letter-spacing: .2em; color: #927c87; margin: 0 0 12px; }
+.mining-panel h1 { font-size: 23px; margin: 0; letter-spacing: -.04em; }
+.mining-intro { font-size: 12px; color: #82777d; line-height: 1.8; margin: 12px 0 22px; }
+.mining-balance { display: flex; align-items: center; justify-content: space-between; }
+.mining-balance > span { font-size: 12px; }
+.mining-balance strong { font-size: 34px; font-weight: 600; letter-spacing: -.05em; }
+.mining-balance small { font-size: 12px; margin-left: 5px; font-weight: 400; }
+.mining-total { margin: 4px 0 22px; text-align: right; color: #95858d; font-size: 11px; }
+.mining-upgrade { border-top: 1px solid #e6dce0; padding-top: 20px; }
+.mining-tag { font-size: 10px; color: #ac5d7b; }
+.mining-upgrade h2 { font-size: 17px; margin: 7px 0; }
+.mining-upgrade p { font-size: 12px; line-height: 1.7; color: #82777d; }
+.mining-panel button { width: 100%; padding: 12px 8px; border: 1px solid #d9b8c5; border-radius: 12px; background: #a85173; color: white; font: inherit; font-size: 12px; cursor: pointer; }
+.mining-panel button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; cursor: default; }
+.mining-panel button:focus-visible { outline: 3px solid #cb8ba7; outline-offset: 3px; }
+.mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
+.mining-panel .mining-bag { margin-top: 20px; background: transparent; color: #775765; border-color: #e5d9df; display: flex; justify-content: space-between; }
+.mining-location { position: absolute; top: 24px; right: 24px; display: flex; gap: 16px; color: #eee6e4; font-size: 11px; padding: 12px 16px; background: #14151ab3; border: 1px solid #ffffff20; border-radius: 30px; }
+.mining-help { position: absolute; bottom: 35px; left: 50%; transform: translateX(-50%); display: flex; justify-content: center; gap: 18px; width: max-content; max-width: calc(100% - 24px); flex-wrap: wrap; border-radius: 14px; padding: 12px 20px; background: #16171cc9; color: #eee6e4; font-size: 11px; pointer-events: none; }
+.mining-credit { position: absolute; bottom: 5px; right: 12px; margin: 0; color: #c4c1c3; font-size: 9px; pointer-events: none; }
+.mining-message { position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%); border-radius: 12px; padding: 14px; color: white; background: #3d303c; max-width: 90%; }
+.mining-gain { position: absolute; top: 43%; left: 55%; pointer-events: none; color: #fff5e0; text-shadow: 0 2px 8px #000; font-size: 19px; animation: mining-gain .75s ease-out both; }
+@keyframes mining-gain { from { transform: translateY(10px); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mining-gain { animation-duration: .01s; } }
+@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-location { top: auto; bottom: 98px; right: 12px; gap: 8px; padding: 8px 12px; font-size: 10px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 30px; } .mining-balance strong { font-size: 28px; } }

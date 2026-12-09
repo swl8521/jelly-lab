@@ -94,8 +94,10 @@ describe("saved room progress", () => {
   });
   it("keeps inventory counts independent of reset room progress and rejects invalid counts", () => {
     expect(readConquestBook(JSON.stringify({ rooms: {}, inventory: { olivine: 7 }, wearing: true })).inventory)
-      .toEqual({ olivine: 7 });
+      .toEqual({ rock: 7 });
     expect(readMineralInventory({ olivine: -1, pyroxene: 0.5, plagioclase: "3", ilmenite: 2, unknown: 50 }))
-      .toEqual({ ilmenite: 2 });
+      .toEqual({ rock: 2 });
+    expect(readMineralInventory({ rock: 1, plagioclase: 2, pyroxene: 3, olivine: 4, ilmenite: 5 }))
+      .toEqual({ rock: 15 });
   });
 });

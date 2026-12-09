@@ -16,9 +16,9 @@ import { NoteLabels } from "../objects/NoteLabels";
 import { JellyNames } from "../objects/JellyNames";
 import type { EatenMorsel } from "../shared/eaten";
 import { RoundGround, basisAt } from "./RoundGround";
-import { HoldWalk } from "../interaction/HoldWalk";
+import { ClickWalk } from "../interaction/ClickWalk";
 import { AutoWalk } from "../interaction/AutoWalk";
-import { groundHit, walkPush } from "./walkTo";
+import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import { homePlace } from "../shared/partition";
@@ -106,7 +106,6 @@ export class SceneManager {
   private awakening: AwakeningTrial | null = null;
   private trialRoom = "";
   private readonly autoWalk = new AutoWalk();
-  private seedPress: { id: number; x: number; y: number; at: number; target: THREE.Vector3 } | null = null;
   private lastSharedAt = 0;
 
   cancelAutoWalk(): void {
@@ -410,7 +409,7 @@ export class SceneManager {
    * Press and hold the floor to walk that way. Only in a shared room: the
    * lab has no ground to cross and nothing that walks.
    */
-  private readonly holdWalk = new HoldWalk();
+  private readonly clickWalk = new ClickWalk();
   private walkAllowed = false;
   private readonly controls: OrbitControls;
   private readonly environmentTarget: THREE.WebGLRenderTarget;
@@ -734,7 +733,11 @@ export class SceneManager {
       this.physicsWorld,
       (isGrabbing, bodyId) => {
         this.controls.enabled = !isGrabbing;
-        if (isGrabbing) this.session.markManualInput();
+        if (isGrabbing) {
+          this.session.markManualInput();
+          this.cancelAutoWalk();
+          this.clickWalk.cancel();
+        }
 
         // Only the grabbed jelly stops being corrected. Correcting the others
         // is the whole point: they must not spin on the floor meanwhile.
@@ -1439,15 +1442,7 @@ export class SceneManager {
     return this.sharedOwnerByBody.get(bodyId) === this.sharedOwnerNumber;
   }
 
-  /**
-   * Turns press-and-hold-to-walk on, for a shared room.
-   *
-   * The handlers go on the canvas beside the ones that grab a jelly and the
-   * ones that turn the view, and they get on by minding what is under the
-   * pointer rather than by racing them: a press on a jelly is a grab and
-   * never a walk, and a press that moves before the hold is earned is the
-   * view being turned (`HoldWalk`).
-   */
+  /** Enable click-to-walk alongside jelly grabbing and camera dragging. */
   setWalkEnabled(enabled: boolean): void {
     if (enabled === this.walkAllowed) return;
     this.walkAllowed = enabled;
@@ -1473,97 +1468,56 @@ export class SceneManager {
   private readonly onWalkDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
     this.cancelAutoWalk();
-    const alreadyPressed = this.seedPress !== null;
-    this.seedPress = null;
-    const seed = !alreadyPressed && event.isPrimary !== false ? this.pickSeedAt(event.clientX, event.clientY) : null;
-    if (seed) this.seedPress = { id: event.pointerId, x: event.clientX, y: event.clientY,
-      at: performance.now(), target: seed };
-    // A jelly under the pointer is something to take hold of, not a place to
-    // walk to. Somebody else's counts: pulling theirs is refused by the room,
-    // but it is still what the press was aimed at.
-    if (this.pickJellyAt(event.clientX, event.clientY) !== null) {
-      this.seedPress = null;
-      this.holdWalk.release();
-      return;
-    }
-
-    this.holdWalk.down(event.pointerId, event.clientX, event.clientY, performance.now());
+    this.clickWalk.down(event.pointerId, event.clientX, event.clientY, performance.now());
+    if (this.pickJellyAt(event.clientX, event.clientY) !== null) this.clickWalk.cancel();
   };
 
   private readonly onWalkMove = (event: PointerEvent): void => {
-    if (this.seedPress && Math.hypot(event.clientX - this.seedPress.x, event.clientY - this.seedPress.y) > 12) {
-      this.seedPress = null;
-    }
-    this.holdWalk.move(event.pointerId, event.clientX, event.clientY, performance.now());
+    this.clickWalk.move(event.pointerId, event.clientX, event.clientY);
   };
 
   private readonly onWalkUp = (event: PointerEvent): void => {
-    const press = this.seedPress;
-    if (press?.id === event.pointerId) {
-      if (event.type === "pointerup" && performance.now() - press.at < 320
-        && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 12) {
-        this.autoWalk.start(press.target, performance.now());
-        if (this.awakening) this.awakening.moving = true;
-      }
-      this.seedPress = null;
+    if (event.type !== "pointerup") {
+      this.clickWalk.cancel();
+      return;
     }
-    this.holdWalk.up(event.pointerId);
-    this.controls.enableRotate = true;
+    const click = this.clickWalk.up(event.pointerId, event.clientX, event.clientY, performance.now());
+    if (!click) return;
+    const target = this.pickSeedAt(click.x, click.y) ?? this.pickGroundAt(click.x, click.y);
+    if (!target) return;
+    this.autoWalk.start(target, performance.now());
+    if (this.awakening) this.awakening.moving = true;
   };
 
   private readonly onWalkOff = (): void => {
-    this.seedPress = null;
+    this.clickWalk.cancel();
     this.cancelAutoWalk();
-    this.holdWalk.release();
     this.controls.enableRotate = true;
   };
 
-  /**
-   * Which way the held pointer is asking the jelly to walk, or null if
-   * nothing is.
-   *
-   * Worked out when asked rather than every frame: the page sends pushes
-   * twenty times a second, and the ground is solved for each one.
-   *
-   * It also takes the view's rotation away while a walk is on. The gesture
-   * and a one-finger turn of the camera are the same drag, and the hold is
-   * what tells them apart - so once it is a walk, the same finger moving
-   * must steer and not spin the room.
-   */
+  private pickGroundAt(x: number, y: number): THREE.Vector3 | null {
+    const ground = this.roundGround;
+    if (!ground) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pickPointer.set(((x - rect.left) / rect.width) * 2 - 1,
+      -((y - rect.top) / rect.height) * 2 + 1);
+    this.pickRaycaster.setFromCamera(this.pickPointer, this.camera);
+    const spot = groundHit(this.pickRaycaster.ray.origin, this.pickRaycaster.ray.direction,
+      (gx, gy, gz) => ground.radiusAt(gx, gy, gz));
+    return spot ? new THREE.Vector3(spot.x, spot.y, spot.z) : null;
+  }
+
+  /** Continue toward the clicked surface point until arrival or timeout. */
   getWalkPush(): { x: number; z: number } | null {
     if (!this.walkAllowed) return null;
-
-    const aim = this.holdWalk.aimAt(performance.now());
-    this.controls.enableRotate = aim === null;
-    if (!aim) {
-      const mine = this.getOwnCentre();
-      if (!mine || performance.now() - this.lastSharedAt > 1000 || document.hidden) {
-        this.cancelAutoWalk();
-        return null;
-      }
-      const push = this.autoWalk.push(mine, performance.now());
-      if (this.awakening) this.awakening.moving = this.autoWalk.active;
-      return push;
-    }
-    this.cancelAutoWalk();
-
     const mine = this.getOwnCentre();
-    const ground = this.roundGround;
-    if (!mine || !ground) return null;
-
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pickPointer.x = ((aim.x - rect.left) / rect.width) * 2 - 1;
-    this.pickPointer.y = -((aim.y - rect.top) / rect.height) * 2 + 1;
-    this.pickRaycaster.setFromCamera(this.pickPointer, this.camera);
-
-    const spot = groundHit(
-      this.pickRaycaster.ray.origin,
-      this.pickRaycaster.ray.direction,
-      (x, y, z) => ground.radiusAt(x, y, z),
-    );
-    if (!spot) return null;
-
-    return walkPush(mine, spot);
+    if (!mine || performance.now() - this.lastSharedAt > 1000 || document.hidden) {
+      this.cancelAutoWalk();
+      return null;
+    }
+    const push = this.autoWalk.push(mine, performance.now());
+    if (this.awakening) this.awakening.moving = this.autoWalk.active;
+    return push;
   }
 
   /** Index of the jelly under these client coordinates, or null for none. */

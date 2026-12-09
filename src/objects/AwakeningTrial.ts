@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { terrainRing } from "./terrainRing";
 import { makeLunarMineral, mineralAt, type LunarMineral } from "./LunarMineral";
 import { MINERAL_INVENTORY_EVENT, type MineralInventory } from "../shared/lunarMinerals";
 import { spherePartition } from "../shared/partition";
@@ -18,6 +19,7 @@ export interface AwakeningView {
 interface Seed {
   direction: THREE.Vector3; group: THREE.Group; core: THREE.Group; mineral: LunarMineral;
   materials: THREE.MeshStandardMaterial[];
+  surfaceRadius: number;
   ring: THREE.Mesh; ringFill: THREE.Mesh; hitArea: THREE.Mesh; garden: THREE.Group; charge: number;
 }
 
@@ -134,6 +136,13 @@ export class AwakeningTrial {
     const grounded = Math.abs(centre.length() - this.radiusAt(centre.x, centre.y, centre.z)) < 1.8;
     for (const [index, seed] of this.seeds.entries()) {
       const radius = this.radiusAt(seed.direction.x, seed.direction.y, seed.direction.z);
+      if (Math.abs(radius - seed.surfaceRadius) > 0.00001) {
+        seed.ring.geometry.dispose();
+        seed.ringFill.geometry.dispose();
+        seed.ring.geometry = terrainRing(seed.direction, this.radiusAt, RING_SEGMENTS);
+        seed.ringFill.geometry = terrainRing(seed.direction, this.radiusAt, RING_SEGMENTS, 0.068);
+        seed.surfaceRadius = radius;
+      }
       seed.group.position.copy(seed.direction).multiplyScalar(radius + 0.12);
       const distance = centre.clone().normalize().distanceTo(seed.direction) * radius;
       if (seed.charge < 1 && distance < SEED_REST_RADIUS && grounded) this.resting = true;
@@ -146,6 +155,9 @@ export class AwakeningTrial {
         this.book.inventory[id] = (this.book.inventory[id] ?? 0) + 1;
         changed = true;
       }
+      const ringColor = seed.charge === 1 ? 0xd96b78 : 0x242326;
+      (seed.ring.material as THREE.MeshBasicMaterial).color.setHex(ringColor);
+      (seed.ringFill.material as THREE.MeshBasicMaterial).color.setHex(seed.charge === 1 ? 0xd96b78 : seed.mineral.accent);
       seed.garden.visible = seed.charge === 1;
       seed.core.scale.setScalar(1 + seed.charge * 0.08);
       // The dim full circle stays visible; reveal the bright arc clockwise with progress.
@@ -254,50 +266,31 @@ export class AwakeningTrial {
       group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
       const mineral = mineralAt(this.activeKey, index);
       const core = makeLunarMineral(mineral);
-      // The ring is raised 0.12 above the terrain; the specimen rests just 0.02 above it.
+      // The site origin is raised 0.12; the specimen rests 0.02 above the centre terrain.
       core.position.y = -0.1;
       core.rotation.y = index * 0.9;
       const materials: THREE.MeshStandardMaterial[] = [];
       core.traverse((object) => {
         if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) materials.push(object.material);
       });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.5, 48),
-        new THREE.MeshBasicMaterial({ color: mineral.accent, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
-      ring.rotation.x = -Math.PI / 2;
+      const ring = new THREE.Mesh(terrainRing(direction, this.radiusAt, RING_SEGMENTS),
+        new THREE.MeshBasicMaterial({ color: 0x242326, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
       const ringFill = new THREE.Mesh(
-        new THREE.RingGeometry(1.3, 1.5, RING_SEGMENTS, 1, Math.PI / 2, -Math.PI * 2),
+        terrainRing(direction, this.radiusAt, RING_SEGMENTS, 0.068),
         new THREE.MeshBasicMaterial({ color: mineral.accent, transparent: true, opacity: 0.95,
           side: THREE.DoubleSide, depthWrite: false }),
       );
       ringFill.name = "investigation-fill";
-      ringFill.rotation.x = -Math.PI / 2;
-      ringFill.position.y = 0.008;
       ringFill.geometry.setDrawRange(0, 0);
       const hitArea = new THREE.Mesh(new THREE.CircleGeometry(1.65, 48),
         new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
       hitArea.rotation.x = -Math.PI / 2;
       const garden = new THREE.Group();
-      for (let i = 0; i < 5; i++) {
-        const angle = i * Math.PI * 2 / 5;
-        const chip = new THREE.Mesh(new THREE.IcosahedronGeometry(0.09 + (i % 2) * 0.03),
-          new THREE.MeshStandardMaterial({ color: mineral.color, roughness: mineral.roughness,
-            metalness: mineral.metalness, flatShading: true }));
-        const chipRadius = 0.09 + (i % 2) * 0.03;
-        chip.position.set(Math.cos(angle) * 0.72, chipRadius - 0.1, Math.sin(angle) * 0.72);
-        chip.rotation.set(i * 0.3, i, i * 0.6);
-        garden.add(chip);
-      }
       garden.visible = false;
-      const dots = new THREE.Group();
-      for (let dot = 0; dot <= index; dot++) {
-        const marker = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6),
-          new THREE.MeshBasicMaterial({ color: 0xffe4a3 }));
-        marker.position.set((dot - index / 2) * 0.2, 1.3, 0);
-        dots.add(marker);
-      }
-      group.add(core, ring, hitArea, garden, dots, ringFill);
+      group.add(core, ring, hitArea, garden, ringFill);
       this.group.add(group);
-      this.seeds.push({ direction, group, core, mineral, materials, ring, ringFill, hitArea, garden, charge: this.progress?.awake[index] ? 1 : 0 });
+      this.seeds.push({ direction, group, core, mineral, materials, ring, ringFill, hitArea, garden,
+        surfaceRadius: this.radiusAt(direction.x, direction.y, direction.z), charge: this.progress?.awake[index] ? 1 : 0 });
     }
     this.group.add(this.ornament);
   }

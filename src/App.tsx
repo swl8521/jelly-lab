@@ -123,7 +123,7 @@ function App() {
         <div className="lab-heading">
           <div>
             <p className="lab-eyebrow">JELLY LAB</p>
-            <h1 id="lab-title">젤리 실험실</h1>
+            <h1 id="lab-title">달 탐사</h1>
           </div>
           <span className={`simulation-status${paused ? " is-paused" : ""}`} role="status">
             {paused ? "일시정지" : "실행 중"}
