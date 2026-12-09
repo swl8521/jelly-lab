@@ -1,6 +1,7 @@
 import { spherePartition } from "./partition";
 import { sphereCellOf } from "./sphereCells";
 import { towards } from "../world/moon";
+import { mineralAt, readMineralInventory, type MineralInventory } from "./lunarMinerals";
 
 export const SEED_REST_RADIUS = 0.65;
 export const MAX_ROOM_SITES = 4;
@@ -60,14 +61,16 @@ export interface ConquestBook {
   rooms: Record<string, RoomProgress>;
   wearing: boolean;
   equipped: string | null;
+  inventory: MineralInventory;
 }
 
 export function readConquestBook(value: string | null): ConquestBook {
-  const result: ConquestBook = { rooms: {}, wearing: true, equipped: null };
+  const result: ConquestBook = { rooms: {}, wearing: true, equipped: null, inventory: {} };
   try {
     const saved = JSON.parse(value ?? "null");
     if (!saved || typeof saved !== "object") return result;
     result.wearing = saved.wearing !== false;
+    result.inventory = readMineralInventory(saved.inventory);
     if (SEED_REWARDS.some((reward) => reward.id === saved.equipped)) result.equipped = saved.equipped;
     if (!saved.rooms || typeof saved.rooms !== "object") return result;
     for (const [key, raw] of Object.entries(saved.rooms).slice(0, 1478)) {
@@ -83,6 +86,14 @@ export function readConquestBook(value: string | null): ConquestBook {
       result.rooms[key] = { awake: row.awake, rewardId,
         ...(typeof row.returnCode === "string" && /^[A-Z0-9]{5}$/.test(row.returnCode) ? { returnCode: row.returnCode } : {}),
         ...(typeof row.epoch === "string" ? { epoch: row.epoch } : {}) };
+    }
+    // Older room saves already know which specimens were investigated.
+    if (saved.inventory === undefined) {
+      for (const [key, room] of Object.entries(result.rooms)) room.awake.forEach((awake, index) => {
+        if (!awake) return;
+        const id = mineralAt(key, index).id;
+        result.inventory[id] = (result.inventory[id] ?? 0) + 1;
+      });
     }
   } catch { /* A broken save is an empty book, not a broken page. */ }
   return result;

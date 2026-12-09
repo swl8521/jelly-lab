@@ -77,16 +77,36 @@ describe("capturing rooms", () => {
     stand({ x: first.x, y: first.y ?? 0, z: first.z }); trial.receive(snapshot);
     expect(view).toMatchObject({ total: 4, complete: false });
     const targets = trial.group.children.slice(0, 4).map((seed) => seed.position.clone());
+    const fill = trial.group.children[3].getObjectByName("investigation-fill") as THREE.Mesh;
+    const fillGeometry = fill.geometry;
+    expect(fillGeometry.drawRange.count).toBe(0);
+    expect(new Set(view?.minerals).size).toBe(4);
     // Click inside the circle, outside its tiny core.
     const outward = targets[0].clone().normalize();
     const across = new THREE.Vector3(0, 1, 0).cross(outward).normalize();
+    // A rock is a group of meshes. A side ray misses the ground disk and must pick a child mesh.
+    trial.group.updateMatrixWorld(true);
+    const rock = trial.group.children[0].children[0].children[0] as THREE.Mesh;
+    rock.geometry.computeBoundingBox();
+    const rockCentre = rock.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(rock.matrixWorld);
+    expect(trial.pick(new THREE.Raycaster(rockCentre.clone().addScaledVector(across, 2), across.clone().negate())))
+      .not.toBeNull();
     const click = targets[0].clone().addScaledVector(across, 0.75);
     expect(trial.pick(new THREE.Raycaster(click.clone().addScaledVector(outward, 5), outward.negate()))).not.toBeNull();
     for (const target of targets.toReversed()) {
       stand(target);
-      for (let i = 0; i < 32; i++) { now += 100; trial.receive(snapshot); }
+      for (let i = 0; i < 32; i++) {
+        now += 100; trial.receive(snapshot);
+        if (target === targets[3] && i === 15) {
+          expect(fillGeometry.drawRange.count).toBeGreaterThan(0);
+          expect(fillGeometry.drawRange.count).toBeLessThan(fillGeometry.index!.count);
+        }
+      }
     }
+    expect(fill.geometry).toBe(fillGeometry);
+    expect(fillGeometry.drawRange.count).toBe(fillGeometry.index!.count);
     expect(view).toMatchObject({ awake: 4, total: 4, complete: true, reward: "달꽃 왕관", collected: 1 });
+    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
     expect(random).toHaveBeenCalledTimes(1);
     // No beacon or trail: exactly four sites and the wearable group.
     expect(trial.group.children).toHaveLength(5);
@@ -104,8 +124,10 @@ describe("capturing rooms", () => {
     restored.receive(snapshot);
     expect(view).toMatchObject({ complete: true, reward: "달꽃 왕관" });
     expect(reroll).not.toHaveBeenCalled();
+    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
     restored.reset(); restored.receive(snapshot);
     expect(view).toMatchObject({ awake: 0, complete: false, collected: 1 });
+    expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
     expect(JSON.parse(held.get(SEED_CHAPTER_KEY)!).rooms[secondKey]).toBeDefined();
     expect(JSON.parse(held.get(SEED_ITEMS_KEY)!)).toEqual(["flower"]);
     restored.dispose();

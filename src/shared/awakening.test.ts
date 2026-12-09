@@ -4,6 +4,7 @@ import { chargeSeed, readConquestBook, readCollectedItems, randomRoomReward, roo
 import { spherePartition } from "./partition";
 import { bandCount, columnCount, sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
+import { mineralAt, readMineralInventory } from "./lunarMinerals";
 
 export function allRoomKeys(): string[] {
   return Array.from({ length: bandCount() }, (_, band) =>
@@ -75,8 +76,10 @@ describe("saved room progress", () => {
   it("restores separate rooms and a reward already drawn", () => {
     const key = allRoomKeys()[0];
     const rooms = { [key]: { awake: Array(roomSiteCount(key)).fill(true), rewardId: "flower" } };
-    expect(readConquestBook(JSON.stringify({ rooms, wearing: false, equipped: "flower" })))
-      .toEqual({ rooms, wearing: false, equipped: "flower" });
+    const restored = readConquestBook(JSON.stringify({ rooms, wearing: false, equipped: "flower" }));
+    expect(restored).toMatchObject({ rooms, wearing: false, equipped: "flower" });
+    expect(Object.values(restored.inventory).reduce((sum, count) => sum + count, 0)).toBe(roomSiteCount(key));
+    expect(restored.inventory[mineralAt(key, 0).id]).toBeGreaterThan(0);
   });
   it("ignores corrupt records, impossible counts, and incomplete rooms with rewards", () => {
     expect(readConquestBook("broken").rooms).toEqual({});
@@ -88,5 +91,11 @@ describe("saved room progress", () => {
   it("preserves earlier collected decorations without keeping order-based rewards", () => {
     expect(readCollectedItems('["123","132","321","sprout","unknown"]'))
       .toEqual(["sprout", "flower", "mushroom"]);
+  });
+  it("keeps inventory counts independent of reset room progress and rejects invalid counts", () => {
+    expect(readConquestBook(JSON.stringify({ rooms: {}, inventory: { olivine: 7 }, wearing: true })).inventory)
+      .toEqual({ olivine: 7 });
+    expect(readMineralInventory({ olivine: -1, pyroxene: 0.5, plagioclase: "3", ilmenite: 2, unknown: 50 }))
+      .toEqual({ ilmenite: 2 });
   });
 });

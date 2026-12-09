@@ -1,0 +1,47 @@
+.inventory-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(27, 25, 36, 0.32);
+  backdrop-filter: blur(5px);
+}
+.mineral-inventory {
+  box-sizing: border-box;
+  width: min(480px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 22px;
+  background: #fffafc;
+  color: #352c32;
+  box-shadow: 0 24px 80px #21162133;
+  font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+}
+.inventory-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.inventory-eyebrow { margin: 0 0 5px; color: #a44c70; font-size: 11px; }
+.inventory-heading h2 { margin: 0; font-size: 23px; letter-spacing: -0.04em; }
+.inventory-heading button { display: grid; place-items: center; width: 32px; height: 32px; padding: 7px; border: 1px solid #e7e1e5; border-radius: 10px; color: #766b73; background: white; cursor: pointer; }
+.inventory-heading button svg { width: 16px; height: 16px; }
+.inventory-heading button:hover { color: #923359; background: #fbf2f6; }
+.inventory-heading button:focus-visible { outline: 3px solid #a84269; outline-offset: 2px; }
+.inventory-summary { margin: 16px 0; font-size: 12px; font-weight: 600; }
+.inventory-summary span { color: #8b7d86; font-weight: 400; }
+.inventory-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; }
+.inventory-slot { position: relative; aspect-ratio: 1; min-width: 0; border: 1px solid #dfcbd5; border-radius: 12px; background: linear-gradient(145deg, #fff, #f4edf2); box-shadow: inset 0 0 0 2px #fff9; }
+.inventory-slot.is-empty { border-color: #eae2e7; background: #f5f0f3; box-shadow: inset 0 1px 3px #352c3205; }
+.mineral-icon { display: block; width: 84%; height: 84%; margin: 1% auto 0; }
+.inventory-quantity { position: absolute; top: 6px; right: 6px; padding: 2px 5px; border-radius: 5px; background: #fffdfce6; color: #77334e; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.inventory-name { position: absolute; bottom: 7px; left: 3px; right: 3px; text-align: center; color: #665762; font-size: 11px; white-space: nowrap; }
+.inventory-empty { margin: 18px 0 0; text-align: center; color: #8b7d86; font-size: 12px; line-height: 1.7; }
+.inventory-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 18px; color: #8b7d86; font-size: 10px; }
+.inventory-footer kbd { display: inline-block; min-width: 17px; padding: 2px 3px; border: 1px solid #dfd3da; border-radius: 4px; color: #77334e; text-align: center; font: inherit; }
+@media (max-width: 450px) {
+  .mineral-inventory { padding: 17px; border-radius: 18px; }
+  .inventory-grid { gap: 7px; }
+  .inventory-name { bottom: 5px; font-size: 10px; }
+  .inventory-quantity { top: 4px; right: 4px; font-size: 9px; }
+}

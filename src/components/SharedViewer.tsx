@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
 import type { AwakeningView } from "../objects/AwakeningTrial";
-import { SEED_REWARDS } from "../shared/awakening";
+import { SEED_REWARDS, SEED_CHAPTER_KEY, readConquestBook } from "../shared/awakening";
+import { MineralInventory } from "./MineralInventory";
 import "./awakening.css";
 import { IDLE_MS, type JellyForm, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
@@ -643,6 +644,11 @@ const MeCard = memo(function MeCard({
  */
 export default function SharedViewer() {
   const [awakening, setAwakening] = useState<AwakeningView | null>(null);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const inventoryOpenRef = useRef(false);
+  const [savedInventory] = useState(() => {
+    try { return readConquestBook(localStorage.getItem(SEED_CHAPTER_KEY)).inventory; } catch { return {}; }
+  });
   const container = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<ConnectionStatus>(
     { tone: "waiting", text: "연결 중", kind: "socket" },
@@ -908,6 +914,7 @@ export default function SharedViewer() {
     const onKeyDown = (event: KeyboardEvent) => {
       // Typing in the colour picker is not steering.
       if (event.target instanceof HTMLInputElement) return;
+      if (inventoryOpenRef.current) return;
       if (manager.shouldRestAtSeed() && (event.code in axes || event.code === "Space")) {
         event.preventDefault();
         return;
@@ -940,6 +947,7 @@ export default function SharedViewer() {
 
     const shoving = window.setInterval(() => {
       if (AWAKENING_TRIAL && !seedRoomReady.current) return;
+      if (inventoryOpenRef.current) { held.clear(); manager.cancelAutoWalk(); }
       let sideways = 0;
       let forward = 0;
       for (const code of held) {
@@ -959,6 +967,7 @@ export default function SharedViewer() {
         }).catch(() => { });
         return;
       }
+      if (inventoryOpenRef.current) return;
       const walk = manager.getWalkPush();
       let way: { x: number; z: number } | null = null;
 
@@ -1425,6 +1434,34 @@ export default function SharedViewer() {
   }, []);
   const closeMe = useCallback(() => setMeOpen(false), []);
 
+  const closeInventory = useCallback(() => {
+    inventoryOpenRef.current = false;
+    setInventoryOpen(false);
+  }, []);
+  const toggleInventory = useCallback(() => {
+    const next = !inventoryOpenRef.current;
+    inventoryOpenRef.current = next;
+    setInventoryOpen(next);
+    if (next) {
+      scene.current?.cancelAutoWalk();
+      setWalletOpen(false); setVisitedOpen(false); setMeOpen(false);
+      setTestOpen(false); setColorMenu(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
+      if (event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.code === "KeyI") { event.preventDefault(); toggleInventory(); }
+      else if (event.code === "Escape" && inventoryOpenRef.current) { event.preventDefault(); closeInventory(); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [toggleInventory, closeInventory]);
+
+
   /**
    * Takes an id as this player's own, and goes back where they left off.
    *
@@ -1843,30 +1880,32 @@ export default function SharedViewer() {
     ? "idle"
     : pushedOut
       ? "pushed"
-      : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
+      : inventoryOpen ? "inventory" : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
 
   return <main className="app">
+    {popup === "inventory" && !asking && <MineralInventory inventory={awakening?.inventory ?? savedInventory} onClose={closeInventory} />}
     <div className="shared-hud-stack">
       <p className="hud-badge room-code-badge" aria-label={room?.code ? `방 코드 ${room.code}` : "방 연결 중"}>
         {room?.code ? `#${room.code}` : "방 연결 중"}
       </p>
-      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="잠든 달 깨우기">
+      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="달 광물 탐사">
         <span className="awakening-eyebrow">달 탐험 · 방 점령</span>
-        <h2>{awakening?.complete ? "이 방을 해금했어요" : "잠든 달 깨우기"}</h2>
+        <h2>{awakening?.complete ? "이 방을 해금했어요" : "달 광물 탐사"}</h2>
         <p>{awakening?.complete
           ? "장식 하나를 받았어요. 이제 다른 방으로 탐험을 이어갈 수 있어요."
-          : `이 방의 점령지는 ${awakening?.total ?? "…"}곳이에요. 씨앗을 눌러 다가간 뒤 중앙에서 3초 머물러 주세요.`}</p>
+          : `이 방의 점령지는 ${awakening?.total ?? "…"}곳이에요. 광물을 눌러 다가간 뒤 중앙에서 3초 머물러 주세요.`}</p>
         <div className="awakening-seeds" aria-label={`${awakening?.awake ?? 0} / ${awakening?.total ?? 0} 점령`}>
           {Array.from({ length: awakening?.total ?? 0 }, (_, index) => index + 1).map((i) => <span key={i} className={awakening?.captured.includes(i) ? "is-awake" : ""}>{i}</span>)}
           <strong>{awakening?.awake ?? 0} / {awakening?.total ?? "…"}</strong>
         </div>
+        {awakening && <p className="awakening-hint">{awakening.minerals.map((name, index) => `${index + 1} ${name}`).join(" · ")}</p>}
         {!awakening?.complete && <p className="awakening-hint">이 방을 모두 점령해야 다른 방으로 나갈 수 있어요. 순서에 상관없이 해금 시 장식 1개를 무작위로 받아요.</p>}
         {awakening && !awakening.complete && <>
-          <progress max="100" value={awakening.charge} aria-label="씨앗 깨우기" />
-          <p className="awakening-hint">{awakening.charge > 0 ? `깨어나는 중 · ${awakening.charge}%` : `다음 씨앗까지 약 ${awakening.distance}걸음`}</p>
+          <progress max="100" value={awakening.charge} aria-label="광물 점령" />
+          <p className="awakening-hint">{awakening.charge > 0 ? `조사하는 중 · ${awakening.charge}%` : `다음 광물까지 약 ${awakening.distance}걸음`}</p>
         </>}
         {awakening?.moving && <div className="awakening-travel" role="status">
-          씨앗으로 걸어가는 중
+          광물로 걸어가는 중
           <button type="button" onClick={() => scene.current?.cancelAutoWalk()}>이동 멈추기</button>
         </div>}
         {awakening?.complete && <div className="awakening-reward">
@@ -1975,6 +2014,11 @@ export default function SharedViewer() {
         and the squares live here. Nothing is a word except inside a panel
         one of these opens. */}
     <div className="side-rail">
+      <IconButton label="인벤토리 (I)" disabled={false} on={inventoryOpen} onPress={toggleInventory}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M5 6h14v15H5zM5 11h14M10 11v3h4v-3" />
+        </svg>
+      </IconButton>
       {/* How big and how fast. Both used to be bought, and the coins they
           were bought with were a pill up in the corner; nothing is earned
           now, so what is left is the two dials behind this. */}
