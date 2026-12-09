@@ -3,6 +3,7 @@ import { SceneManager } from "../engine/SceneManager";
 import type { AwakeningView } from "../objects/AwakeningTrial";
 import { SEED_REWARDS, SEED_CHAPTER_KEY, readConquestBook } from "../shared/awakening";
 import { MineralInventory } from "./MineralInventory";
+import { MINERAL_INVENTORY_EVENT, readMineralInventory } from "../shared/lunarMinerals";
 import "./awakening.css";
 import { IDLE_MS, type JellyForm, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
@@ -646,7 +647,7 @@ export default function SharedViewer() {
   const [awakening, setAwakening] = useState<AwakeningView | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const inventoryOpenRef = useRef(false);
-  const [savedInventory] = useState(() => {
+  const [liveInventory, setLiveInventory] = useState(() => {
     try { return readConquestBook(localStorage.getItem(SEED_CHAPTER_KEY)).inventory; } catch { return {}; }
   });
   const container = useRef<HTMLDivElement>(null);
@@ -1461,6 +1462,23 @@ export default function SharedViewer() {
     return () => window.removeEventListener("keydown", key);
   }, [toggleInventory, closeInventory]);
 
+  useEffect(() => {
+    const updated = (event: Event) => {
+      if (event instanceof CustomEvent) setLiveInventory(readMineralInventory(event.detail));
+    };
+    const stored = (event: StorageEvent) => {
+      if (event.key === SEED_CHAPTER_KEY || event.key === null) {
+        setLiveInventory(readConquestBook(event.newValue).inventory);
+      }
+    };
+    window.addEventListener(MINERAL_INVENTORY_EVENT, updated);
+    window.addEventListener("storage", stored);
+    return () => {
+      window.removeEventListener(MINERAL_INVENTORY_EVENT, updated);
+      window.removeEventListener("storage", stored);
+    };
+  }, []);
+
 
   /**
    * Takes an id as this player's own, and goes back where they left off.
@@ -1883,7 +1901,7 @@ export default function SharedViewer() {
       : inventoryOpen ? "inventory" : testOpen ? "test" : colorMenu ? "colour" : notice ? "notice" : null;
 
   return <main className="app">
-    {popup === "inventory" && !asking && <MineralInventory inventory={awakening?.inventory ?? savedInventory} onClose={closeInventory} />}
+    {popup === "inventory" && !asking && <MineralInventory inventory={liveInventory} onClose={closeInventory} />}
     <div className="shared-hud-stack">
       <p className="hud-badge room-code-badge" aria-label={room?.code ? `방 코드 ${room.code}` : "방 연결 중"}>
         {room?.code ? `#${room.code}` : "방 연결 중"}

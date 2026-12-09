@@ -8,6 +8,7 @@ import { bandCount, columnCount } from "../shared/sphereCells";
 import { AutoWalk } from "../interaction/AutoWalk";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import { bodyCentre, settle } from "../shared/roundTesting";
+import { MINERAL_INVENTORY_EVENT } from "../shared/lunarMinerals";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -61,6 +62,12 @@ describe("capturing rooms", () => {
 
   it("switches rooms lazily, grants once on unlock, and restores without rerolling", () => {
     const held = storage();
+    const inventoryWindow = new EventTarget();
+    vi.stubGlobal("window", inventoryWindow);
+    let displayedInventory: unknown;
+    inventoryWindow.addEventListener(MINERAL_INVENTORY_EVENT, (event) => {
+      displayedInventory = (event as CustomEvent).detail;
+    });
     let now = 1000;
     vi.spyOn(performance, "now").mockImplementation(() => now);
     const world = new SharedWorld(); world.addJelly("mine");
@@ -93,6 +100,7 @@ describe("capturing rooms", () => {
       .not.toBeNull();
     const click = targets[0].clone().addScaledVector(across, 0.75);
     expect(trial.pick(new THREE.Raycaster(click.clone().addScaledVector(outward, 5), outward.negate()))).not.toBeNull();
+    let specimens = 0;
     for (const target of targets.toReversed()) {
       stand(target);
       for (let i = 0; i < 32; i++) {
@@ -102,11 +110,15 @@ describe("capturing rooms", () => {
           expect(fillGeometry.drawRange.count).toBeLessThan(fillGeometry.index!.count);
         }
       }
+      specimens++;
+      expect(Object.values(displayedInventory as Record<string, number>).reduce((sum, count) => sum + count, 0))
+        .toBe(specimens);
     }
     expect(fill.geometry).toBe(fillGeometry);
     expect(fillGeometry.drawRange.count).toBe(fillGeometry.index!.count);
     expect(view).toMatchObject({ awake: 4, total: 4, complete: true, reward: "달꽃 왕관", collected: 1 });
     expect(view?.inventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
+    expect(displayedInventory).toEqual({ plagioclase: 1, pyroxene: 1, olivine: 1, ilmenite: 1 });
     expect(random).toHaveBeenCalledTimes(1);
     // No beacon or trail: exactly four sites and the wearable group.
     expect(trial.group.children).toHaveLength(5);

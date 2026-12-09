@@ -14,6 +14,7 @@ export function mineralAt(roomKey: string, index: number): LunarMineral {
 }
 
 export type MineralInventory = Partial<Record<LunarMineral["id"], number>>;
+export const MINERAL_INVENTORY_EVENT = "jelly-lab:mineral-inventory";
 
 export function readMineralInventory(value: unknown): MineralInventory {
   if (!value || typeof value !== "object") return {};

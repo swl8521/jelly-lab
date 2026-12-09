@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { makeLunarMineral, mineralAt, type LunarMineral } from "./LunarMineral";
-import type { MineralInventory } from "../shared/lunarMinerals";
+import { MINERAL_INVENTORY_EVENT, type MineralInventory } from "../shared/lunarMinerals";
 import { spherePartition } from "../shared/partition";
 import type { SharedSnapshot } from "../shared/SharedWorld";
 import {
@@ -88,6 +88,9 @@ export class AwakeningTrial {
 
   private save(): void {
     try { localStorage.setItem(SEED_CHAPTER_KEY, JSON.stringify(this.book)); } catch { /* Storage is optional. */ }
+    // Storage events only reach other tabs; notify an already-open inventory in this page too.
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(MINERAL_INVENTORY_EVENT,
+      { detail: { ...this.book.inventory } }));
   }
 
   pick(ray: THREE.Raycaster): THREE.Vector3 | null {
