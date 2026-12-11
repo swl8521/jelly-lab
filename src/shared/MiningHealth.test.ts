@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CLICKS_PER_ROCK, HOLD_DURATION_MS, MiningHealth } from "./MiningHealth";
+import { CLICKS_PER_ROCK, MiningHealth } from "./MiningHealth";
+import { holdDuration } from "./mining";
+
+const HOLD_DURATION_MS = holdDuration(1);
 
 describe("mining health", () => {
   it("empties a rock after exactly five clicks", () => {

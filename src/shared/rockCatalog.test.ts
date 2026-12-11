@@ -52,7 +52,8 @@ it("keeps rare specimens out of spendable materials, and records batch finds onc
 
 it("preserves older progress without inventing historical specimen identities", () => {
   const old = { rocks: 30, lifetime: 40, hold: true, area: true, harvested: ["17:0/3"] };
-  expect(readMiningSave(JSON.stringify(old))).toEqual({ ...old, collection: {} });
+  // Both flags of an older save read as the first upgrade level.
+  expect(readMiningSave(JSON.stringify(old))).toEqual({ ...old, hold: 1, area: 1, collection: {} });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });
 });

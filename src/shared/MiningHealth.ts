@@ -1,5 +1,4 @@
 export const CLICKS_PER_ROCK = 5;
-export const HOLD_DURATION_MS = 1500;
 
 /** Partial damage survives camera movement, but is not persisted across reloads. */
 export class MiningHealth {

@@ -1,6 +1,6 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionCounts, regionName, miningStartPose } from "../shared/miningPlaces";
 import { latLonOf } from "../world/moon";
-import { MiningHealth, CLICKS_PER_ROCK, HOLD_DURATION_MS } from "../shared/MiningHealth";
+import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -8,7 +8,7 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, AREA_LIMIT, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, holdDuration, AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
 export class MiningScene {
@@ -89,7 +89,7 @@ export class MiningScene {
     };
     rock.material.customProgramCacheKey = () => "mining-body-shine-v1";
     this.scene.add(this.mesh);
-    for (let bar = 0; bar < AREA_LIMIT; bar++) {
+    for (let bar = 0; bar < AREA_LIMIT_MAX; bar++) {
       const group = new THREE.Group();
       const back = new THREE.Mesh(this.hpShape.back, this.hpPaint.back);
       const fill = new THREE.Mesh(this.hpShape.fill, this.hpPaint.fill);
@@ -250,11 +250,12 @@ export class MiningScene {
 
   private tickHarvest(now: number) {
     const press = this.press;
-    if (this.blocked || !press?.mining || !this.getSave().hold) return;
+    const duration = holdDuration(this.getSave().hold);
+    if (this.blocked || !press?.mining || !duration) return;
     if (now - press.at < 250) return;
     const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);
     press.held = true; press.tickAt = now;
-    this.damageAt(press.x, press.y, elapsed / HOLD_DURATION_MS);
+    this.damageAt(press.x, press.y, elapsed / duration);
   }
 
   private updateHP(now: number) {

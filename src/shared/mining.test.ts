@@ -1,18 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, buyArea, harvest, harvestMany, harvestTargets, HOLD_COST, AREA_COST, readMiningSave, rockSites } from "./mining";
+import { buyHold, buyArea, harvest, harvestMany, harvestTargets, areaLimit, areaRadius, holdDuration, AREA_TIERS, HOLD_TIERS, readMiningSave, rockSites } from "./mining";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
 
 describe("mining progression", () => {
-  it("unlocks area collection once, preserves hold and restores older saves", () => {
+  it("reads a flag from an older save as the first level and keeps buying from there", () => {
     const old = readMiningSave(JSON.stringify({ rocks: 80, lifetime: 100, hold: true, harvested: ["old"] }));
-    expect(old.area).toBe(false);
-    expect(buyArea({ ...old, rocks: AREA_COST - 1 }).area).toBe(false);
+    expect(old).toMatchObject({ hold: 1, area: 0 });
+    const first = AREA_TIERS[0].cost;
+    expect(buyArea({ ...old, rocks: first - 1 }).area).toBe(0);
     const unlocked = buyArea(old);
-    expect(unlocked).toMatchObject({ rocks: 80 - AREA_COST, lifetime: 100, hold: true, area: true });
-    expect(buyArea(unlocked)).toBe(unlocked);
+    expect(unlocked).toMatchObject({ rocks: 80 - first, lifetime: 100, hold: 1, area: 1 });
     expect(readMiningSave(JSON.stringify(unlocked))).toEqual(unlocked);
+  });
+
+  it("climbs each ladder one level at a time and stops at the top", () => {
+    let save = { ...readMiningSave(null), rocks: 100_000 };
+    const spent = (tiers: readonly { cost: number }[]) => tiers.reduce((sum, tier) => sum + tier.cost, 0);
+    for (let level = 1; level <= HOLD_TIERS.length; level++) {
+      save = buyHold(save);
+      expect(save.hold).toBe(level);
+    }
+    expect(buyHold(save)).toBe(save);
+    for (let level = 1; level <= AREA_TIERS.length; level++) {
+      save = buyArea(save);
+      expect(save.area).toBe(level);
+    }
+    expect(buyArea(save)).toBe(save);
+    expect(save.rocks).toBe(100_000 - spent(HOLD_TIERS) - spent(AREA_TIERS));
+    expect(save.lifetime).toBe(0);
+  });
+
+  it("reaches further with each level, so a rock outside the first radius joins later", () => {
+    const rock = (lon: number, index: number) => ({
+      specimen: { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const },
+      id: `rock/${index}`, direction: towards(0, lon), size: 1, turn: 0,
+    });
+    // One degree of longitude is about 3.03 units: outside level 2's 2.6, inside level 3's 3.1.
+    const pair = [rock(0, 0), rock(1, 1)];
+    expect(areaRadius(2)).toBeLessThan(3.03);
+    expect(areaRadius(3)).toBeGreaterThan(3.03);
+    expect(harvestTargets(2, pair[0], pair)).toEqual([pair[0]]);
+    expect(harvestTargets(3, pair[0], pair)).toEqual(pair);
+    expect(AREA_TIERS.map(tier => tier.radius)).toEqual([2.2, 2.6, 3.1, 3.8, 4.4]);
+    expect(areaRadius(0)).toBe(areaRadius(1));
+  });
+
+  it("shortens the press and widens the reach with every level", () => {
+    expect(holdDuration(0)).toBe(0);
+    expect(HOLD_TIERS.map((_, level) => holdDuration(level + 1))).toEqual([1500, 1250, 1000, 750, 500]);
+    expect(areaLimit(0)).toBe(1);
+    expect(AREA_TIERS.map((_, level) => areaLimit(level + 1))).toEqual([5, 7, 10, 15, 20]);
+    // A level past the top, however it got into storage, reads as the top tier.
+    expect(holdDuration(99)).toBe(500);
+    expect(areaLimit(99)).toBe(20);
+  });
+
+  it("keeps a stored level, clamps one past the top and rejects nonsense", () => {
+    const base = { rocks: 1, lifetime: 1, harvested: [] };
+    expect(readMiningSave(JSON.stringify({ ...base, hold: 3, area: 2 }))).toMatchObject({ hold: 3, area: 2 });
+    expect(readMiningSave(JSON.stringify({ ...base, hold: 99, area: 99 })))
+      .toMatchObject({ hold: HOLD_TIERS.length, area: AREA_TIERS.length });
+    for (const broken of [{ hold: -1 }, { hold: 1.5 }, { hold: "3" }, { hold: 1, area: -2 }]) {
+      expect(readMiningSave(JSON.stringify({ ...base, ...broken }))).toEqual(readMiningSave(null));
+    }
   });
 
   it("counts unique new rocks in one batch and never regrants mined rocks", () => {
@@ -28,10 +80,13 @@ describe("mining progression", () => {
       specimen: { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const },
       id: `rock/${i}`, direction: towards(0, lon), size: 1, turn: 0,
     }));
-    expect(harvestTargets(false, sites[0], sites)).toEqual([sites[0]]);
-    expect(harvestTargets(true, sites[0], sites.toReversed()).map(site => site.id))
+    expect(harvestTargets(0, sites[0], sites)).toEqual([sites[0]]);
+    expect(harvestTargets(1, sites[0], sites.toReversed()).map(site => site.id))
       .toEqual(sites.slice(0, 5).map(site => site.id));
-    expect(harvestTargets(true, sites[6], sites)).toEqual([sites[6]]);
+    expect(harvestTargets(1, sites[6], sites)).toEqual([sites[6]]);
+    // A later level takes more of the same sorted list; the seventh rock is far away.
+    expect(harvestTargets(2, sites[0], sites).map(site => site.id)).toEqual(sites.slice(0, 6).map(site => site.id));
+    expect(harvestTargets(5, sites[0], sites).map(site => site.id)).toEqual(sites.slice(0, 6).map(site => site.id));
   });
   it("collects once per persistent rock and retains depletion after reload", () => {
     const id = rockSites("17:0").find(site => site.specimen.rarity === "common")!.id;
@@ -45,9 +100,10 @@ describe("mining progression", () => {
   it("spends the upgrade cost once, leaving lifetime collection unchanged", () => {
     let save = readMiningSave(null);
     expect(buyHold(save)).toBe(save);
-    for (let i = 0; i < HOLD_COST; i++) save = harvest(save, `rock/${i}`);
+    const cost = HOLD_TIERS[0].cost;
+    for (let i = 0; i < cost; i++) save = harvest(save, `rock/${i}`);
     const upgraded = buyHold(save);
-    expect(upgraded).toMatchObject({ rocks: 0, lifetime: HOLD_COST, hold: true });
+    expect(upgraded).toMatchObject({ rocks: 0, lifetime: cost, hold: 1 });
     expect(buyHold(upgraded)).toBe(upgraded);
     expect(readMiningSave(JSON.stringify(upgraded))).toEqual(upgraded);
   });

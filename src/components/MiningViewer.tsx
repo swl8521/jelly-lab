@@ -3,7 +3,7 @@ import { regionCounts, regionName, REGION_NAME_COST } from "../shared/miningPlac
 import { SPECIMENS } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
-import { buyHold, buyArea, harvestMany, AREA_COST, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
+import { buyHold, buyArea, harvestMany, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
@@ -24,6 +24,9 @@ export default function MiningViewer() {
   const [save, setSave] = useState(load);
   const current = useRef(save);
   const regionalCounts = useMemo(() => regionCounts(save.harvested), [save.harvested]);
+  // The tier a level buys next, or undefined at the top of the ladder.
+  const holdNext = HOLD_TIERS[save.hold];
+  const areaNext = AREA_TIERS[save.area];
   const [catalog, setCatalog] = useState(false);
   const [discovery, setDiscovery] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -94,20 +97,30 @@ export default function MiningViewer() {
       <div className="mining-balance"><span>일반 돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
       <p className="mining-total">지금까지 {save.lifetime.toLocaleString()}개 수집</p>
       <div className="mining-upgrade">
-        <span className="mining-tag">{save.hold ? "업그레이드 완료" : "첫 번째 도구"}</span>
+        <span className="mining-tag">{save.hold
+          ? `Lv.${save.hold} / ${HOLD_TIERS.length} · ${holdDuration(save.hold) / 1000}초`
+          : "첫 번째 도구"}</span>
         <h2>연속 채집</h2>
-        <button disabled={save.hold || save.rocks < HOLD_COST} onClick={() => persist(buyHold(current.current))}>
-          {save.hold ? "사용 중 · 누른 채 채집" : `돌멩이 ${HOLD_COST}개로 업그레이드`}
+        <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
+          {!holdNext ? `최고 단계 · ${holdDuration(save.hold) / 1000}초`
+            : save.hold ? `돌멩이 ${holdNext.cost.toLocaleString()}개로 ${holdNext.duration / 1000}초로 단축`
+            : `돌멩이 ${holdNext.cost.toLocaleString()}개로 업그레이드`}
         </button>
-        {!save.hold && <small>{save.rocks < HOLD_COST ? `${HOLD_COST - save.rocks}개 더 모으면 열려요` : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
+        {holdNext && <small>{save.rocks < holdNext.cost ? `${(holdNext.cost - save.rocks).toLocaleString()}개 더 모으면 열려요`
+          : save.hold ? "바로 올릴 수 있어요." : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
       </div>
       <div className="mining-upgrade mining-area-upgrade">
-        <span className="mining-tag">{save.area ? "업그레이드 완료" : "한 번에 더 넓게"}</span>
+        <span className="mining-tag">{save.area
+          ? `Lv.${save.area} / ${AREA_TIERS.length} · 최대 ${areaLimit(save.area)}개`
+          : "한 번에 더 넓게"}</span>
         <h2>범위 채집</h2>
-        <button disabled={save.area || save.rocks < AREA_COST} onClick={() => persist(buyArea(current.current))}>
-          {save.area ? "사용 중 · 한 번에 최대 5개" : `돌멩이 ${AREA_COST}개로 업그레이드`}
+        <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
+          {!areaNext ? `최고 단계 · 최대 ${areaLimit(save.area)}개`
+            : save.area ? `돌멩이 ${areaNext.cost.toLocaleString()}개로 최대 ${areaNext.limit}개`
+            : `돌멩이 ${areaNext.cost.toLocaleString()}개로 업그레이드`}
         </button>
-        {!save.area && <small>{save.rocks < AREA_COST ? `${AREA_COST - save.rocks}개 더 모으면 열려요` : "범위 채집을 해금할 수 있어요."}</small>}
+        {areaNext && <small>{save.rocks < areaNext.cost ? `${(areaNext.cost - save.rocks).toLocaleString()}개 더 모으면 열려요`
+          : save.area ? "바로 올릴 수 있어요." : "범위 채집을 해금할 수 있어요."}</small>}
       </div>
       <button className="mining-bag" onClick={() => setCatalog(true)}>수집품 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
       <div className="mining-feedback" aria-label="채집 효과 설정">

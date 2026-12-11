@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiningScene } from "./MiningScene";
-import { AREA_LIMIT, readMiningSave } from "../shared/mining";
-import { CLICKS_PER_ROCK, HOLD_DURATION_MS, MiningHealth } from "../shared/MiningHealth";
+import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS } from "../shared/mining";
+import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import * as THREE from "three";
 
@@ -32,7 +32,7 @@ describe("mining input", () => {
   it("takes a fifth of a rock per click, on release, and nothing while merely held", () => {
     const { scene, start } = input();
     scene.down(click);
-    scene.tickHarvest(start + HOLD_DURATION_MS * 2);
+    scene.tickHarvest(start + holdDuration(1) * 2);
     expect(scene.damageAt).not.toHaveBeenCalled();
     scene.up(click);
     expect(scene.damageAt).toHaveBeenCalledTimes(1);
@@ -52,20 +52,33 @@ describe("mining input", () => {
 
   it("spends the whole hold duration on one rock after upgrading", () => {
     const { scene, save, start } = input();
-    save.hold = true;
+    save.hold = 1;
     scene.down(click);
     scene.tickHarvest(start + 100);
     expect(scene.damageAt).not.toHaveBeenCalled();
     let now = start + 300;
     scene.tickHarvest(now);
     for (let frame = 0; frame < 300; frame++) { now += 1000 / 60; scene.tickHarvest(now); }
-    expect(damage(scene)).toBeCloseTo((now - start) / HOLD_DURATION_MS, 1);
+    expect(damage(scene)).toBeCloseTo((now - start) / holdDuration(1), 1);
+    expect(damage(scene)).toBeGreaterThan(1);
+  });
+
+  it("follows the level's own duration, so the top level empties a rock sooner", () => {
+    const { scene, save, start } = input();
+    save.hold = HOLD_TIERS.length;
+    const duration = holdDuration(HOLD_TIERS.length);
+    expect(duration).toBeLessThan(holdDuration(1));
+    scene.down(click);
+    let now = start + 300;
+    scene.tickHarvest(now);
+    for (let frame = 0; frame < 18; frame++) { now += 1000 / 60; scene.tickHarvest(now); }
+    expect(damage(scene)).toBeCloseTo((now - start) / duration, 1);
     expect(damage(scene)).toBeGreaterThan(1);
   });
 
   it("stops holding on release and adds no extra click", () => {
     const { scene, save, start } = input();
-    save.hold = true;
+    save.hold = 1;
     scene.down(click); scene.tickHarvest(start + 400);
     const held = scene.damageAt.mock.calls.length;
     scene.up(click);
@@ -75,7 +88,7 @@ describe("mining input", () => {
 
   it("blocks collection under the inventory and cancels for rotation or a second finger", () => {
     const { scene, save, start } = input();
-    save.hold = true;
+    save.hold = 1;
     scene.blocked = true; scene.down(click); scene.up(click);
     scene.tickHarvest(start + 1000);
     expect(scene.damageAt).not.toHaveBeenCalled();
@@ -89,14 +102,14 @@ describe("mining input", () => {
 
   it("never turns an empty-ground camera drag into collection", () => {
     const { scene, save, start } = input();
-    save.hold = true; scene.hit.mockReturnValue(null);
+    save.hold = 1; scene.hit.mockReturnValue(null);
     scene.down(click); scene.tickHarvest(start + 1000); scene.up(click);
     expect(scene.damageAt).not.toHaveBeenCalled();
   });
 });
 
 // Range mining needs a bar over every rock it drains, not only the clicked one.
-function bars(area: boolean) {
+function bars(area: number) {
   const save = { ...readMiningSave(null), area };
   const spread = 0.5 / MOON_SPHERE_RADIUS; // Half a unit apart, so AREA_RADIUS covers five rocks.
   const sites = Array.from({ length: 8 }, (_, index) => ({
@@ -111,7 +124,7 @@ function bars(area: boolean) {
   };
   Object.assign(scene, {
     sites, getSave: () => save, health: new MiningHealth(), hpShown: new Map(),
-    hpBars: Array.from({ length: AREA_LIMIT }, () => {
+    hpBars: Array.from({ length: areaLimit(AREA_TIERS.length) }, () => {
       const group = new THREE.Group(); const fill = new THREE.Mesh();
       group.add(fill); return { group, fill };
     }),
@@ -123,21 +136,22 @@ function bars(area: boolean) {
 
 describe("mining health bars", () => {
   it("tracks one bar per rock in range, and only the clicked rock without the upgrade", () => {
-    expect(bars(false).damageAt(0, 0, 0.2)).toBe(true);
-    const single = bars(false); single.damageAt(0, 0, 0.2);
+    expect(bars(0).damageAt(0, 0, 0.2)).toBe(true);
+    const single = bars(0); single.damageAt(0, 0, 0.2);
     expect(single.hpShown.size).toBe(1);
-    const ranged = bars(true); ranged.damageAt(0, 0, 0.2);
-    expect(ranged.hpShown.size).toBe(AREA_LIMIT);
-    expect([...ranged.hpShown.values()].map(shown => shown.hp)).toEqual(Array(AREA_LIMIT).fill(0.8));
+    const ranged = bars(1); ranged.damageAt(0, 0, 0.2);
+    expect(ranged.hpShown.size).toBe(areaLimit(1));
+    expect([...ranged.hpShown.values()].map(shown => shown.hp)).toEqual(Array(areaLimit(1)).fill(0.8));
   });
 
   it("shows a bar for each tracked rock, then hides them once they expire", () => {
-    const scene = bars(true);
+    const scene = bars(1);
     scene.damageAt(0, 0, 0.2);
     const until = [...scene.hpShown.values()][0].until;
     scene.updateHP(performance.now() + 500);
-    expect(scene.hpBars.filter(bar => bar.group.visible)).toHaveLength(AREA_LIMIT);
-    for (const bar of scene.hpBars) {
+    const shown = scene.hpBars.filter(bar => bar.group.visible);
+    expect(shown).toHaveLength(areaLimit(1));
+    for (const bar of shown) {
       expect(bar.fill.scale.x).toBeLessThan(1);
       expect(bar.fill.scale.x).toBeGreaterThan(0.8);
       expect(bar.group.position.length()).toBeCloseTo(101.1);

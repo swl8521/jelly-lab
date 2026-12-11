@@ -4,22 +4,67 @@ import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
-export const HOLD_COST = 25;
-export const AREA_COST = 75;
-export const AREA_RADIUS = 2.2;
-export const AREA_LIMIT = 5;
-export interface MiningSave { rocks: number; lifetime: number; hold: boolean; area: boolean; collection: RockCollection; harvested: string[] }
+/** Hold mining, level by level: a shorter press for a steeper price. */
+export const HOLD_TIERS = [
+  { cost: 25, duration: 1500 },
+  { cost: 50, duration: 1250 },
+  { cost: 100, duration: 1000 },
+  { cost: 250, duration: 750 },
+  { cost: 500, duration: 500 },
+] as const;
+/**
+ * Range mining, level by level: how many rocks one press drains, and how far it
+ * reaches for them. Rocks lie about 0.6 to a square unit, so a radius that only
+ * grew with the count would leave the later levels pressing the same nine rocks:
+ * the reach goes as the square root of the count, keeping level one as it was.
+ */
+export const AREA_TIERS = [
+  { cost: 50, limit: 5, radius: 2.2 },
+  { cost: 100, limit: 7, radius: 2.6 },
+  { cost: 300, limit: 10, radius: 3.1 },
+  { cost: 600, limit: 15, radius: 3.8 },
+  { cost: 1200, limit: 20, radius: 4.4 },
+] as const;
+export const AREA_RADIUS = AREA_TIERS[0].radius;
+export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
+/** Upgrade levels, not flags: 0 is locked, 1 the first tier bought. */
+export interface MiningSave { rocks: number; lifetime: number; hold: number; area: number; collection: RockCollection; harvested: string[] }
+
+/** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
+export function holdDuration(level: number): number {
+  return level >= 1 ? HOLD_TIERS[Math.min(level, HOLD_TIERS.length) - 1].duration : 0;
+}
+/** How many rocks one press drains: just the one until the upgrade is bought. */
+export function areaLimit(level: number): number {
+  return level >= 1 ? AREA_TIERS[Math.min(level, AREA_TIERS.length) - 1].limit : 1;
+}
+/** How far around the clicked rock a press reaches, in world units. */
+export function areaRadius(level: number): number {
+  return level >= 1 ? AREA_TIERS[Math.min(level, AREA_TIERS.length) - 1].radius : AREA_RADIUS;
+}
+
+/** A stored level, or null for a save we should not trust. A legacy save holds a flag. */
+function levelOf(value: unknown, tiers: number, missing: number | null): number | null {
+  if (value === true) return 1;
+  if (value === false) return 0;
+  if (value === undefined) return missing;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return null;
+  return Math.min(value, tiers);
+}
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: false, area: false, collection: {}, harvested: [] };
+  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, collection: {}, harvested: [] };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
     if (!value || !Number.isSafeInteger(value.rocks) || value.rocks < 0
       || !Number.isSafeInteger(value.lifetime) || value.lifetime < value.rocks
-      || typeof value.hold !== "boolean" || !Array.isArray(value.harvested)) return fresh;
-    return { rocks: value.rocks, lifetime: value.lifetime, hold: value.hold, area: value.area === true, collection: readRockCollection(value.collection),
+      || !Array.isArray(value.harvested)) return fresh;
+    const hold = levelOf(value.hold, HOLD_TIERS.length, null);
+    const area = levelOf(value.area, AREA_TIERS.length, 0);
+    if (hold === null || area === null) return fresh;
+    return { rocks: value.rocks, lifetime: value.lifetime, hold, area, collection: readRockCollection(value.collection),
       harvested: [...new Set<string>(value.harvested.filter((id: unknown) => typeof id === "string"))] };
   } catch { return fresh; }
 }
@@ -42,18 +87,23 @@ export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSav
 }
 export function harvest(save: MiningSave, id: string): MiningSave { return harvestMany(save, [id]); }
 export function buyArea(save: MiningSave): MiningSave {
-  return save.area || save.rocks < AREA_COST ? save : { ...save, rocks: save.rocks - AREA_COST, area: true };
+  const next = AREA_TIERS[save.area];
+  return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, area: save.area + 1 };
 }
 
-export function harvestTargets(area: boolean, centre: ReturnType<typeof rockSites>[number], sites: ReturnType<typeof rockSites>) {
-  if (!area) return [centre];
+/** The rocks one press drains at this level: the clicked one, then its nearest neighbours. */
+export function harvestTargets(level: number, centre: ReturnType<typeof rockSites>[number], sites: ReturnType<typeof rockSites>) {
+  const limit = areaLimit(level);
+  if (limit <= 1) return [centre];
+  const reach = areaRadius(level);
   const distance = (site: typeof centre) => Math.hypot(site.direction.x - centre.direction.x,
     site.direction.y - centre.direction.y, site.direction.z - centre.direction.z) * MOON_SPHERE_RADIUS;
-  return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= AREA_RADIUS)
-    .sort((a, b) => distance(a) - distance(b)).slice(0, AREA_LIMIT - 1)];
+  return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= reach)
+    .sort((a, b) => distance(a) - distance(b)).slice(0, limit - 1)];
 }
 export function buyHold(save: MiningSave): MiningSave {
-  return save.hold || save.rocks < HOLD_COST ? save : { ...save, rocks: save.rocks - HOLD_COST, hold: true };
+  const next = HOLD_TIERS[save.hold];
+  return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, hold: save.hold + 1 };
 }
 
 /** Stable deposits per spherical cell; revisits never reroll mined rocks. */
