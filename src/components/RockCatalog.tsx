@@ -4,7 +4,7 @@ import { CloseIcon } from "./CloseIcon";
 import "./inventory.css";
 import "./rockCatalog.css";
 
-export function RockCatalog({ collection, onClose }: { collection: RockCollection; onClose: () => void }) {
+export function RockCatalog({ collection, materials, lifetime, onClose }: { collection: RockCollection; materials: number; lifetime: number; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   const found = SPECIMENS.filter(specimen => collection[specimen.id]).length;
   useEffect(() => {
@@ -16,12 +16,13 @@ export function RockCatalog({ collection, onClose }: { collection: RockCollectio
     <section className="mineral-inventory rock-catalog" role="dialog" aria-modal="true" aria-labelledby="catalog-title"
       onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); } }}>
       <header className="inventory-heading">
-        <div><p className="inventory-eyebrow">달에서 발견한 작은 이야기</p><h2 id="catalog-title">표본 도감</h2></div>
-        <button ref={close} onClick={onClose} aria-label="도감 닫기"><CloseIcon /></button>
+        <div><p className="inventory-eyebrow">달에서 발견한 작은 이야기</p><h2 id="catalog-title">수집품</h2></div>
+        <button ref={close} onClick={onClose} aria-label="수집품 닫기"><CloseIcon /></button>
       </header>
+      <div className="collection-balance"><span>사용 가능한 일반 돌멩이 <strong>{materials.toLocaleString()}개</strong></span><span>총 채집 {lifetime.toLocaleString()}개</span></div>
       <p className="catalog-progress" aria-live="polite">발견한 표본 <strong>{found} / {SPECIMENS.length}</strong></p>
       <progress max={SPECIMENS.length} value={found} aria-label="도감 완성도" />
-      <p className="catalog-note">종류와 희귀도를 함께 기록해요. 재료를 사용해도 발견 기록은 남아요.</p>
+      <p className="catalog-note">재료와 표본을 한곳에서 확인해요. 아래 개수는 누적 발견 기록이며, 재료를 사용해도 유지돼요.</p>
       <div className="catalog-legend">{ROCK_RARITIES.map(rarity => <span key={rarity.id} style={{ color: rarity.color }}>{rarity.name}</span>)}</div>
       <ul className="catalog-grid">
         {SPECIMENS.map(specimen => {

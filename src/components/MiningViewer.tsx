@@ -1,11 +1,11 @@
 import { RockCatalog } from "./RockCatalog";
+import { regionCounts, regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { SPECIMENS } from "../shared/rockCatalog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import { buyHold, buyArea, harvestMany, AREA_COST, AREA_LIMIT, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
-import { MineralInventory } from "./MineralInventory";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import "./mining.css";
@@ -23,11 +23,11 @@ export default function MiningViewer() {
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
+  const regionalCounts = useMemo(() => regionCounts(save.harvested), [save.harvested]);
   const [catalog, setCatalog] = useState(false);
   const [discovery, setDiscovery] = useState("");
-  const [inventory, setInventory] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [place, setPlace] = useState({ key: "", count: 0 });
+  const [place, setPlace] = useState({ key: "", count: 0, lat: 0, lon: 0 });
   const [error, setError] = useState("");
   const [gained, setGained] = useState(0);
   const [gainAmount, setGainAmount] = useState(1);
@@ -57,7 +57,7 @@ export default function MiningViewer() {
           setDiscovery(discovered.map(specimen => `${specimen.rarity.name} ${specimen.kind.name}`).join(" · "));
           persist(next); setGained(value => value + 1);
           effects.play();
-        }, (key, count) => { setPlace({ key, count }); setReady(true); },
+        }, (key, count, coords) => { setPlace({ key, count, ...coords }); setReady(true); },
           () => setError("지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요."));
         scene.current = manager;
       } catch {
@@ -70,13 +70,12 @@ export default function MiningViewer() {
     };
   }, []);
 
-  useEffect(() => { scene.current?.setBlocked(inventory || catalog); }, [inventory, catalog]);
+  useEffect(() => { scene.current?.setBlocked(catalog); }, [catalog]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
-      if (event.code === "KeyI" && !event.repeat) { event.preventDefault(); setCatalog(false); setInventory(open => !open); }
-      if (event.code === "KeyB" && !event.repeat) { event.preventDefault(); setInventory(false); setCatalog(open => !open); }
-      if (event.code === "Escape") { setInventory(false); setCatalog(false); }
+      if ((event.code === "KeyI" || event.code === "KeyB") && !event.repeat) { event.preventDefault(); setCatalog(open => !open); }
+      if (event.code === "Escape") setCatalog(false);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -112,8 +111,7 @@ export default function MiningViewer() {
         </button>
         {!save.area && <small>{save.rocks < AREA_COST ? `${AREA_COST - save.rocks}개 더 모으면 열려요` : "범위 채집을 해금할 수 있어요."}</small>}
       </div>
-      <button className="mining-bag" onClick={() => setInventory(true)}>인벤토리</button>
-      <button className="mining-bag" onClick={() => { setInventory(false); setCatalog(true); }}>표본 도감 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+      <button className="mining-bag" onClick={() => setCatalog(true)}>수집품 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
       <div className="mining-feedback" aria-label="채집 효과 설정">
         <button aria-pressed={sound} onClick={() => {
           const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
@@ -123,15 +121,19 @@ export default function MiningViewer() {
         }}>진동 {vibration ? "켜짐" : "꺼짐"}</button>
       </div>
     </section>
-    <div className="mining-location"><span>탐색 구역 {place.key || "준비 중"}</span><span>주변 돌멩이 {place.count}개</span></div>
+    <div className="mining-location">
+      <span>{ready ? `${Math.abs(place.lat).toFixed(3)}° ${place.lat >= 0 ? "N" : "S"} · ${Math.abs(place.lon).toFixed(3)}° ${place.lon >= 0 ? "E" : "W"}` : "위치 확인 중"}</span>
+      <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
+        : `지역 이름 해금 ${Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST)}/${REGION_NAME_COST}`}</span>
+      <span>주변 돌멩이 {place.count}개</span>
+    </div>
     <div className="mining-help mining-help-desktop"><span>돌멩이 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
     <div className="mining-help mining-help-mobile"><span>돌멩이 터치 · 채집</span><span>한 손가락 드래그 · 이동</span><span>두 손가락 드래그 · 회전</span><span>핀치 · 확대 / 축소</span></div>
     {!ready && !error && <p className="mining-message">달 표면을 준비하고 있어요…</p>}
     {error && <p className="mining-message" role="alert">{error}</p>}
     {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">표본 +{gainAmount}</span>}
     {discovery && <div key={gained} className="mining-discovery" role="status">첫 발견 · {discovery}</div>}
-    {catalog && <RockCatalog collection={save.collection} onClose={() => setCatalog(false)} />}
+    {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
-    {inventory && <MineralInventory inventory={{ rock: save.rocks }} onClose={() => setInventory(false)} />}
   </main>;
 }

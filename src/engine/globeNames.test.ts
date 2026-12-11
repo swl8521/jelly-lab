@@ -3,7 +3,7 @@ import { namesForView } from "./RoundGround";
 import { basisAt } from "../objects/MoonGlobe";
 import { NAME_SIZE, nameWidth } from "../objects/floorNames";
 import { MOON_SPHERE_RADIUS, degreesOf, towards } from "../world/moon";
-import { type MoonPlace } from "../world/moonPlaces";
+import { MOON_PLACES, type MoonPlace } from "../world/moonPlaces";
 
 /** Where a name is drawn, and the ground it covers there. */
 function drawn(one: MoonPlace) {
@@ -50,6 +50,14 @@ function crossing(lat: number, lon: number): string[] {
 }
 
 describe("place names drawn on the ball", () => {
+  it("keeps unlocked Torricelli R visible instead of spending its slot on locked names", () => {
+    const place = MOON_PLACES.find(place => place.name === "Torricelli R")!;
+    const coords = degreesOf(place.x, place.z);
+    expect(namesForView(coords.lat, coords.lon, place => place.name === "Torricelli R", "Torricelli R")
+      .map(place => place.name)).toEqual(["Torricelli R"]);
+    expect(namesForView(coords.lat, coords.lon, () => true, "Torricelli R")[0].name).toBe("Torricelli R");
+    expect(namesForView(coords.lat, coords.lon, () => false)).toEqual([]);
+  });
   it("does not draw one name across another at the spot that showed it", () => {
     // Longomontanus and Longomontanus Z, eleven units apart on the flat map
     // and seven on the ground: the pair in the picture the bug came with.

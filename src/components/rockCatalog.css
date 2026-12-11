@@ -15,3 +15,5 @@
 .mining-discovery { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); max-width: 85%; padding: 12px 20px; border: 1px solid #edc56a80; border-radius: 14px; background: #27222de6; color: #ffe6a6; font-size: 13px; pointer-events: none; animation: catalog-discovery 3s both; }
 @keyframes catalog-discovery { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mining-discovery { animation-duration: 1s; } }
+
+.collection-balance { margin-top: 18px; padding: 14px; border-radius: 12px; background: #f4e8ee; display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: #775765; }

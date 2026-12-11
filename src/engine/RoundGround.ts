@@ -7,7 +7,7 @@ import {
   MOON_SPHERE_RADIUS, degreesOf, latLonOf, namesIn, placeOf, towards,
 } from "../world/moon";
 import { type Heights, loadHeights, radiusAt } from "../world/moonHeight";
-import { type MoonPlace } from "../world/moonPlaces";
+import { MOON_PLACES, type MoonPlace } from "../world/moonPlaces";
 
 /**
  * The Moon a shared room is standing on, drawn.
@@ -72,7 +72,19 @@ export class RoundGround {
   private drawnAt: THREE.Vector3 | null = null;
   private thrownAway = false;
 
-  constructor() {
+  private nameFilter: (place: MoonPlace) => boolean = () => true;
+  private priorityName: string | null = null;
+  private extraNames: readonly MoonPlace[];
+
+  setNameFilter(filter: (place: MoonPlace) => boolean, priority: string | null = null): void {
+    this.nameFilter = filter;
+    this.priorityName = priority;
+    this.clearNames();
+    if (this.drawnAt) this.rebuildNames(this.drawnAt);
+  }
+
+  constructor(extraNames: readonly MoonPlace[] = []) {
+    this.extraNames = extraNames;
     this.ground = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
@@ -179,7 +191,12 @@ export class RoundGround {
 
   private rebuildNames(to: THREE.Vector3): void {
     const place = latLonOf(to.x, to.y, to.z);
-    const wanted = namesForView(place.lat, place.lon);
+    const extras = this.extraNames.filter(one => {
+      const where = degreesOf(one.x, one.z);
+      const direction = towards(where.lat, where.lon);
+      return to.distanceTo(new THREE.Vector3(direction.x, direction.y, direction.z)) * MOON_SPHERE_RADIUS < 45;
+    });
+    const wanted = [...namesForView(place.lat, place.lon, this.nameFilter, this.priorityName), ...extras.filter(this.nameFilter)];
     const keep = new Set(wanted.map((one) => one.name));
 
     for (const [name, label] of this.drawn) {
@@ -228,12 +245,16 @@ export class RoundGround {
  * Longomontanus Z were eleven units apart and both kept - and then drawn
  * one across the other, seven units apart, at fifty degrees south.
  */
-export function namesForView(lat: number, lon: number): MoonPlace[] {
+export function namesForView(lat: number, lon: number, visible: (place: MoonPlace) => boolean = () => true,
+  priority: string | null = null): MoonPlace[] {
+  // Hidden names must not consume the display budget or crowd out an unlocked name.
+  const candidates = namesIn(boxAround(placeOf(lat, lon)), MOON_PLACES.filter(visible), priority ? Infinity : 12);
+  if (priority) candidates.sort((a, b) => Number(b.name === priority) - Number(a.name === priority));
   return namesThatFit(
-    namesIn(boxAround(placeOf(lat, lon))),
+    candidates,
     undefined, undefined, undefined,
     (z) => Math.cos((degreesOf(0, z).lat * Math.PI) / 180),
-  );
+  ).slice(0, 12);
 }
 
 export { basisAt, PATCH_SLACK };

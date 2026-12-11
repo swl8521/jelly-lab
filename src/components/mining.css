@@ -44,3 +44,6 @@
 
 
 .mining-area-upgrade { margin-top: 20px; }
+
+.mining-location { flex-wrap: wrap; max-width: calc(100% - 24px); }
+@media(max-width: 650px) { .mining-location { flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; } }

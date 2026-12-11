@@ -22,11 +22,12 @@ function hash(text: string): number {
   for (const letter of text) value = Math.imul(value ^ letter.charCodeAt(0), 16777619) >>> 0;
   return value;
 }
-/** Fixed per-cell special deposit; all identities stay stable across reloads. */
+/** Stable per-rock roll: 0.1% legendary, 30% rare, 69.9% common. */
 export function specimenAt(key: string, index: number, count: number): RockSpecimen {
   const kind = ROCK_KINDS[hash(`${key}/${index}:kind`) % ROCK_KINDS.length].id;
-  const rarity = index === hash(`${key}:legendary`) % count ? "legendary"
-    : hash(`${key}/${index}:rarity`) % 100 < 9 ? "rare" : "common";
+  void count;
+  const roll = hash(`${key}/${index}:rarity:v2`) / 4294967296;
+  const rarity = rarityAt(roll);
   return { kind, rarity, id: `${kind}:${rarity}` };
 }
 export function readRockCollection(value: unknown): RockCollection {
@@ -42,4 +43,8 @@ export function specimenAppearance(specimen: RockSpecimen) {
   const kind = ROCK_KINDS.find(kind => kind.id === specimen.kind)!;
   const rarity = ROCK_RARITIES.find(rarity => rarity.id === specimen.rarity)!;
   return { kind, rarity, color: specimen.rarity === "common" ? kind.color : rarity.color };
+}
+
+export function rarityAt(roll: number): RockRarity {
+  return roll < 0.001 ? "legendary" : roll < 0.301 ? "rare" : "common";
 }

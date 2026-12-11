@@ -1,10 +1,12 @@
+import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionCounts, regionName, miningStartPose } from "../shared/miningPlaces";
+import { latLonOf } from "../world/moon";
 import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
-import { homePlace, spherePartition } from "../shared/partition";
+import { spherePartition } from "../shared/partition";
 import { rockSites, harvestTargets, HOLD_INTERVAL, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
@@ -12,7 +14,8 @@ export class MiningScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1200);
   private renderer = new THREE.WebGLRenderer({ antialias: true });
-  private ground = new RoundGround();
+  private ground = new RoundGround([APOLLO_PLACE]);
+  private nameSignature: string | null = null;
   private controls: OrbitControls;
   private mesh: THREE.InstancedMesh;
   private sparkles = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -23,6 +26,7 @@ export class MiningScene {
   private observer: ResizeObserver;
   private anchor = new THREE.Vector3();
   private lastLoaded = false;
+  private lastCoords = "";
   private press: { id: number; x: number; y: number; mining: boolean } | null = null;
   private lastHarvest = -Infinity;
   private blocked = false;
@@ -31,10 +35,10 @@ export class MiningScene {
 
   private getSave: () => MiningSave;
   private collect: (ids: string[]) => void;
-  private report: (key: string, count: number) => void;
+  private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
 
   constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (ids: string[]) => void, report: (key: string, count: number) => void,
+    collect: (ids: string[]) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
     failed: () => void) {
     this.getSave = getSave; this.collect = collect; this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
@@ -52,13 +56,10 @@ export class MiningScene {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.mouseButtons = { LEFT: undefined, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: undefined, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    const home = homePlace();
-    const up = new THREE.Vector3(home.x, home.y ?? 0, home.z).normalize();
-    this.controls.target.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
-    this.camera.up.copy(up);
-    const back = new THREE.Vector3(0, 1, 0).cross(up).normalize();
-    this.camera.position.copy(this.controls.target).addScaledVector(up, 10).addScaledVector(back, 9);
-    aimOrbitAxis(this.controls, up); this.controls.update();
+    const pose = miningStartPose(this.ground.radiusAt(APOLLO_DIRECTION.x, APOLLO_DIRECTION.y, APOLLO_DIRECTION.z));
+    this.controls.target.copy(pose.target);
+    this.camera.up.copy(pose.up); this.camera.position.copy(pose.camera);
+    aimOrbitAxis(this.controls, pose.up); this.controls.update();
     const sample = makeLunarMineral(mineralAt("", 0));
     const rock = sample.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
     rock.geometry.translate(0, rock.position.y, 0);
@@ -119,7 +120,16 @@ export class MiningScene {
     this.mesh.count = this.sites.length;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.computeBoundingSphere();
-    this.report(key, this.sites.length);
+    const unlocked = [...regionCounts(this.getSave().harvested)].filter(([, count]) => count >= REGION_NAME_COST)
+      .map(([key]) => regionName(key)).sort();
+    const currentName = regionName(key);
+    const signature = `${currentName}|${unlocked.join("|")}`;
+    if (signature !== this.nameSignature) {
+      this.nameSignature = signature;
+      const visible = new Set(unlocked);
+      this.ground.setNameFilter(place => visible.has(place.name), visible.has(currentName) ? currentName : null);
+    }
+    this.report(key, this.sites.length, latLonOf(focus.x, focus.y, focus.z));
   }
 
   private hit(x: number, y: number) {
@@ -212,6 +222,12 @@ export class MiningScene {
       this.ground.draw(this.controls.target);
       if (this.anchor.distanceTo(focus) * 174 > 3 || this.lastLoaded !== this.ground.loaded) {
         this.lastLoaded = this.ground.loaded; this.rebuild();
+      }
+      const coords = latLonOf(focus.x, focus.y, focus.z);
+      const coordsKey = `${coords.lat.toFixed(3)}:${coords.lon.toFixed(3)}`;
+      if (coordsKey !== this.lastCoords) {
+        this.lastCoords = coordsKey;
+        this.report(spherePartition().keyOf(focus), this.sites.length, coords);
       }
       this.tickHarvest(performance.now());
       this.pops = this.pops.filter(pop => {
