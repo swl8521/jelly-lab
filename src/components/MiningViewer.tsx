@@ -96,7 +96,7 @@ export default function MiningViewer() {
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold ? "업그레이드 완료" : "첫 번째 도구"}</span>
         <h2>연속 채집</h2>
-        <p>{save.hold ? "돌멩이 위에서 누른 채 움직이면 연속으로 모아요." : "한 번씩 클릭하던 손길을, 누른 채 쓸어 담는 손길로."}</p>
+        <p>{save.hold ? "같은 돌을 1.5초간 누르면 채집해요. HP는 조금씩 줄어들어요." : "기본은 돌 하나에 5번 클릭. 해금하면 1.5초간 눌러 채집할 수 있어요."}</p>
         <button disabled={save.hold || save.rocks < HOLD_COST} onClick={() => persist(buyHold(current.current))}>
           {save.hold ? "사용 중 · 누른 채 채집" : `돌멩이 ${HOLD_COST}개로 업그레이드`}
         </button>
@@ -105,7 +105,7 @@ export default function MiningViewer() {
       <div className="mining-upgrade mining-area-upgrade">
         <span className="mining-tag">{save.area ? "업그레이드 완료" : "한 번에 더 넓게"}</span>
         <h2>범위 채집</h2>
-        <p>클릭한 돌 주변의 가까운 돌을 최대 {AREA_LIMIT}개까지 함께 모아요. 연속 채집과 함께 사용할 수 있어요.</p>
+        <p>클릭한 돌 주변의 가까운 돌까지, 최대 {AREA_LIMIT}개의 HP를 한 번에 함께 깎아요. 깎이는 돌마다 HP바가 떠요. 연속 채집과 함께 사용할 수 있어요.</p>
         <button disabled={save.area || save.rocks < AREA_COST} onClick={() => persist(buyArea(current.current))}>
           {save.area ? "사용 중 · 한 번에 최대 5개" : `돌멩이 ${AREA_COST}개로 업그레이드`}
         </button>
@@ -127,8 +127,8 @@ export default function MiningViewer() {
         : `지역 이름 해금 ${Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST)}/${REGION_NAME_COST}`}</span>
       <span>주변 돌멩이 {place.count}개</span>
     </div>
-    <div className="mining-help mining-help-desktop"><span>돌멩이 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
-    <div className="mining-help mining-help-mobile"><span>돌멩이 터치 · 채집</span><span>한 손가락 드래그 · 이동</span><span>두 손가락 드래그 · 회전</span><span>핀치 · 확대 / 축소</span></div>
+    <div className="mining-help mining-help-desktop"><span>돌멩이 5번 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
+    <div className="mining-help mining-help-mobile"><span>돌멩이 5번 터치 · 채집</span><span>한 손가락 드래그 · 이동</span><span>두 손가락 드래그 · 회전</span><span>핀치 · 확대 / 축소</span></div>
     {!ready && !error && <p className="mining-message">달 표면을 준비하고 있어요…</p>}
     {error && <p className="mining-message" role="alert">{error}</p>}
     {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">표본 +{gainAmount}</span>}

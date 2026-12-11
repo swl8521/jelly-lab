@@ -1,5 +1,6 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionCounts, regionName, miningStartPose } from "../shared/miningPlaces";
 import { latLonOf } from "../world/moon";
+import { MiningHealth, CLICKS_PER_ROCK, HOLD_DURATION_MS } from "../shared/MiningHealth";
 import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -7,7 +8,7 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, HOLD_INTERVAL, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, AREA_LIMIT, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
 export class MiningScene {
@@ -28,8 +29,15 @@ export class MiningScene {
   private anchor = new THREE.Vector3();
   private lastLoaded = false;
   private lastCoords = "";
-  private press: { id: number; x: number; y: number; mining: boolean } | null = null;
-  private lastHarvest = -Infinity;
+  private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean; target: string | null } | null = null;
+  private health = new MiningHealth();
+  private hpShape = { back: new THREE.PlaneGeometry(1.4, 0.14), fill: new THREE.PlaneGeometry(1.3, 0.08) };
+  private hpPaint = { back: new THREE.MeshBasicMaterial({ color: 0x28242d, depthTest: false }),
+    fill: new THREE.MeshBasicMaterial({ color: 0xe9c8a1, depthTest: false }) };
+  private hpBars: { group: THREE.Group; fill: THREE.Mesh }[] = [];
+  /** One entry per rock damaged recently, so range mining shows every bar it drains. */
+  private hpShown = new Map<string, { site: ReturnType<typeof rockSites>[number]; hp: number; shown: number; until: number }>();
+  private lastFrame = 0;
   private blocked = false;
   private disposed = false;
   private pops: { mesh: THREE.Mesh; started: number; origin: THREE.Vector3; up: THREE.Vector3 }[] = [];
@@ -81,6 +89,14 @@ export class MiningScene {
     };
     rock.material.customProgramCacheKey = () => "mining-body-shine-v1";
     this.scene.add(this.mesh);
+    for (let bar = 0; bar < AREA_LIMIT; bar++) {
+      const group = new THREE.Group();
+      const back = new THREE.Mesh(this.hpShape.back, this.hpPaint.back);
+      const fill = new THREE.Mesh(this.hpShape.fill, this.hpPaint.fill);
+      back.renderOrder = 10; fill.renderOrder = 11; fill.position.z = 0.001;
+      group.add(back, fill); group.visible = false;
+      this.hpBars.push({ group, fill }); this.scene.add(group);
+    }
     const canvas = this.renderer.domElement;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", this.down);
@@ -154,11 +170,23 @@ export class MiningScene {
     return this.camera.position.clone().sub(hit.point).dot(direction) > 0 ? site : null;
   }
 
-  private mine(x: number, y: number) {
+  private damageAt(x: number, y: number, amount: number) {
     const site = this.hit(x, y);
     if (!site) return false;
     const targets = harvestTargets(this.getSave().area, site, this.sites);
+    const now = performance.now();
+    const depleted: typeof targets = [];
     for (const target of targets) {
+      const before = this.health.hp(target.id);
+      const hp = this.health.damage(target.id, amount);
+      if (hp === 0) depleted.push(target);
+      // Hold the empty bar only briefly; a partly mined rock keeps its bar up between clicks.
+      const shown = this.hpShown.get(target.id)?.shown ?? before;
+      this.hpShown.delete(target.id);
+      this.hpShown.set(target.id, { site: target, hp, shown, until: now + (hp === 0 ? 300 : 1800) });
+    }
+    if (!depleted.length) return true;
+    for (const target of depleted) {
       const appearance = specimenAppearance(target.specimen);
       const material = (this.mesh.material as THREE.MeshStandardMaterial).clone();
       material.color.set(appearance.color);
@@ -169,8 +197,10 @@ export class MiningScene {
       pop.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(target.size); this.scene.add(pop);
       this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
     }
-    this.collect(targets.map(target => target.id));
-    this.lastHarvest = performance.now(); this.rebuild();
+    const ids = depleted.map(target => target.id);
+    this.health.forget(ids);
+    this.collect(ids);
+    this.rebuild();
     return true;
   }
 
@@ -178,8 +208,10 @@ export class MiningScene {
     if (this.blocked) return;
     if (event.button !== 0) { this.cancel(); return; }
     if (!event.isPrimary) { this.cancel(); return; }
-    const mining = this.mine(event.clientX, event.clientY);
-    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining };
+    const target = this.hit(event.clientX, event.clientY);
+    const now = performance.now();
+    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
+      at: now, tickAt: now, held: false, target: target?.id ?? null };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
@@ -206,13 +238,41 @@ export class MiningScene {
     }
     press.x = event.clientX; press.y = event.clientY;
   }
-  private up(event: PointerEvent) { if (this.press?.id === event.pointerId) this.cancel(); }
+  private up(event: PointerEvent) {
+    const press = this.press;
+    if (press?.id !== event.pointerId) return;
+    if (!this.blocked && press.mining && !press.held && this.hit(event.clientX, event.clientY)?.id === press.target) {
+      this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
+    }
+    this.cancel();
+  }
   private cancel() { this.press = null; }
 
   private tickHarvest(now: number) {
-    if (!this.blocked && this.press?.mining && this.getSave().hold && now - this.lastHarvest >= HOLD_INTERVAL) {
-      this.mine(this.press.x, this.press.y);
-    }
+    const press = this.press;
+    if (this.blocked || !press?.mining || !this.getSave().hold) return;
+    if (now - press.at < 250) return;
+    const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);
+    press.held = true; press.tickAt = now;
+    this.damageAt(press.x, press.y, elapsed / HOLD_DURATION_MS);
+  }
+
+  private updateHP(now: number) {
+    const elapsed = Math.min(100, Math.max(0, now - this.lastFrame)); this.lastFrame = now;
+    for (const [id, shown] of this.hpShown) if (now >= shown.until) this.hpShown.delete(id);
+    // One bar per rock, newest first when more rocks were hit than the pool holds.
+    const live = [...this.hpShown.values()].slice(-this.hpBars.length);
+    live.forEach((shown, index) => {
+      shown.shown += (shown.hp - shown.shown) * (1 - Math.exp(-elapsed / 65));
+      const bar = this.hpBars[index];
+      bar.group.visible = true;
+      bar.fill.scale.x = Math.max(0.001, shown.shown);
+      bar.fill.position.x = -0.65 + 0.65 * shown.shown;
+      const d = shown.site.direction;
+      bar.group.position.set(d.x, d.y, d.z).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) + 1.1);
+      bar.group.quaternion.copy(this.camera.quaternion);
+    });
+    for (let rest = live.length; rest < this.hpBars.length; rest++) this.hpBars[rest].group.visible = false;
   }
 
   private animate = () => {
@@ -244,6 +304,7 @@ export class MiningScene {
         pop.mesh.scale.setScalar((1 - age) * 1.1);
         return true;
       });
+      this.updateHP(performance.now());
       this.shineTime.value = performance.now() / 1000;
       this.renderer.render(this.scene, this.camera);
     }
@@ -255,6 +316,8 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
+    this.hpShape.back.dispose(); this.hpShape.fill.dispose();
+    this.hpPaint.back.dispose(); this.hpPaint.fill.dispose();
     this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());
     this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();

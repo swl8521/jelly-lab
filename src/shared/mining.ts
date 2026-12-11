@@ -5,7 +5,6 @@ import { readConquestBook } from "./awakening";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
 export const HOLD_COST = 25;
-export const HOLD_INTERVAL = 180;
 export const AREA_COST = 75;
 export const AREA_RADIUS = 2.2;
 export const AREA_LIMIT = 5;

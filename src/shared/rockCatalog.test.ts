@@ -40,11 +40,11 @@ it("preserves older progress without inventing historical specimen identities", 
     .toEqual({ "basalt:common": 2 });
 });
 
-it("uses mutually exclusive 0.1% legendary and 30% rare intervals", () => {
+it("uses mutually exclusive 0.1% legendary and 5% rare intervals", () => {
   expect(rarityAt(0)).toBe("legendary");
   expect(rarityAt(0.0009999)).toBe("legendary");
   expect(rarityAt(0.001)).toBe("rare");
-  expect(rarityAt(0.3009999)).toBe("rare");
-  expect(rarityAt(0.301)).toBe("common");
+  expect(rarityAt(0.0509999)).toBe("rare");
+  expect(rarityAt(0.051)).toBe("common");
   expect(rarityAt(0.99999)).toBe("common");
 });
