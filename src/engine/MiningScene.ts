@@ -18,7 +18,8 @@ export class MiningScene {
   private nameSignature: string | null = null;
   private controls: OrbitControls;
   private mesh: THREE.InstancedMesh;
-  private sparkles = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+  private shineTime = { value: 0 };
+  private shine = new THREE.InstancedBufferAttribute(new Float32Array(8000 * 4), 4);
   private sites: ReturnType<typeof rockSites> = [];
   private ray = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -66,7 +67,20 @@ export class MiningScene {
     this.mesh = new THREE.InstancedMesh(rock.geometry, rock.material, 8000);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     (this.mesh.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
-    this.scene.add(this.mesh, this.sparkles);
+    rock.geometry.setAttribute("miningShine", this.shine);
+    rock.material.onBeforeCompile = shader => {
+      shader.uniforms.miningTime = this.shineTime;
+      shader.vertexShader = shader.vertexShader.replace("#include <common>",
+        "#include <common>\nattribute vec4 miningShine;\nvarying vec4 vMiningShine;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMiningShine = miningShine;");
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>",
+        "#include <common>\nuniform float miningTime;\nvarying vec4 vMiningShine;")
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          float miningPulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(miningTime * 4.0));
+          totalEmissiveRadiance += vMiningShine.rgb * vMiningShine.a * miningPulse;`);
+    };
+    rock.material.customProgramCacheKey = () => "mining-body-shine-v1";
+    this.scene.add(this.mesh);
     const canvas = this.renderer.domElement;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", this.down);
@@ -96,8 +110,6 @@ export class MiningScene {
       !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
-    const sparklePositions: number[] = [];
-    const sparkleColors: number[] = [];
     this.sites.forEach((site, index) => {
       const d = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
       dummy.position.copy(d).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) - 0.035);
@@ -105,17 +117,12 @@ export class MiningScene {
       const appearance = specimenAppearance(site.specimen);
       dummy.rotateY(site.turn); dummy.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(site.size);
       this.mesh.setColorAt(index, new THREE.Color(appearance.color));
-      if (site.specimen.rarity !== "common") {
-        const light = d.clone().multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) + 0.7);
-        sparklePositions.push(light.x, light.y, light.z);
-        sparkleColors.push(...new THREE.Color(appearance.rarity.color).toArray());
-      }
+      const glow = new THREE.Color(appearance.rarity.color);
+      const strength = site.specimen.rarity === "legendary" ? 1.4 : site.specimen.rarity === "rare" ? 0.8 : 0;
+      this.shine.setXYZW(index, glow.r, glow.g, glow.b, strength);
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
-    this.sparkles.geometry.dispose();
-    this.sparkles.geometry = new THREE.BufferGeometry();
-    this.sparkles.geometry.setAttribute("position", new THREE.Float32BufferAttribute(sparklePositions, 3));
-    this.sparkles.geometry.setAttribute("color", new THREE.Float32BufferAttribute(sparkleColors, 3));
+    this.shine.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.count = this.sites.length;
     this.mesh.instanceMatrix.needsUpdate = true;
@@ -237,7 +244,7 @@ export class MiningScene {
         pop.mesh.scale.setScalar((1 - age) * 1.1);
         return true;
       });
-      (this.sparkles.material as THREE.PointsMaterial).opacity = 0.55 + Math.sin(performance.now() / 280) * 0.3;
+      this.shineTime.value = performance.now() / 1000;
       this.renderer.render(this.scene, this.camera);
     }
   };
@@ -248,7 +255,6 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
-    this.sparkles.geometry.dispose(); (this.sparkles.material as THREE.Material).dispose();
     this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());
     this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();
