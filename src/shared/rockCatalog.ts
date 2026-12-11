@@ -22,7 +22,7 @@ function hash(text: string): number {
   for (const letter of text) value = Math.imul(value ^ letter.charCodeAt(0), 16777619) >>> 0;
   return value;
 }
-/** Stable per-rock roll: 0.1% legendary, 5% rare, 94.9% common. */
+/** Stable per-rock roll: 0.01% legendary, 5% rare, 94.99% common. */
 export function specimenAt(key: string, index: number, count: number): RockSpecimen {
   const kind = ROCK_KINDS[hash(`${key}/${index}:kind`) % ROCK_KINDS.length].id;
   void count;
@@ -46,5 +46,5 @@ export function specimenAppearance(specimen: RockSpecimen) {
 }
 
 export function rarityAt(roll: number): RockRarity {
-  return roll < 0.001 ? "legendary" : roll < 0.051 ? "rare" : "common";
+  return roll < 0.0001 ? "legendary" : roll < 0.0501 ? "rare" : "common";
 }

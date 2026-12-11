@@ -3,7 +3,7 @@ import { regionCounts, regionName, REGION_NAME_COST } from "../shared/miningPlac
 import { SPECIMENS } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
-import { buyHold, buyArea, harvestMany, AREA_COST, AREA_LIMIT, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
+import { buyHold, buyArea, harvestMany, AREA_COST, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
@@ -96,7 +96,6 @@ export default function MiningViewer() {
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold ? "업그레이드 완료" : "첫 번째 도구"}</span>
         <h2>연속 채집</h2>
-        <p>{save.hold ? "같은 돌을 1.5초간 누르면 채집해요. HP는 조금씩 줄어들어요." : "기본은 돌 하나에 5번 클릭. 해금하면 1.5초간 눌러 채집할 수 있어요."}</p>
         <button disabled={save.hold || save.rocks < HOLD_COST} onClick={() => persist(buyHold(current.current))}>
           {save.hold ? "사용 중 · 누른 채 채집" : `돌멩이 ${HOLD_COST}개로 업그레이드`}
         </button>
@@ -105,7 +104,6 @@ export default function MiningViewer() {
       <div className="mining-upgrade mining-area-upgrade">
         <span className="mining-tag">{save.area ? "업그레이드 완료" : "한 번에 더 넓게"}</span>
         <h2>범위 채집</h2>
-        <p>클릭한 돌 주변의 가까운 돌까지, 최대 {AREA_LIMIT}개의 HP를 한 번에 함께 깎아요. 깎이는 돌마다 HP바가 떠요. 연속 채집과 함께 사용할 수 있어요.</p>
         <button disabled={save.area || save.rocks < AREA_COST} onClick={() => persist(buyArea(current.current))}>
           {save.area ? "사용 중 · 한 번에 최대 5개" : `돌멩이 ${AREA_COST}개로 업그레이드`}
         </button>

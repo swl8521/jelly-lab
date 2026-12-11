@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import { ROCK_RARITIES, SPECIMENS, type RockCollection } from "../shared/rockCatalog";
 import { CloseIcon } from "./CloseIcon";
+import { useDragScroll } from "./useDragScroll";
 import "./inventory.css";
 import "./rockCatalog.css";
 
 export function RockCatalog({ collection, materials, lifetime, onClose }: { collection: RockCollection; materials: number; lifetime: number; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
+  const scroll = useDragScroll<HTMLElement>();
   const found = SPECIMENS.filter(specimen => collection[specimen.id]).length;
   useEffect(() => {
     const previous = document.activeElement;
@@ -13,7 +15,7 @@ export function RockCatalog({ collection, materials, lifetime, onClose }: { coll
     return () => { if (previous instanceof HTMLElement) previous.focus(); };
   }, []);
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="mineral-inventory rock-catalog" role="dialog" aria-modal="true" aria-labelledby="catalog-title"
+    <section ref={scroll} className="mineral-inventory rock-catalog" role="dialog" aria-modal="true" aria-labelledby="catalog-title"
       onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); } }}>
       <header className="inventory-heading">
         <div><p className="inventory-eyebrow">달에서 발견한 작은 이야기</p><h2 id="catalog-title">수집품</h2></div>

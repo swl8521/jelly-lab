@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { SPECIMENS, specimenAt, readRockCollection, rarityAt } from "./rockCatalog";
 import { buyArea, buyHold, harvestMany, readMiningSave, rockSites } from "./mining";
+import { bandCount, columnCount } from "./sphereCells";
 
 it("keeps twelve distinct combinations and stable rare deposits", () => {
   expect(new Set(SPECIMENS.map(specimen => specimen.id)).size).toBe(12);
@@ -10,24 +11,40 @@ it("keeps twelve distinct combinations and stable rare deposits", () => {
   }
 });
 
-it("makes every catalog combination discoverable across the world", () => {
+// Legendary is 0.01%: a couple of dozen rocks on the whole Moon, so a band of
+// 68 cells holds every common and rare combination but rarely a legendary one.
+it("makes every common and rare combination discoverable within one band", () => {
   const found = new Set<string>();
   for (let column = 0; column < 68; column++) {
     for (const site of rockSites(`17:${column}`)) found.add(site.specimen.id);
   }
-  expect([...found].sort()).toEqual(SPECIMENS.map(specimen => specimen.id).sort());
+  const reachable = SPECIMENS.filter(specimen => specimen.rarity.id !== "legendary").map(specimen => specimen.id);
+  expect(reachable.filter(id => !found.has(id))).toEqual([]);
+  expect(found.size).toBeGreaterThanOrEqual(reachable.length);
+});
+
+it("still leaves a legendary specimen somewhere on the Moon", () => {
+  const bands = bandCount();
+  let legendary = 0;
+  for (let band = 0; band < bands; band++) {
+    for (let column = 0; column < columnCount(band); column++) {
+      legendary += rockSites(`${band}:${column}`).filter(site => site.specimen.rarity === "legendary").length;
+    }
+  }
+  expect(legendary).toBeGreaterThan(0);
 });
 
 it("keeps rare specimens out of spendable materials, and records batch finds once", () => {
   const sites = rockSites("17:0");
   const ordinary = sites.find(site => site.specimen.rarity === "common")!;
-  const legendary = Array.from({ length: 68 }, (_, col) => rockSites(`17:${col}`)).flat().find(site => site.specimen.rarity === "legendary")!;
-  const save = harvestMany(readMiningSave(null), [ordinary.id, legendary.id, legendary.id]);
+  // A rare rock, not a legendary one: legendary is too thin on the ground to rely on here.
+  const prized = sites.find(site => site.specimen.rarity === "rare")!;
+  const save = harvestMany(readMiningSave(null), [ordinary.id, prized.id, prized.id]);
   expect(save.rocks).toBe(1);
   expect(save.lifetime).toBe(2);
-  expect(save.collection[legendary.specimen.id]).toBe(1);
+  expect(save.collection[prized.specimen.id]).toBe(1);
   expect(Object.values(save.collection).reduce((a, b) => a + b, 0)).toBe(2);
-  expect(harvestMany(save, [ordinary.id, legendary.id])).toBe(save);
+  expect(harvestMany(save, [ordinary.id, prized.id])).toBe(save);
   expect(readMiningSave(JSON.stringify(save))).toEqual(save);
   const rich = { ...save, rocks: 100, lifetime: 102 };
   expect(buyArea(buyHold(rich)).collection).toEqual(save.collection);
@@ -40,11 +57,11 @@ it("preserves older progress without inventing historical specimen identities", 
     .toEqual({ "basalt:common": 2 });
 });
 
-it("uses mutually exclusive 0.1% legendary and 5% rare intervals", () => {
+it("uses mutually exclusive 0.01% legendary and 5% rare intervals", () => {
   expect(rarityAt(0)).toBe("legendary");
-  expect(rarityAt(0.0009999)).toBe("legendary");
-  expect(rarityAt(0.001)).toBe("rare");
-  expect(rarityAt(0.0509999)).toBe("rare");
-  expect(rarityAt(0.051)).toBe("common");
+  expect(rarityAt(0.0000999)).toBe("legendary");
+  expect(rarityAt(0.0001)).toBe("rare");
+  expect(rarityAt(0.0500999)).toBe("rare");
+  expect(rarityAt(0.0501)).toBe("common");
   expect(rarityAt(0.99999)).toBe("common");
 });
