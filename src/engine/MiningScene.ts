@@ -8,7 +8,7 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, holdDuration, AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, holdDuration, areaRadius, siteGap, AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
 export class MiningScene {
@@ -29,7 +29,9 @@ export class MiningScene {
   private anchor = new THREE.Vector3();
   private lastLoaded = false;
   private lastCoords = "";
-  private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean; target: string | null } | null = null;
+  /** anchor: where a held press started, so it keeps to that patch of ground. */
+  private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
+    target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
   private health = new MiningHealth();
   private hpShape = { back: new THREE.PlaneGeometry(1.4, 0.14), fill: new THREE.PlaneGeometry(1.3, 0.08) };
   private hpPaint = { back: new THREE.MeshBasicMaterial({ color: 0x28242d, depthTest: false }),
@@ -173,7 +175,15 @@ export class MiningScene {
   private damageAt(x: number, y: number, amount: number) {
     const site = this.hit(x, y);
     if (!site) return false;
-    const targets = harvestTargets(this.getSave().area, site, this.sites);
+    const save = this.getSave();
+    const press = this.press;
+    // A held press keeps to the patch it started on. Once those rocks are gone the ray
+    // falls through to whatever stands behind them, which can be a cluster far away.
+    if (press?.held) {
+      if (press.anchor && siteGap(press.anchor, site.direction) > areaRadius(save.area)) return false;
+      press.anchor ??= site.direction;
+    }
+    const targets = harvestTargets(save.area, site, this.sites);
     const now = performance.now();
     const depleted: typeof targets = [];
     for (const target of targets) {
@@ -211,7 +221,7 @@ export class MiningScene {
     const target = this.hit(event.clientX, event.clientY);
     const now = performance.now();
     this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
-      at: now, tickAt: now, held: false, target: target?.id ?? null };
+      at: now, tickAt: now, held: false, target: target?.id ?? null, anchor: target?.direction ?? null };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
@@ -223,6 +233,8 @@ export class MiningScene {
     }
     if (press.id !== event.pointerId) return;
     const dx = event.clientX - press.x, dy = event.clientY - press.y;
+    // Aiming somewhere else takes the hold with it: the next rock hit becomes the anchor.
+    if (press.mining && Math.hypot(dx, dy) > 4) press.anchor = null;
     if (!press.mining) {
       const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
       const screenUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);

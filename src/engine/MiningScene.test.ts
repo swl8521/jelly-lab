@@ -119,6 +119,7 @@ function bars(area: number) {
   const scene = Object.create(MiningScene.prototype) as {
     hpShown: Map<string, { hp: number; shown: number; until: number }>;
     hpBars: { group: THREE.Group; fill: THREE.Mesh }[];
+    press: { held: boolean; anchor: { x: number; y: number; z: number } | null } | null;
     damageAt: (x: number, y: number, amount: number) => boolean;
     updateHP: (now: number) => void;
   };
@@ -129,23 +130,23 @@ function bars(area: number) {
       group.add(fill); return { group, fill };
     }),
     camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
-    lastFrame: 0, hit: () => sites[0],
+    lastFrame: 0, hit: () => sites[0], press: null,
   });
-  return scene;
+  return { scene, sites };
 }
 
 describe("mining health bars", () => {
   it("tracks one bar per rock in range, and only the clicked rock without the upgrade", () => {
-    expect(bars(0).damageAt(0, 0, 0.2)).toBe(true);
-    const single = bars(0); single.damageAt(0, 0, 0.2);
+    expect(bars(0).scene.damageAt(0, 0, 0.2)).toBe(true);
+    const single = bars(0).scene; single.damageAt(0, 0, 0.2);
     expect(single.hpShown.size).toBe(1);
-    const ranged = bars(1); ranged.damageAt(0, 0, 0.2);
+    const ranged = bars(1).scene; ranged.damageAt(0, 0, 0.2);
     expect(ranged.hpShown.size).toBe(areaLimit(1));
     expect([...ranged.hpShown.values()].map(shown => shown.hp)).toEqual(Array(areaLimit(1)).fill(0.8));
   });
 
   it("shows a bar for each tracked rock, then hides them once they expire", () => {
-    const scene = bars(1);
+    const scene = bars(1).scene;
     scene.damageAt(0, 0, 0.2);
     const until = [...scene.hpShown.values()][0].until;
     scene.updateHP(performance.now() + 500);
@@ -159,5 +160,23 @@ describe("mining health bars", () => {
     scene.updateHP(until + 1);
     expect(scene.hpShown.size).toBe(0);
     expect(scene.hpBars.some(bar => bar.group.visible)).toBe(false);
+  });
+});
+
+// Holding must not wander off to a far cluster once the rocks in front are gone.
+describe("held mining", () => {
+  it("keeps a held press on the patch it started, and follows the pointer to a new one", () => {
+    const near = bars(1);
+    near.scene.press = { held: true, anchor: near.sites[2].direction };
+    expect(near.scene.damageAt(0, 0, 0.2)).toBe(true);
+
+    const far = bars(1);
+    far.scene.press = { held: true, anchor: { x: 0, y: 1, z: 0 } };
+    expect(far.scene.damageAt(0, 0, 0.2)).toBe(false);
+    expect(far.scene.hpShown.size).toBe(0);
+
+    far.scene.press.anchor = null;
+    expect(far.scene.damageAt(0, 0, 0.2)).toBe(true);
+    expect(far.scene.press.anchor).toBe(far.sites[0].direction);
   });
 });

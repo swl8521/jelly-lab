@@ -91,13 +91,17 @@ export function buyArea(save: MiningSave): MiningSave {
   return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, area: save.area + 1 };
 }
 
+/** How far apart two rocks stand, in world units. */
+export function siteGap(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * MOON_SPHERE_RADIUS;
+}
+
 /** The rocks one press drains at this level: the clicked one, then its nearest neighbours. */
 export function harvestTargets(level: number, centre: ReturnType<typeof rockSites>[number], sites: ReturnType<typeof rockSites>) {
   const limit = areaLimit(level);
   if (limit <= 1) return [centre];
   const reach = areaRadius(level);
-  const distance = (site: typeof centre) => Math.hypot(site.direction.x - centre.direction.x,
-    site.direction.y - centre.direction.y, site.direction.z - centre.direction.z) * MOON_SPHERE_RADIUS;
+  const distance = (site: typeof centre) => siteGap(site.direction, centre.direction);
   return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= reach)
     .sort((a, b) => distance(a) - distance(b)).slice(0, limit - 1)];
 }
