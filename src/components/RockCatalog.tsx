@@ -1,0 +1,46 @@
+import { useEffect, useRef } from "react";
+import { ROCK_RARITIES, SPECIMENS, type RockCollection } from "../shared/rockCatalog";
+import { CloseIcon } from "./CloseIcon";
+import "./inventory.css";
+import "./rockCatalog.css";
+
+export function RockCatalog({ collection, onClose }: { collection: RockCollection; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  const found = SPECIMENS.filter(specimen => collection[specimen.id]).length;
+  useEffect(() => {
+    const previous = document.activeElement;
+    close.current?.focus();
+    return () => { if (previous instanceof HTMLElement) previous.focus(); };
+  }, []);
+  return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="mineral-inventory rock-catalog" role="dialog" aria-modal="true" aria-labelledby="catalog-title"
+      onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); } }}>
+      <header className="inventory-heading">
+        <div><p className="inventory-eyebrow">달에서 발견한 작은 이야기</p><h2 id="catalog-title">표본 도감</h2></div>
+        <button ref={close} onClick={onClose} aria-label="도감 닫기"><CloseIcon /></button>
+      </header>
+      <p className="catalog-progress" aria-live="polite">발견한 표본 <strong>{found} / {SPECIMENS.length}</strong></p>
+      <progress max={SPECIMENS.length} value={found} aria-label="도감 완성도" />
+      <p className="catalog-note">종류와 희귀도를 함께 기록해요. 재료를 사용해도 발견 기록은 남아요.</p>
+      <div className="catalog-legend">{ROCK_RARITIES.map(rarity => <span key={rarity.id} style={{ color: rarity.color }}>{rarity.name}</span>)}</div>
+      <ul className="catalog-grid">
+        {SPECIMENS.map(specimen => {
+          const count = collection[specimen.id] ?? 0;
+          const color = !count ? "#c4bfc2" : specimen.rarity.id === "common" ? specimen.kind.color : specimen.rarity.color;
+          return <li key={specimen.id} className={`catalog-card${count ? " is-found" : ""}`}>
+            <span className="catalog-rarity" style={{ color: specimen.rarity.color }}>{specimen.rarity.name}</span>
+            <svg viewBox="0 0 100 75" aria-hidden="true"><g transform={`translate(50 40) scale(${specimen.kind.shape[0]} ${specimen.kind.shape[1]})`}>
+              <path d="M-26 9 -24 -12 -8 -22 14 -18 27 0 22 17 -7 21Z" fill={color} />
+              <path d="M-24 -12 -8 -22 14 -18 4 -2 -26 9Z" fill="white" opacity=".24" />
+              <path d="M4 -2 27 0 22 17 -7 21Z" fill="black" opacity=".18" />
+            </g></svg>
+            <strong>{count ? specimen.kind.name : "미발견 표본"}</strong>
+            <small>{count ? `누적 ${count}개` : "아직 발견하지 못했어요"}</small>
+            {count > 0 && <p>{specimen.kind.description}</p>}
+          </li>;
+        })}
+      </ul>
+      <p className="catalog-note">희귀·전설 표본은 업그레이드에 사용되지 않아요. 외형과 배치는 실제 분포를 재현한 것이 아닌 게임 표현입니다.</p>
+    </section>
+  </div>;
+}

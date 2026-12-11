@@ -1,15 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, harvest, HOLD_COST, readMiningSave, rockSites } from "./mining";
+import { buyHold, buyArea, harvest, harvestMany, harvestTargets, HOLD_COST, AREA_COST, readMiningSave, rockSites } from "./mining";
+import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
 
 describe("mining progression", () => {
+  it("unlocks area collection once, preserves hold and restores older saves", () => {
+    const old = readMiningSave(JSON.stringify({ rocks: 80, lifetime: 100, hold: true, harvested: ["old"] }));
+    expect(old.area).toBe(false);
+    expect(buyArea({ ...old, rocks: AREA_COST - 1 }).area).toBe(false);
+    const unlocked = buyArea(old);
+    expect(unlocked).toMatchObject({ rocks: 80 - AREA_COST, lifetime: 100, hold: true, area: true });
+    expect(buyArea(unlocked)).toBe(unlocked);
+    expect(readMiningSave(JSON.stringify(unlocked))).toEqual(unlocked);
+  });
+
+  it("counts unique new rocks in one batch and never regrants mined rocks", () => {
+    const first = harvestMany(readMiningSave(null), ["a", "b", "b", "c"]);
+    expect(first).toMatchObject({ rocks: 3, lifetime: 3 });
+    const second = harvestMany(first, ["b", "d"]);
+    expect(second).toMatchObject({ rocks: 4, lifetime: 4 });
+    expect(harvestMany(second, ["a", "b"])).toBe(second);
+  });
+
+  it("collects only the clicked rock before unlock and up to five nearby rocks afterwards", () => {
+    const sites = [0, .1, .2, .3, .4, .5, 3].map((lon, i) => ({
+      specimen: { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const },
+      id: `rock/${i}`, direction: towards(0, lon), size: 1, turn: 0,
+    }));
+    expect(harvestTargets(false, sites[0], sites)).toEqual([sites[0]]);
+    expect(harvestTargets(true, sites[0], sites.toReversed()).map(site => site.id))
+      .toEqual(sites.slice(0, 5).map(site => site.id));
+    expect(harvestTargets(true, sites[6], sites)).toEqual([sites[6]]);
+  });
   it("collects once per persistent rock and retains depletion after reload", () => {
-    const first = harvest(readMiningSave(null), "17:0/3");
+    const id = rockSites("17:0").find(site => site.specimen.rarity === "common")!.id;
+    const first = harvest(readMiningSave(null), id);
     expect(first.rocks).toBe(1);
-    expect(harvest(first, "17:0/3")).toBe(first);
+    expect(harvest(first, id)).toBe(first);
     const restored = readMiningSave(JSON.stringify(first));
-    expect(harvest(restored, "17:0/3")).toBe(restored);
+    expect(harvest(restored, id)).toBe(restored);
   });
 
   it("spends the upgrade cost once, leaving lifetime collection unchanged", () => {

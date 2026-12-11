@@ -42,3 +42,5 @@
 .mining-feedback button { padding: 9px 4px; background: #f4e5ec; border-color: #e5d9df; color: #775765; font-size: 11px; }
 .mining-feedback button[aria-pressed="false"] { background: transparent; color: #94858d; }
 
+
+.mining-area-upgrade { margin-top: 20px; }

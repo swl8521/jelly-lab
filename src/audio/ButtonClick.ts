@@ -93,7 +93,7 @@ export class ButtonClicks {
 
     const context = this.open();
     if (!context) return;
-    if (context.state === "suspended") void context.resume();
+    if (context.state === "suspended") void context.resume().catch(() => {});
 
     const buffer = this.sound(context);
     if (!buffer) return;

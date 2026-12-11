@@ -1,6 +1,8 @@
+import { RockCatalog } from "./RockCatalog";
+import { SPECIMENS } from "../shared/rockCatalog";
 import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
-import { buyHold, harvest, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
+import { buyHold, buyArea, harvestMany, AREA_COST, AREA_LIMIT, HOLD_COST, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
 import { MineralInventory } from "./MineralInventory";
@@ -21,11 +23,14 @@ export default function MiningViewer() {
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
+  const [catalog, setCatalog] = useState(false);
+  const [discovery, setDiscovery] = useState("");
   const [inventory, setInventory] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [place, setPlace] = useState({ key: "", count: 0 });
   const [error, setError] = useState("");
   const [gained, setGained] = useState(0);
+  const [gainAmount, setGainAmount] = useState(1);
   const [ready, setReady] = useState(false);
 
   function persist(next: MiningSave) {
@@ -44,9 +49,12 @@ export default function MiningViewer() {
     let manager: MiningScene | undefined;
     const start = requestAnimationFrame(() => {
       try {
-        manager = new MiningScene(host.current!, () => current.current, (id) => {
-          const next = harvest(current.current, id);
+        manager = new MiningScene(host.current!, () => current.current, (ids) => {
+          const next = harvestMany(current.current, ids);
           if (next === current.current) return;
+          setGainAmount(next.lifetime - current.current.lifetime);
+          const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
+          setDiscovery(discovered.map(specimen => `${specimen.rarity.name} ${specimen.kind.name}`).join(" · "));
           persist(next); setGained(value => value + 1);
           effects.play();
         }, (key, count) => { setPlace({ key, count }); setReady(true); },
@@ -62,12 +70,13 @@ export default function MiningViewer() {
     };
   }, []);
 
-  useEffect(() => { scene.current?.setBlocked(inventory); }, [inventory]);
+  useEffect(() => { scene.current?.setBlocked(inventory || catalog); }, [inventory, catalog]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
-      if (event.code === "KeyI" && !event.repeat) { event.preventDefault(); setInventory(open => !open); }
-      if (event.code === "Escape") setInventory(false);
+      if (event.code === "KeyI" && !event.repeat) { event.preventDefault(); setCatalog(false); setInventory(open => !open); }
+      if (event.code === "KeyB" && !event.repeat) { event.preventDefault(); setInventory(false); setCatalog(open => !open); }
+      if (event.code === "Escape") { setInventory(false); setCatalog(false); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -83,7 +92,7 @@ export default function MiningViewer() {
       <p className="mining-eyebrow">MOON / EXPEDITION</p>
       <h1 id="mining-title">달의 작은 수집가</h1>
       <p className="mining-intro">마음 가는 곳을 둘러보고,<br />발견한 돌멩이를 모아 보세요.</p>
-      <div className="mining-balance"><span>돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
+      <div className="mining-balance"><span>일반 돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
       <p className="mining-total">지금까지 {save.lifetime.toLocaleString()}개 수집</p>
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold ? "업그레이드 완료" : "첫 번째 도구"}</span>
@@ -94,7 +103,17 @@ export default function MiningViewer() {
         </button>
         {!save.hold && <small>{save.rocks < HOLD_COST ? `${HOLD_COST - save.rocks}개 더 모으면 열려요` : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
       </div>
+      <div className="mining-upgrade mining-area-upgrade">
+        <span className="mining-tag">{save.area ? "업그레이드 완료" : "한 번에 더 넓게"}</span>
+        <h2>범위 채집</h2>
+        <p>클릭한 돌 주변의 가까운 돌을 최대 {AREA_LIMIT}개까지 함께 모아요. 연속 채집과 함께 사용할 수 있어요.</p>
+        <button disabled={save.area || save.rocks < AREA_COST} onClick={() => persist(buyArea(current.current))}>
+          {save.area ? "사용 중 · 한 번에 최대 5개" : `돌멩이 ${AREA_COST}개로 업그레이드`}
+        </button>
+        {!save.area && <small>{save.rocks < AREA_COST ? `${AREA_COST - save.rocks}개 더 모으면 열려요` : "범위 채집을 해금할 수 있어요."}</small>}
+      </div>
       <button className="mining-bag" onClick={() => setInventory(true)}>인벤토리</button>
+      <button className="mining-bag" onClick={() => { setInventory(false); setCatalog(true); }}>표본 도감 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
       <div className="mining-feedback" aria-label="채집 효과 설정">
         <button aria-pressed={sound} onClick={() => {
           const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
@@ -109,7 +128,9 @@ export default function MiningViewer() {
     <div className="mining-help mining-help-mobile"><span>돌멩이 터치 · 채집</span><span>한 손가락 드래그 · 이동</span><span>두 손가락 드래그 · 회전</span><span>핀치 · 확대 / 축소</span></div>
     {!ready && !error && <p className="mining-message">달 표면을 준비하고 있어요…</p>}
     {error && <p className="mining-message" role="alert">{error}</p>}
-    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">돌멩이 +1</span>}
+    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">표본 +{gainAmount}</span>}
+    {discovery && <div key={gained} className="mining-discovery" role="status">첫 발견 · {discovery}</div>}
+    {catalog && <RockCatalog collection={save.collection} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
     {inventory && <MineralInventory inventory={{ rock: save.rocks }} onClose={() => setInventory(false)} />}
   </main>;

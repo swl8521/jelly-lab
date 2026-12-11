@@ -1,10 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { SceneManager } from "../engine/SceneManager";
-import type { AwakeningView } from "../objects/AwakeningTrial";
 import { SEED_CHAPTER_KEY, readConquestBook } from "../shared/awakening";
 import { MineralInventory } from "./MineralInventory";
 import { MINERAL_INVENTORY_EVENT, readMineralInventory } from "../shared/lunarMinerals";
-import "./awakening.css";
 import { IDLE_MS, type JellyForm, type SharedSnapshot } from "../shared/SharedWorld";
 import { hasLeftRoom } from "../shared/partition";
 import { viewToReport } from "../shared/cameraFollow";
@@ -37,7 +35,6 @@ import {
  */
 const EMPTY_PLAYED: Record<string, number> = {};
 const EMPTY_TUNES: readonly string[] = [];
-const AWAKENING_TRIAL = new URLSearchParams(window.location.search).get("awaken") === "1";
 
 /** Where the browser keeps this player's id between visits. */
 const ID_KEPT = "jelly-player-id";
@@ -644,7 +641,6 @@ const MeCard = memo(function MeCard({
  * what will not come back without help.
  */
 export default function SharedViewer() {
-  const [awakening, setAwakening] = useState<AwakeningView | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const inventoryOpenRef = useRef(false);
   const [liveInventory, setLiveInventory] = useState(() => {
@@ -846,7 +842,6 @@ export default function SharedViewer() {
       return () => window.clearTimeout(timer);
     }
     manager.enableSharedViewer();
-    if (AWAKENING_TRIAL) manager.enableAwakeningTrial(setAwakening);
     // The jelly's own wobble is the lab's noise, not the room's: the room
     // has one switch and it is the morsel's note. The scene reads the
     // shared preference when it starts, so it is told here.
@@ -1042,7 +1037,7 @@ export default function SharedViewer() {
         // point of giving them notes: see `audio/PianoVoices`.
         // Sounded and printed where it was eaten, so a morsel that goes
         // quiet says which half of that dropped it.
-        if (!AWAKENING_TRIAL) manager.soundEaten(notesEaten(heard.current, data));
+        manager.soundEaten(notesEaten(heard.current, data));
         heard.current = data;
         // Only the first message of a connection carries it. Dragging can
         // only be set up once this client knows which jelly is its own.
@@ -1868,25 +1863,6 @@ export default function SharedViewer() {
       <p className="hud-badge room-code-badge" aria-label={room?.code ? `방 코드 ${room.code}` : "방 연결 중"}>
         {room?.code ? `#${room.code}` : "방 연결 중"}
       </p>
-      {AWAKENING_TRIAL && <aside className="awakening-card" aria-label="달 돌멩이 탐색">
-        <span className="awakening-eyebrow">달 탐험</span>
-        <h2>{awakening?.complete ? "이 방의 돌멩이를 모두 모았어요" : "달 돌멩이 탐색"}</h2>
-        <div className="awakening-seeds" aria-label={`${awakening?.awake ?? 0} / ${awakening?.total ?? 0} 점령`}>
-          {Array.from({ length: awakening?.total ?? 0 }, (_, index) => index + 1).map((i) => <span key={i} className={awakening?.captured.includes(i) ? "is-awake" : ""}>{i}</span>)}
-          <strong>{awakening?.awake ?? 0} / {awakening?.total ?? "…"}</strong>
-        </div>
-        {awakening && <p className="awakening-hint">{awakening.minerals.map((name, index) => `${index + 1} ${name}`).join(" · ")}</p>}
-        {awakening && !awakening.complete && <>
-          <progress max="100" value={awakening.charge} aria-label="돌멩이 점령" />
-          <p className="awakening-hint">{awakening.charge > 0 ? `조사하는 중 · ${awakening.charge}%` : `다음 돌멩이까지 약 ${awakening.distance}걸음`}</p>
-        </>}
-        {
-          awakening?.moving && <div className="awakening-travel" role="status">
-            돌멩이로 걸어가는 중
-            <button type="button" onClick={() => scene.current?.cancelAutoWalk()}>이동 멈추기</button>
-          </div>
-        }
-      </aside>}
     </div>
     <div ref={container} className="jelly-canvas" aria-label="서버와 공유하는 젤리" />
     {popup === "test" && (

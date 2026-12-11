@@ -1,4 +1,4 @@
-import { ButtonClicks } from "./buttonClick";
+import { ButtonClicks } from "./ButtonClick";
 
 const VIBRATION_KEY = "jelly-lab.mining.vibration";
 

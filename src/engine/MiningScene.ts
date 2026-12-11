@@ -1,10 +1,11 @@
+import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { homePlace, spherePartition } from "../shared/partition";
-import { rockSites, HOLD_INTERVAL, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, HOLD_INTERVAL, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
 export class MiningScene {
@@ -14,6 +15,7 @@ export class MiningScene {
   private ground = new RoundGround();
   private controls: OrbitControls;
   private mesh: THREE.InstancedMesh;
+  private sparkles = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
   private sites: ReturnType<typeof rockSites> = [];
   private ray = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -28,11 +30,11 @@ export class MiningScene {
   private pops: { mesh: THREE.Mesh; started: number; origin: THREE.Vector3; up: THREE.Vector3 }[] = [];
 
   private getSave: () => MiningSave;
-  private collect: (id: string) => void;
+  private collect: (ids: string[]) => void;
   private report: (key: string, count: number) => void;
 
   constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (id: string) => void, report: (key: string, count: number) => void,
+    collect: (ids: string[]) => void, report: (key: string, count: number) => void,
     failed: () => void) {
     this.getSave = getSave; this.collect = collect; this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
@@ -62,7 +64,8 @@ export class MiningScene {
     rock.geometry.translate(0, rock.position.y, 0);
     this.mesh = new THREE.InstancedMesh(rock.geometry, rock.material, 8000);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.scene.add(this.mesh);
+    (this.mesh.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
+    this.scene.add(this.mesh, this.sparkles);
     const canvas = this.renderer.domElement;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", this.down);
@@ -92,13 +95,27 @@ export class MiningScene {
       !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
+    const sparklePositions: number[] = [];
+    const sparkleColors: number[] = [];
     this.sites.forEach((site, index) => {
       const d = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
       dummy.position.copy(d).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) - 0.035);
       dummy.quaternion.setFromUnitVectors(up, d);
-      dummy.rotateY(site.turn); dummy.scale.setScalar(site.size);
+      const appearance = specimenAppearance(site.specimen);
+      dummy.rotateY(site.turn); dummy.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(site.size);
+      this.mesh.setColorAt(index, new THREE.Color(appearance.color));
+      if (site.specimen.rarity !== "common") {
+        const light = d.clone().multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) + 0.7);
+        sparklePositions.push(light.x, light.y, light.z);
+        sparkleColors.push(...new THREE.Color(appearance.rarity.color).toArray());
+      }
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
+    this.sparkles.geometry.dispose();
+    this.sparkles.geometry = new THREE.BufferGeometry();
+    this.sparkles.geometry.setAttribute("position", new THREE.Float32BufferAttribute(sparklePositions, 3));
+    this.sparkles.geometry.setAttribute("color", new THREE.Float32BufferAttribute(sparkleColors, 3));
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.count = this.sites.length;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.computeBoundingSphere();
@@ -123,13 +140,20 @@ export class MiningScene {
   private mine(x: number, y: number) {
     const site = this.hit(x, y);
     if (!site) return false;
-    const pop = new THREE.Mesh(this.mesh.geometry, this.mesh.material);
-    const up = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
-    pop.position.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
-    pop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-    pop.scale.setScalar(site.size); this.scene.add(pop);
-    this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
-    this.collect(site.id); this.lastHarvest = performance.now(); this.rebuild();
+    const targets = harvestTargets(this.getSave().area, site, this.sites);
+    for (const target of targets) {
+      const appearance = specimenAppearance(target.specimen);
+      const material = (this.mesh.material as THREE.MeshStandardMaterial).clone();
+      material.color.set(appearance.color);
+      const pop = new THREE.Mesh(this.mesh.geometry, material);
+      const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z);
+      pop.position.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
+      pop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      pop.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(target.size); this.scene.add(pop);
+      this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
+    }
+    this.collect(targets.map(target => target.id));
+    this.lastHarvest = performance.now(); this.rebuild();
     return true;
   }
 
@@ -192,11 +216,12 @@ export class MiningScene {
       this.tickHarvest(performance.now());
       this.pops = this.pops.filter(pop => {
         const age = (performance.now() - pop.started) / 450;
-        if (age >= 1) { this.scene.remove(pop.mesh); return false; }
+        if (age >= 1) { this.scene.remove(pop.mesh); (pop.mesh.material as THREE.Material).dispose(); return false; }
         pop.mesh.position.copy(pop.origin).addScaledVector(pop.up, age * 1.4);
         pop.mesh.scale.setScalar((1 - age) * 1.1);
         return true;
       });
+      (this.sparkles.material as THREE.PointsMaterial).opacity = 0.55 + Math.sin(performance.now() / 280) * 0.3;
       this.renderer.render(this.scene, this.camera);
     }
   };
@@ -207,6 +232,8 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
+    this.sparkles.geometry.dispose(); (this.sparkles.material as THREE.Material).dispose();
+    this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());
     this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();
     this.renderer.dispose(); canvas.remove();
