@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiningScene } from "./MiningScene";
-import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS } from "../shared/mining";
+import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS, SWEEP_COST } from "../shared/mining";
 import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
-import { MOON_SPHERE_RADIUS } from "../world/moon";
+import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import * as THREE from "three";
 
 // Exercise input handlers without creating a WebGL renderer or a browser window.
@@ -178,5 +178,38 @@ describe("held mining", () => {
     far.scene.press.anchor = null;
     expect(far.scene.damageAt(0, 0, 0.2)).toBe(true);
     expect(far.scene.press.anchor).toBe(far.sites[0].direction);
+  });
+});
+
+// The sweep item clears a wide circle around the middle of the view at once.
+function sweeper(shards: number) {
+  const save = { ...readMiningSave(null), shards };
+  const specimen = { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const };
+  const sites = [
+    { id: "near", direction: towards(0, 0.5), size: 1, turn: 0, specimen },
+    { id: "far", direction: towards(0, 20), size: 1, turn: 0, specimen },
+  ];
+  const collect = vi.fn();
+  const manager = Object.create(MiningScene.prototype) as { useSweep: () => boolean; pops: unknown[] };
+  Object.assign(manager, {
+    blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
+    controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
+    health: new MiningHealth(), hpShown: new Map(), pops: [], scene: new THREE.Scene(),
+    mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
+    ground: { radiusAt: () => 100 },
+  });
+  return { manager, collect };
+}
+
+describe("sweep item", () => {
+  it("needs the shards, then takes only what stands near the middle of the view", () => {
+    const poor = sweeper(SWEEP_COST - 1);
+    expect(poor.manager.useSweep()).toBe(false);
+    expect(poor.collect).not.toHaveBeenCalled();
+
+    const ready = sweeper(SWEEP_COST);
+    expect(ready.manager.useSweep()).toBe(true);
+    expect(ready.collect).toHaveBeenCalledWith(["near"], true);
+    expect(ready.manager.pops).toHaveLength(1);
   });
 });

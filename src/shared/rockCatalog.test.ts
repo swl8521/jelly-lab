@@ -3,8 +3,8 @@ import { SPECIMENS, specimenAt, readRockCollection, rarityAt } from "./rockCatal
 import { buyArea, buyHold, harvestMany, readMiningSave, rockSites } from "./mining";
 import { bandCount, columnCount } from "./sphereCells";
 
-it("keeps twelve distinct combinations and stable rare deposits", () => {
-  expect(new Set(SPECIMENS.map(specimen => specimen.id)).size).toBe(12);
+it("keeps sixteen distinct combinations and stable rare deposits", () => {
+  expect(new Set(SPECIMENS.map(specimen => specimen.id)).size).toBe(16);
   for (const key of ["0:0", "17:0", "17:67", "33:0"]) {
     const sites = rockSites(key);
     expect(sites.map(site => site.specimen)).toEqual(sites.map((_, i) => specimenAt(key, i, sites.length)));
@@ -12,8 +12,8 @@ it("keeps twelve distinct combinations and stable rare deposits", () => {
 });
 
 // Legendary is 0.01%: a couple of dozen rocks on the whole Moon, so a band of
-// 68 cells holds every common and rare combination but rarely a legendary one.
-it("makes every common and rare combination discoverable within one band", () => {
+// 68 cells holds every combination below it but rarely a legendary one.
+it("makes every combination below legendary discoverable within one band", () => {
   const found = new Set<string>();
   for (let column = 0; column < 68; column++) {
     for (const site of rockSites(`17:${column}`)) found.add(site.specimen.id);
@@ -52,17 +52,19 @@ it("keeps rare specimens out of spendable materials, and records batch finds onc
 
 it("preserves older progress without inventing historical specimen identities", () => {
   const old = { rocks: 30, lifetime: 40, hold: true, area: true, harvested: ["17:0/3"] };
-  // Both flags of an older save read as the first upgrade level.
-  expect(readMiningSave(JSON.stringify(old))).toEqual({ ...old, hold: 1, area: 1, collection: {} });
+  // Both flags of an older save read as the first upgrade level, and it holds no shards yet.
+  expect(readMiningSave(JSON.stringify(old))).toEqual({ ...old, hold: 1, area: 1, shards: 0, collection: {} });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });
 });
 
-it("uses mutually exclusive 0.01% legendary and 5% rare intervals", () => {
+it("uses mutually exclusive 0.01% legendary, 0.5% hero and 5% rare intervals", () => {
   expect(rarityAt(0)).toBe("legendary");
   expect(rarityAt(0.0000999)).toBe("legendary");
-  expect(rarityAt(0.0001)).toBe("rare");
-  expect(rarityAt(0.0500999)).toBe("rare");
-  expect(rarityAt(0.0501)).toBe("common");
+  expect(rarityAt(0.0001)).toBe("hero");
+  expect(rarityAt(0.0050999)).toBe("hero");
+  expect(rarityAt(0.0051)).toBe("rare");
+  expect(rarityAt(0.0550999)).toBe("rare");
+  expect(rarityAt(0.0551)).toBe("common");
   expect(rarityAt(0.99999)).toBe("common");
 });

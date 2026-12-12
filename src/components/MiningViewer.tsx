@@ -3,10 +3,12 @@ import { regionCounts, regionName, REGION_NAME_COST } from "../shared/miningPlac
 import { SPECIMENS } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
-import { buyHold, buyArea, harvestMany, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS, MINING_KEY, readMiningSave, type MiningSave } from "../shared/mining";
+import { buyHold, buyArea, harvestMany, sweep, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS, MINING_KEY,
+  SWEEP_COST, SWEEP_RADIUS, readMiningSave, type MiningSave } from "../shared/mining";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { MAP_CREDIT } from "../world/moon";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
+import { useDragScroll } from "./useDragScroll";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import "./mining.css";
 
@@ -17,6 +19,7 @@ function load() {
 
 export default function MiningViewer() {
   const host = useRef<HTMLDivElement>(null);
+  const panel = useDragScroll<HTMLElement>();
   const scene = useRef<MiningScene | null>(null);
   const feedback = useRef<MiningFeedback | null>(null);
   const [sound, setSound] = useState(readSoundPreference);
@@ -52,8 +55,8 @@ export default function MiningViewer() {
     let manager: MiningScene | undefined;
     const start = requestAnimationFrame(() => {
       try {
-        manager = new MiningScene(host.current!, () => current.current, (ids) => {
-          const next = harvestMany(current.current, ids);
+        manager = new MiningScene(host.current!, () => current.current, (ids, item) => {
+          const next = item ? sweep(current.current, ids) : harvestMany(current.current, ids);
           if (next === current.current) return;
           setGainAmount(next.lifetime - current.current.lifetime);
           const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
@@ -90,11 +93,12 @@ export default function MiningViewer() {
       onClick={() => setPanelOpen(open => !open)}>
       <span>{panelOpen ? "패널 접기" : "채집 패널 열기"}</span><span>돌멩이 {save.rocks.toLocaleString()}개</span>
     </button>
-    <section id="mining-panel" className={`mining-panel${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
+    <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
       <p className="mining-eyebrow">MOON / EXPEDITION</p>
       <h1 id="mining-title">달의 작은 수집가</h1>
       <p className="mining-intro">마음 가는 곳을 둘러보고,<br />발견한 돌멩이를 모아 보세요.</p>
       <div className="mining-balance"><span>일반 돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
+      <div className="mining-balance mining-shards"><span>표본 조각</span><strong>{save.shards.toLocaleString()}<small>개</small></strong></div>
       <p className="mining-total">지금까지 {save.lifetime.toLocaleString()}개 수집</p>
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold
@@ -122,6 +126,15 @@ export default function MiningViewer() {
         {areaNext && <small>{save.rocks < areaNext.cost ? `${(areaNext.cost - save.rocks).toLocaleString()}개 더 모으면 열려요`
           : save.area ? "바로 올릴 수 있어요." : "범위 채집을 해금할 수 있어요."}</small>}
       </div>
+      <div className="mining-upgrade mining-sweep">
+        <span className="mining-tag">조각 {SWEEP_COST}개 · 반경 {SWEEP_RADIUS}단위</span>
+        <h2>광역 수집</h2>
+        <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
+          {save.shards < SWEEP_COST ? `조각 ${(SWEEP_COST - save.shards).toLocaleString()}개 더 모으면 열려요`
+            : "화면 가운데를 한 번에 수집"}
+        </button>
+        <small>희귀 1 · 영웅 5 · 전설 20개씩 조각이 쌓여요. 도감 기록은 그대로 남아요.</small>
+      </div>
       <button className="mining-bag" onClick={() => setCatalog(true)}>수집품 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
       <div className="mining-feedback" aria-label="채집 효과 설정">
         <button aria-pressed={sound} onClick={() => {
@@ -144,7 +157,7 @@ export default function MiningViewer() {
     {error && <p className="mining-message" role="alert">{error}</p>}
     {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">표본 +{gainAmount}</span>}
     {discovery && <div key={gained} className="mining-discovery" role="status">첫 발견 · {discovery}</div>}
-    {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} onClose={() => setCatalog(false)} />}
+    {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;
 }

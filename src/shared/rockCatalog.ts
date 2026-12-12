@@ -7,6 +7,7 @@ export const ROCK_KINDS = [
 export const ROCK_RARITIES = [
   { id: "common", name: "일반", color: "#777a82" },
   { id: "rare", name: "희귀", color: "#ac80e6" },
+  { id: "hero", name: "영웅", color: "#e2603f" },
   { id: "legendary", name: "전설", color: "#edc56a" },
 ] as const;
 export type RockKind = typeof ROCK_KINDS[number]["id"];
@@ -22,7 +23,7 @@ function hash(text: string): number {
   for (const letter of text) value = Math.imul(value ^ letter.charCodeAt(0), 16777619) >>> 0;
   return value;
 }
-/** Stable per-rock roll: 0.01% legendary, 5% rare, 94.99% common. */
+/** Stable per-rock roll: 0.01% legendary, 0.5% hero, 5% rare, 94.49% common. */
 export function specimenAt(key: string, index: number, count: number): RockSpecimen {
   const kind = ROCK_KINDS[hash(`${key}/${index}:kind`) % ROCK_KINDS.length].id;
   void count;
@@ -46,5 +47,5 @@ export function specimenAppearance(specimen: RockSpecimen) {
 }
 
 export function rarityAt(roll: number): RockRarity {
-  return roll < 0.0001 ? "legendary" : roll < 0.0501 ? "rare" : "common";
+  return roll < 0.0001 ? "legendary" : roll < 0.0051 ? "hero" : roll < 0.0551 ? "rare" : "common";
 }

@@ -1,4 +1,4 @@
-import { specimenAt, readRockCollection, type RockCollection } from "./rockCatalog";
+import { specimenAt, readRockCollection, type RockCollection, type RockRarity } from "./rockCatalog";
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
@@ -26,9 +26,17 @@ export const AREA_TIERS = [
   { cost: 1200, limit: 20, radius: 4.4 },
 ] as const;
 export const AREA_RADIUS = AREA_TIERS[0].radius;
+/**
+ * The sweep item: shards clear one wide circle around the middle of the view at
+ * once. Shards come from the specimens that are no use as material, so the rarer
+ * finds pay for it. The reach is fixed, so zooming out buys nothing.
+ */
+export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 20 };
+export const SWEEP_COST = 25;
+export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
 /** Upgrade levels, not flags: 0 is locked, 1 the first tier bought. */
-export interface MiningSave { rocks: number; lifetime: number; hold: number; area: number; collection: RockCollection; harvested: string[] }
+export interface MiningSave { rocks: number; lifetime: number; hold: number; area: number; shards: number; collection: RockCollection; harvested: string[] }
 
 /** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
 export function holdDuration(level: number): number {
@@ -54,7 +62,7 @@ function levelOf(value: unknown, tiers: number, missing: number | null): number 
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, collection: {}, harvested: [] };
+  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {}, harvested: [] };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -64,7 +72,10 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     const hold = levelOf(value.hold, HOLD_TIERS.length, null);
     const area = levelOf(value.area, AREA_TIERS.length, 0);
     if (hold === null || area === null) return fresh;
-    return { rocks: value.rocks, lifetime: value.lifetime, hold, area, collection: readRockCollection(value.collection),
+    // A save from before the sweep item simply starts with no shards.
+    const shards = value.shards ?? 0;
+    if (!Number.isSafeInteger(shards) || shards < 0) return fresh;
+    return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
       harvested: [...new Set<string>(value.harvested.filter((id: unknown) => typeof id === "string"))] };
   } catch { return fresh; }
 }
@@ -74,16 +85,17 @@ export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSav
   const added = [...new Set(ids)].filter(id => !known.has(id));
   if (!added.length) return save;
   const collection = { ...save.collection };
-  let materials = 0;
+  let materials = 0, shards = 0;
   for (const id of added) {
     const match = /^(\d+:\d+)\/(\d+)$/.exec(id);
     let specimen;
     try { if (match) specimen = rockSites(match[1])[Number(match[2])]?.specimen; } catch { /* Legacy IDs remain generic material. */ }
     if (!specimen || specimen.rarity === "common") materials++;
+    else shards += SHARD_VALUE[specimen.rarity];
     if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;
   }
-  return { ...save, rocks: save.rocks + materials, lifetime: save.lifetime + added.length, collection,
-    harvested: [...save.harvested, ...added] };
+  return { ...save, rocks: save.rocks + materials, shards: save.shards + shards,
+    lifetime: save.lifetime + added.length, collection, harvested: [...save.harvested, ...added] };
 }
 export function harvest(save: MiningSave, id: string): MiningSave { return harvestMany(save, [id]); }
 export function buyArea(save: MiningSave): MiningSave {
@@ -104,6 +116,16 @@ export function harvestTargets(level: number, centre: ReturnType<typeof rockSite
   const distance = (site: typeof centre) => siteGap(site.direction, centre.direction);
   return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= reach)
     .sort((a, b) => distance(a) - distance(b)).slice(0, limit - 1)];
+}
+/** The rocks a sweep clears: every one standing within reach of the view's centre. */
+export function sweepTargets(centre: { x: number; y: number; z: number }, sites: ReturnType<typeof rockSites>) {
+  return sites.filter(site => siteGap(site.direction, centre) <= SWEEP_RADIUS);
+}
+/** Spend the shards only if the sweep actually took something. */
+export function sweep(save: MiningSave, ids: readonly string[]): MiningSave {
+  if (save.shards < SWEEP_COST) return save;
+  const next = harvestMany(save, ids);
+  return next === save ? save : { ...next, shards: next.shards - SWEEP_COST };
 }
 export function buyHold(save: MiningSave): MiningSave {
   const next = HOLD_TIERS[save.hold];

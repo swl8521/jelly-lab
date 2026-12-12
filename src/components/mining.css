@@ -47,3 +47,10 @@
 
 .mining-location { flex-wrap: wrap; max-width: calc(100% - 24px); }
 @media(max-width: 650px) { .mining-location { flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; } }
+
+/* The shard balance sits under the material one, so it reads as the second purse. */
+.mining-shards { margin-top: 2px; }
+.mining-shards strong { font-size: 22px; color: #8d5ec6; }
+.mining-sweep { margin-top: 20px; }
+.mining-panel .mining-sweep button { background: #6f4aa8; border-color: #6f4aa8; }
+.mining-panel .mining-sweep button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; }

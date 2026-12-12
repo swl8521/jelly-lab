@@ -27,3 +27,15 @@ body,
 body {
   overflow: hidden;
 }
+
+/* Every panel and dialog that scrolls wears this: no scrollbar, the wheel still
+   scrolls, and a mouse drags the panel itself (useDragScroll). Touch keeps the
+   browser's own scrolling, which has momentum and rubber banding of its own. */
+.drag-scroll {
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.drag-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

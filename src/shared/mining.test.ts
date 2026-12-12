@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, buyArea, harvest, harvestMany, harvestTargets, areaLimit, areaRadius, holdDuration, AREA_TIERS, HOLD_TIERS, readMiningSave, rockSites } from "./mining";
+import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, areaLimit, areaRadius, holdDuration,
+  AREA_TIERS, HOLD_TIERS, SHARD_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites } from "./mining";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
@@ -132,4 +133,46 @@ it("places over a hundred stable rocks inside every cell, including poles and se
   }
   expect(rockSites("17:0")).toEqual(rockSites("17:0"));
   expect(rockSites("17:0")).not.toEqual(rockSites("17:1"));
+});
+
+// The sweep item: shards from the rarer finds clear one wide circle at once.
+describe("sweep item", () => {
+  const sites = rockSites("17:0");
+  const pick = (rarity: string, skip = 0) =>
+    sites.filter(site => site.specimen.rarity === rarity)[skip];
+
+  it("earns shards from rare finds only, and never from plain material", () => {
+    const common = sites.filter(site => site.specimen.rarity === "common").slice(0, 3);
+    const earned = harvestMany(readMiningSave(null), common.map(site => site.id));
+    expect(earned).toMatchObject({ rocks: 3, shards: 0 });
+    const prized = pick("rare");
+    const richer = harvestMany(earned, [prized.id]);
+    expect(richer.shards).toBe(SHARD_VALUE.rare);
+    expect(richer.rocks).toBe(3);
+    expect(readMiningSave(JSON.stringify(richer))).toEqual(richer);
+    expect(SHARD_VALUE.hero).toBeGreaterThan(SHARD_VALUE.rare);
+    expect(SHARD_VALUE.legendary).toBeGreaterThan(SHARD_VALUE.hero);
+  });
+
+  it("takes every rock within reach of the view's centre, and nothing beyond it", () => {
+    const centre = towards(0, 0);
+    const near = { id: "near", direction: towards(0, 1), size: 1, turn: 0, specimen: sites[0].specimen };
+    const far = { id: "far", direction: towards(0, 20), size: 1, turn: 0, specimen: sites[0].specimen };
+    const taken = sweepTargets(centre, [near, far]);
+    expect(taken.map(site => site.id)).toEqual(["near"]);
+    expect(sweepTargets(centre, []).length).toBe(0);
+    expect(SWEEP_RADIUS).toBeGreaterThan(areaRadius(AREA_TIERS.length));
+  });
+
+  it("charges the shards once, and only when the sweep took something", () => {
+    const poor = { ...readMiningSave(null), shards: SWEEP_COST - 1 };
+    expect(sweep(poor, ["17:0/0"])).toBe(poor);
+    const ready = { ...readMiningSave(null), shards: SWEEP_COST + 2 };
+    const used = sweep(ready, [sites[0].id, sites[1].id]);
+    expect(used.shards).toBe(ready.shards - SWEEP_COST + (SHARD_VALUE[sites[0].specimen.rarity] + SHARD_VALUE[sites[1].specimen.rarity]));
+    expect(used.lifetime).toBe(2);
+    // Nothing left to take: the shards stay in the purse.
+    expect(sweep(used, [sites[0].id])).toBe(used);
+    expect(sweep(used, [])).toBe(used);
+  });
 });

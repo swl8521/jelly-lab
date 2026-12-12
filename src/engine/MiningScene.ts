@@ -8,8 +8,12 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, holdDuration, areaRadius, siteGap, AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, holdDuration, areaRadius, siteGap, sweepTargets, AREA_LIMIT_MAX, SWEEP_COST,
+  type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
+
+/** How many of a sweep's rocks fly up; the rest simply go. */
+const SWEEP_POPS = 48;
 
 export class MiningScene {
   private scene = new THREE.Scene();
@@ -45,11 +49,11 @@ export class MiningScene {
   private pops: { mesh: THREE.Mesh; started: number; origin: THREE.Vector3; up: THREE.Vector3 }[] = [];
 
   private getSave: () => MiningSave;
-  private collect: (ids: string[]) => void;
+  private collect: (ids: string[], item?: boolean) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
 
   constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (ids: string[]) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
+    collect: (ids: string[], item?: boolean) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
     failed: () => void) {
     this.getSave = getSave; this.collect = collect; this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
@@ -136,7 +140,8 @@ export class MiningScene {
       dummy.rotateY(site.turn); dummy.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(site.size);
       this.mesh.setColorAt(index, new THREE.Color(appearance.color));
       const glow = new THREE.Color(appearance.rarity.color);
-      const strength = site.specimen.rarity === "legendary" ? 1.4 : site.specimen.rarity === "rare" ? 0.8 : 0;
+      const strength = site.specimen.rarity === "legendary" ? 1.4
+        : site.specimen.rarity === "hero" ? 1.1 : site.specimen.rarity === "rare" ? 0.8 : 0;
       this.shine.setXYZW(index, glow.r, glow.g, glow.b, strength);
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
@@ -196,20 +201,41 @@ export class MiningScene {
       this.hpShown.set(target.id, { site: target, hp, shown, until: now + (hp === 0 ? 300 : 1800) });
     }
     if (!depleted.length) return true;
-    for (const target of depleted) {
-      const appearance = specimenAppearance(target.specimen);
-      const material = (this.mesh.material as THREE.MeshStandardMaterial).clone();
-      material.color.set(appearance.color);
-      const pop = new THREE.Mesh(this.mesh.geometry, material);
-      const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z);
-      pop.position.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
-      pop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-      pop.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(target.size); this.scene.add(pop);
-      this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
-    }
+    for (const target of depleted) this.popRock(target);
     const ids = depleted.map(target => target.id);
     this.health.forget(ids);
     this.collect(ids);
+    this.rebuild();
+    return true;
+  }
+
+  private popRock(target: ReturnType<typeof rockSites>[number]) {
+    const appearance = specimenAppearance(target.specimen);
+    const material = (this.mesh.material as THREE.MeshStandardMaterial).clone();
+    material.color.set(appearance.color);
+    const pop = new THREE.Mesh(this.mesh.geometry, material);
+    const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z);
+    pop.position.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
+    pop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    pop.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(target.size);
+    this.scene.add(pop);
+    this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
+  }
+
+  /**
+   * The sweep item: shards clear everything around the middle of the view at once.
+   * Hundreds of rocks can go at a time, so only the first few get a pop animation.
+   */
+  useSweep(): boolean {
+    if (this.blocked || this.getSave().shards < SWEEP_COST) return false;
+    const centre = this.controls.target.clone().normalize();
+    const targets = sweepTargets(centre, this.sites);
+    if (!targets.length) return false;
+    for (const target of targets.slice(0, SWEEP_POPS)) this.popRock(target);
+    const ids = targets.map(target => target.id);
+    this.health.forget(ids);
+    for (const id of ids) this.hpShown.delete(id);
+    this.collect(ids, true);
     this.rebuild();
     return true;
   }
