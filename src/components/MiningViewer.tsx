@@ -5,10 +5,11 @@ import { NationBoard } from "./NationBoard";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MiningScene } from "../engine/MiningScene";
+import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
-  MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf, type MiningSave
+  MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
@@ -74,6 +75,8 @@ export default function MiningViewer() {
   const [missed, setMissed] = useState(0);
   // A legendary rock is one in twelve thousand: its own notice, its own sound.
   const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
+  // When a refill found nothing to stand up, so the hint can say so.
+  const [refused, setRefused] = useState(0);
   // The country board. `mine` is null until this browser says where it is from.
   const [nations, setNations] = useState<NationState>(NO_NATIONS);
   const [nationsOnline, setNationsOnline] = useState(true);
@@ -130,8 +133,8 @@ export default function MiningViewer() {
       if (already.length) void room.claim(already);
     });
     /** Adds what is now ours, whether it came from a press or from the room. */
-    const award = (ids: string[], item: boolean) => {
-      const next = item ? sweep(current.current, ids) : harvestMany(current.current, ids);
+    const award = (ids: string[], pay: Payment) => {
+      const next = pay ? sweep(current.current, ids, pay) : harvestMany(current.current, ids);
       if (next === current.current) return;
       setGainAmount(next.lifetime - current.current.lifetime);
       const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
@@ -146,15 +149,16 @@ export default function MiningViewer() {
     };
     const start = requestAnimationFrame(() => {
       try {
-        manager = new MiningScene(host.current!, () => current.current, (ids, item) => {
+        manager = new MiningScene(host.current!, () => current.current, (ids, pay) => {
           // Plain material is ours as we pick it up; rare and above is the room's to give.
           const plain = ids.filter(id => !isShared(id));
           const prized = ids.filter(isShared);
           let charged = false;
-          if (plain.length) { award(plain, item === true); charged = item === true; }
+          if (plain.length) { award(plain, pay ?? false); charged = !!pay; }
           if (!prized.length) return;
           void room.claim(prized).then(granted => {
-            if (granted.length) award(granted, item === true && !charged);
+            // A sweep is paid once, whichever half of it the room answers for.
+            if (granted.length) award(granted, charged ? false : pay ?? false);
             // The country's score has just moved: ask the board now rather
             // than leaving a stale rank up until the next round.
             if (granted.length) void countries.refresh();
@@ -212,13 +216,18 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-  // One tick a second, for the two countdowns: a pile that is standing, and
-  // the week the ranking runs in while somebody has the board open.
+  // The scene only needs to know whether the detector is lit.
   useEffect(() => {
-    if (!piles.length && !board) return;
+    scene.current?.setDetector(detecting(save, clock));
+  }, [save, clock]);
+  // One tick a second, for the countdowns: a pile that is standing, an item
+  // that is running, and the week the ranking runs in while the board is open.
+  useEffect(() => {
+    const lit = save.detectorUntil > clock || save.boostUntil > clock;
+    if (!piles.length && !board && !lit) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [piles.length, board]);
+  }, [piles.length, board, save.detectorUntil, save.boostUntil, clock]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
   useEffect(() => {
     if (!event) return;
@@ -293,6 +302,36 @@ export default function MiningViewer() {
           {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
         </button>
       </div>
+      <div className="mining-upgrade mining-items">
+        <span className="mining-tag">{text.itemsTitle}</span>
+        <p className="mining-item-note">{text.itemsNote}</p>
+        <button disabled={save.rocks < ITEMS.detector.cost} onClick={() => persist(buyTimed(current.current, "detector"))}>
+          {text.detector} · {text.itemCost(ITEMS.detector.cost)}
+        </button>
+        <small>{detecting(save, clock)
+          ? text.itemLeft(remainingText(save.detectorUntil, clock)) : text.detectorAbout}</small>
+        <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
+          {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
+        </button>
+        <small>{text.ticketAbout}</small>
+        <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
+          {text.boost} · {text.itemCost(ITEMS.boost.cost)}
+        </button>
+        <small>{boosting(save, clock)
+          ? text.itemLeft(remainingText(save.boostUntil, clock)) : text.boostAbout}</small>
+        <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
+          const next = refillRegion(current.current, place.key);
+          if (next === current.current) setRefused(Date.now());
+          persist(next); scene.current?.refresh();
+        }}>{text.refill} · {text.itemCost(ITEMS.refill.cost)}</button>
+        <small>{clock - refused < 6_000 ? text.nothingToRefill : text.refillAbout}</small>
+        <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
+          onClick={() => persist(plantFlag(current.current, place.key))}>
+          {text.flag} · {text.itemCost(ITEMS.flag.cost)}
+        </button>
+        <small>{save.flags.includes(place.key) ? text.flagHere
+          : save.flags.length ? text.flagCount(save.flags.length, MOST_FLAGS) : text.flagAbout}</small>
+      </div>
       <div className="mining-bags">
         <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
           <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
@@ -352,7 +391,8 @@ export default function MiningViewer() {
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
-    {map && <MoonMap regions={save.regions} relief={map.relief} facing={map.facing} lang={lang} onClose={() => setMap(null)} />}
+    {map && <MoonMap regions={save.regions} flags={save.flags} relief={map.relief} facing={map.facing}
+      lang={lang} onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;

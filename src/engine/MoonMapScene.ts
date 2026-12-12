@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { globeShell } from "../objects/MoonGlobe";
 import { paintProgress } from "../shared/moonProgress";
+import { spherePartition } from "../shared/partition";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import type { Heights } from "../world/moonHeight";
 
@@ -22,11 +23,15 @@ export class MoonMapScene {
   private controls: OrbitControls;
   private globe: THREE.Mesh;
   private marker: THREE.Mesh;
+  private flags: THREE.InstancedMesh | null = null;
   private observer: ResizeObserver;
   private frame = 0;
   private disposed = false;
 
-  constructor(host: HTMLElement, relief: Heights | null, regions: Record<string, number>, facing: THREE.Vector3) {
+  constructor(
+    host: HTMLElement, relief: Heights | null, regions: Record<string, number>,
+    facing: THREE.Vector3, flags: string[] = [],
+  ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
@@ -52,6 +57,28 @@ export class MoonMapScene {
     );
     this.marker.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * 1.01);
     this.scene.add(this.marker);
+
+    // The regions the player has staked, so a flag can be found again.
+    if (flags.length) {
+      const partition = spherePartition();
+      const mesh = new THREE.InstancedMesh(
+        new THREE.ConeGeometry(MOON_SPHERE_RADIUS * 0.012, MOON_SPHERE_RADIUS * 0.05, 10),
+        new THREE.MeshBasicMaterial({ color: 0x7ad7ff }),
+        flags.length,
+      );
+      const spot = new THREE.Object3D();
+      const up = new THREE.Vector3(0, 1, 0);
+      flags.forEach((key, index) => {
+        const centre = partition.centreOf(key);
+        const out = new THREE.Vector3(centre.x, centre.y, centre.z).normalize();
+        spot.position.copy(out).multiplyScalar(MOON_SPHERE_RADIUS * 1.02);
+        spot.quaternion.setFromUnitVectors(up, out);
+        spot.updateMatrix();
+        mesh.setMatrixAt(index, spot.matrix);
+      });
+      this.flags = mesh;
+      this.scene.add(mesh);
+    }
 
     this.camera.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * BACK);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -90,6 +117,11 @@ export class MoonMapScene {
     (this.globe.material as THREE.Material).dispose();
     this.marker.geometry.dispose();
     (this.marker.material as THREE.Material).dispose();
+    if (this.flags) {
+      this.flags.geometry.dispose();
+      (this.flags.material as THREE.Material).dispose();
+      this.flags.dispose();
+    }
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

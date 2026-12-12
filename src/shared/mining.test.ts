@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
-  SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites } from "./mining";
+  SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion } from "./mining";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
@@ -253,5 +254,91 @@ describe("rocks growing back", () => {
     const first = harvest(readMiningSave(null), plain[0], start);
     const later = harvest(first, plain[1], start + REGROW_MS.common + 1);
     expect(later.harvested).toEqual([{ id: plain[1], until: start + 2 * REGROW_MS.common + 1 }]);
+  });
+});
+
+// Plain rocks have somewhere to go once both ladders are bought.
+describe("the five items", () => {
+  const sites = rockSites("17:0");
+  const plain = sites.filter(site => site.specimen.rarity === "common").map(site => site.id);
+  const prized = sites.find(site => site.specimen.rarity !== "common")!.id;
+  const rich = (rocks: number) => ({ ...readMiningSave(null), rocks, lifetime: rocks });
+
+  it("lights the detector for its three minutes, and adds to it rather than wasting it", () => {
+    const start = 1_000_000;
+    const save = buyTimed(rich(1_200), "detector", start);
+    expect(save.rocks).toBe(1_200 - ITEMS.detector.cost);
+    expect(detecting(save, start)).toBe(true);
+    expect(detecting(save, start + ITEMS.detector.lasts - 1)).toBe(true);
+    expect(detecting(save, start + ITEMS.detector.lasts)).toBe(false);
+    // Buying again while lit pushes the end out; it does not throw the rest away.
+    const again = buyTimed(save, "detector", start + 60_000);
+    expect(again.detectorUntil).toBe(save.detectorUntil + ITEMS.detector.lasts);
+    // Too few rocks buys nothing at all.
+    expect(buyTimed(rich(10), "detector", start)).toEqual(rich(10));
+  });
+
+  it("halves a press while the boost runs, and never goes below a quarter second", () => {
+    const start = 1_000_000;
+    const top = { ...rich(5_000), hold: HOLD_TIERS.length };
+    expect(pressDuration(top, start)).toBe(holdDuration(HOLD_TIERS.length));
+    const boosted = buyTimed(top, "boost", start);
+    expect(boosting(boosted, start)).toBe(true);
+    expect(pressDuration(boosted, start)).toBe(Math.max(250, holdDuration(HOLD_TIERS.length) / 2));
+    expect(pressDuration(boosted, start + ITEMS.boost.lasts)).toBe(holdDuration(HOLD_TIERS.length));
+    // At the first level the press is 1.5s, so the boost is a real 750ms.
+    expect(pressDuration({ ...boosted, hold: 1 }, start)).toBe(750);
+  });
+
+  it("sweeps on a ticket, paid in rocks instead of shards", () => {
+    const save = rich(1_000);
+    const swept = sweep(save, plain.slice(0, 4), "rocks");
+    expect(swept.rocks).toBe(1_000 - ITEMS.ticket.cost + 4);
+    expect(swept.shards).toBe(0);
+    // Not enough rocks, and nothing happens - the rocks stay in the ground.
+    expect(sweep(rich(100), plain.slice(0, 4), "rocks")).toEqual(rich(100));
+    // A sweep that takes nothing is not charged.
+    expect(sweep(save, [], "rocks")).toBe(save);
+  });
+
+  it("stands this region's plain rocks up again, and leaves the room's alone", () => {
+    const start = 1_000_000;
+    let save = { ...rich(5_000) };
+    for (const id of plain.slice(0, 3)) save = harvest(save, id, start);
+    save = harvest(save, prized, start);
+    expect(goneRocks(save, start).size).toBe(4);
+    const filled = refillRegion(save, "17:0", start);
+    expect(filled.rocks).toBe(save.rocks - ITEMS.refill.cost + 0);
+    // Only the rare one is still out of the ground.
+    expect([...goneRocks(filled, start)]).toEqual([prized]);
+    // Nothing of this region is gone, so there is nothing to pay for.
+    expect(refillRegion(filled, "0:0", start)).toBe(filled);
+    expect(refillRegion(save, "17:0", start + REGROW_MS.legendary)).toBe(save);
+    expect(refillRegion({ ...save, rocks: 10 }, "17:0", start)).toEqual({ ...save, rocks: 10 });
+  });
+
+  it("plants a flag on a region once, and keeps the list short", () => {
+    const save = plantFlag(rich(5_000), "17:0");
+    expect(save.flags).toEqual(["17:0"]);
+    expect(save.rocks).toBe(5_000 - ITEMS.flag.cost);
+    // The same region twice buys nothing, and neither does nonsense.
+    expect(plantFlag(save, "17:0")).toBe(save);
+    expect(plantFlag(save, "away")).toBe(save);
+    expect(plantFlag({ ...save, rocks: 10 }, "0:0")).toEqual({ ...save, rocks: 10 });
+    const many = { ...rich(500_000), flags: Array.from({ length: MOST_FLAGS }, (_, at) => `${at}:0`) };
+    expect(plantFlag(many, "17:3")).toBe(many);
+  });
+
+  it("reads the items out of an older save as nothing bought", () => {
+    const old = readMiningSave(JSON.stringify({ rocks: 80, lifetime: 120, hold: 1, area: 0, harvested: [] }));
+    expect(old.detectorUntil).toBe(0);
+    expect(old.boostUntil).toBe(0);
+    expect(old.flags).toEqual([]);
+    // And a save with nonsense in those fields reads the same way.
+    const odd = readMiningSave(JSON.stringify({ rocks: 1, lifetime: 1, hold: 0, area: 0, harvested: [],
+      detectorUntil: "soon", boostUntil: -5, flags: ["17:0", "away", 7] }));
+    expect(odd.detectorUntil).toBe(0);
+    expect(odd.boostUntil).toBe(0);
+    expect(odd.flags).toEqual(["17:0"]);
   });
 });

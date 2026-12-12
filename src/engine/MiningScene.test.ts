@@ -220,7 +220,7 @@ describe("sweep item", () => {
 
     const ready = sweeper(SWEEP_COST);
     expect(ready.manager.useSweep()).toBe(true);
-    expect(ready.collect).toHaveBeenCalledWith(["near"], true);
+    expect(ready.collect).toHaveBeenCalledWith(["near"], "shards");
     expect(ready.manager.pops).toHaveLength(1);
   });
 });

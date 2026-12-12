@@ -56,7 +56,10 @@ it("preserves older progress without inventing historical specimen identities", 
   // shards yet. Its mined rocks have had long enough to grow back, but what they
   // earned towards a region's name is kept.
   expect(readMiningSave(JSON.stringify(old)))
-    .toEqual({ ...old, hold: 1, area: 1, shards: 0, collection: {}, harvested: [], regions: { "17:0": 1 } });
+    .toEqual({
+      ...old, hold: 1, area: 1, shards: 0, collection: {}, harvested: [], regions: { "17:0": 1 },
+      detectorUntil: 0, boostUntil: 0, flags: [],
+    });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });
 });

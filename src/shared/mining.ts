@@ -46,6 +46,35 @@ export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
  * that moves a country, without touching what the shards buy.
  */
 export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 100 };
+
+/**
+ * What plain rocks can be spent on once both ladders are bought.
+ *
+ * Measured 2026-12-12: the two ladders cost 3,175 rocks in all, and the 21
+ * cells a player reaches hold 2,814 plain rocks that all grow back every two
+ * hours. So within an afternoon the upgrades are finished and 94.5% of what
+ * the Moon gives has nowhere to go. These are where it goes.
+ *
+ * - detector: the rare rocks in sight light up, which is the one thing that
+ *   turns plain rocks into country points.
+ * - ticket: one wide sweep paid in rocks instead of shards. A sweep returns
+ *   about 241 rocks and 19 shards, so this is really a counter for changing
+ *   rocks into shards.
+ * - boost: a press takes half as long, past the top of the hold ladder.
+ * - refill: this region's plain rocks stand up again now. Rare and above are
+ *   the room's business and are not touched.
+ * - flag: a mark on the moon map. It buys nothing at all.
+ */
+export const ITEMS = {
+  detector: { cost: 500, lasts: 3 * 60_000 },
+  ticket: { cost: 800 },
+  boost: { cost: 1_000, lasts: 5 * 60_000 },
+  refill: { cost: 1_500 },
+  flag: { cost: 2_000 },
+} as const;
+export type ItemName = keyof typeof ITEMS;
+/** As many flags as a save keeps. A map of five hundred dots says nothing. */
+export const MOST_FLAGS = 50;
 export const SWEEP_COST = 25;
 export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
@@ -79,6 +108,62 @@ export interface MiningSave {
    * they cannot ride on `harvested` any more - that list now forgets.
    */
   regions: Record<string, number>;
+  /** When the detector and the boost run out. In the past means off. */
+  detectorUntil: number;
+  boostUntil: number;
+  /** The regions this browser has planted a flag on, newest last. */
+  flags: string[];
+}
+
+/** Whether the detector is lit right now. */
+export function detecting(save: MiningSave, now = Date.now()): boolean {
+  return save.detectorUntil > now;
+}
+
+/** Whether a press is running at double speed right now. */
+export function boosting(save: MiningSave, now = Date.now()): boolean {
+  return save.boostUntil > now;
+}
+
+/** How long a press takes, boost and all. Never quicker than a quarter second. */
+export function pressDuration(save: MiningSave, now = Date.now()): number {
+  const plain = holdDuration(save.hold);
+  return boosting(save, now) ? Math.max(250, Math.round(plain / 2)) : plain;
+}
+
+/**
+ * Buys one of the two timed items.
+ *
+ * Buying again while it is lit adds to the end rather than throwing the rest
+ * away, so somebody who buys two in a row gets what they paid for.
+ */
+export function buyTimed(save: MiningSave, name: "detector" | "boost", now = Date.now()): MiningSave {
+  const item = ITEMS[name];
+  if (save.rocks < item.cost) return save;
+  const field = name === "detector" ? "detectorUntil" : "boostUntil";
+  const from = Math.max(now, save[field]);
+  return { ...save, rocks: save.rocks - item.cost, [field]: from + item.lasts };
+}
+
+/**
+ * This region's plain rocks stand up again, now.
+ *
+ * Only the common ones: rare and above belong to the room, and the server
+ * would simply say no - letting the page hide them again would be a lie.
+ */
+export function refillRegion(save: MiningSave, key: string, now = Date.now()): MiningSave {
+  if (save.rocks < ITEMS.refill.cost || !/^\d+:\d+$/.test(key)) return save;
+  const kept = save.harvested.filter(taken =>
+    taken.until <= now || regionOf(taken.id) !== key || isShared(taken.id));
+  if (kept.length === save.harvested.length) return save;
+  return { ...save, rocks: save.rocks - ITEMS.refill.cost, harvested: kept };
+}
+
+/** Plants a flag on a region, once. */
+export function plantFlag(save: MiningSave, key: string): MiningSave {
+  if (save.rocks < ITEMS.flag.cost || !/^\d+:\d+$/.test(key)) return save;
+  if (save.flags.includes(key) || save.flags.length >= MOST_FLAGS) return save;
+  return { ...save, rocks: save.rocks - ITEMS.flag.cost, flags: [...save.flags, key] };
 }
 
 /** The rocks still out of the ground: everything that has not grown back yet. */
@@ -130,7 +215,8 @@ function levelOf(value: unknown, tiers: number, missing: number | null): number 
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {}, harvested: [], regions: {} };
+  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},
+    harvested: [], regions: {}, detectorUntil: 0, boostUntil: 0, flags: [] };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -157,8 +243,13 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
       }))
       .filter(taken => Number.isFinite(taken.until));
     const regions = readRegions(value.regions, legacyIds);
+    // A save from before the items has no timers and no flags.
+    const when = (raw: unknown) => Number.isFinite(raw) && (raw as number) > 0 ? raw as number : 0;
+    const flags = (Array.isArray(value.flags) ? value.flags : [])
+      .filter((key: unknown): key is string => typeof key === "string" && /^\d+:\d+$/.test(key))
+      .slice(0, MOST_FLAGS);
     return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
-      harvested, regions };
+      harvested, regions, detectorUntil: when(value.detectorUntil), boostUntil: when(value.boostUntil), flags };
   } catch { return fresh; }
 }
 
@@ -245,11 +336,19 @@ export function harvestTargets(level: number, centre: ReturnType<typeof rockSite
 export function sweepTargets(centre: { x: number; y: number; z: number }, sites: ReturnType<typeof rockSites>) {
   return sites.filter(site => siteGap(site.direction, centre) <= SWEEP_RADIUS);
 }
-/** Spend the shards only if the sweep actually took something. */
-export function sweep(save: MiningSave, ids: readonly string[]): MiningSave {
-  if (save.shards < SWEEP_COST) return save;
+/**
+ * Spend the price only if the sweep actually took something.
+ *
+ * Paid in shards by default, or in plain rocks with a ticket - which is how
+ * somebody with rocks to spare and no shards opens the item at all.
+ */
+export function sweep(save: MiningSave, ids: readonly string[], pay: "shards" | "rocks" = "shards"): MiningSave {
+  if (pay === "rocks" ? save.rocks < ITEMS.ticket.cost : save.shards < SWEEP_COST) return save;
   const next = harvestMany(save, ids);
-  return next === save ? save : { ...next, shards: next.shards - SWEEP_COST };
+  if (next === save) return save;
+  return pay === "rocks"
+    ? { ...next, rocks: next.rocks - ITEMS.ticket.cost }
+    : { ...next, shards: next.shards - SWEEP_COST };
 }
 export function buyHold(save: MiningSave): MiningSave {
   const next = HOLD_TIERS[save.hold];

@@ -139,6 +139,24 @@ export interface MiningTexts {
   lastSeasonEmpty: string;
   seasonWinner(country: string, score: number): string;
 
+  itemsTitle: string;
+  itemsNote: string;
+  itemCost(cost: number): string;
+  detector: string;
+  detectorAbout: string;
+  ticket: string;
+  ticketAbout: string;
+  boost: string;
+  boostAbout: string;
+  refill: string;
+  refillAbout: string;
+  flag: string;
+  flagAbout: string;
+  itemLeft(text: string): string;
+  flagHere: string;
+  flagCount(count: number, most: number): string;
+  nothingToRefill: string;
+
   legendaryFound(what: string): string;
   legendaryScore(points: number): string;
   recentFinds: string;
@@ -283,6 +301,24 @@ const KO: MiningTexts = {
   lastSeasonEmpty: "아직 끝난 시즌이 없어요.",
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 
+  itemsTitle: "소모품",
+  itemsNote: "업그레이드를 다 올린 뒤에도 일반 돌을 쓸 수 있는 곳이에요.",
+  itemCost: cost => `돌멩이 ${ko(cost)}개`,
+  detector: "탐지기",
+  detectorAbout: "3분 동안 화면의 희귀 이상 돌이 환하게 빛나요.",
+  ticket: "광역 수집 1회권",
+  ticketAbout: "조각 대신 돌멩이로 광역 수집을 한 번 써요.",
+  boost: "채집 가속",
+  boostAbout: "5분 동안 누르는 시간이 절반이 돼요.",
+  refill: "지역 재생",
+  refillAbout: "이 구역에서 캔 일반 돌이 지금 다시 서요(희귀 이상은 그대로).",
+  flag: "구역 깃발",
+  flagAbout: "이 구역에 깃발을 세워 달 지도에 남겨요.",
+  itemLeft: text => `${text} 남음`,
+  flagHere: "이미 깃발이 있어요",
+  flagCount: (count, most) => `깃발 ${ko(count)} / ${ko(most)}`,
+  nothingToRefill: "다시 세울 돌이 없어요",
+
   legendaryFound: what => `전설 발견 · ${what}`,
   legendaryScore: points => `국가에 ${ko(points)}점`,
   recentFinds: "최근 전설 발견",
@@ -424,6 +460,24 @@ const EN: MiningTexts = {
   lastSeason: date => `Last season · week of ${date}`,
   lastSeasonEmpty: "No season has finished yet.",
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
+
+  itemsTitle: "Items",
+  itemsNote: "Where plain rocks go once both ladders are bought.",
+  itemCost: cost => `${many(cost, "rock")}`,
+  detector: "Detector",
+  detectorAbout: "Rare rocks and above blaze for three minutes.",
+  ticket: "Sweep ticket",
+  ticketAbout: "One wide sweep, paid in rocks instead of shards.",
+  boost: "Mining boost",
+  boostAbout: "A press takes half as long, for five minutes.",
+  refill: "Region refill",
+  refillAbout: "The plain rocks you took here stand up again (rare ones stay gone).",
+  flag: "Region flag",
+  flagAbout: "Plant a flag here and it stays on the moon map.",
+  itemLeft: text => `${text} left`,
+  flagHere: "Already flagged",
+  flagCount: (count, most) => `Flags ${en(count)} / ${en(most)}`,
+  nothingToRefill: "Nothing to stand up",
 
   legendaryFound: what => `Legendary find · ${what}`,
   legendaryScore: points => `${en(points)} points to your country`,

@@ -8,13 +8,16 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, holdDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets,
+import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets, ITEMS,
   AREA_LIMIT_MAX, SWEEP_COST, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
 /** How many of a sweep's rocks fly up; the rest simply go. */
 const SWEEP_POPS = 48;
+
+/** How a sweep was paid for: shards, a rock ticket, or not a sweep at all. */
+export type Payment = "shards" | "rocks" | false;
 
 export class MiningScene {
   private scene = new THREE.Scene();
@@ -62,13 +65,15 @@ export class MiningScene {
    * only if the answer is no.
    */
   private pending = new Set<string>();
+  /** Whether the detector item is lit, which makes the rare rocks shout. */
+  private detector = false;
 
   private getSave: () => MiningSave;
-  private collect: (ids: string[], item?: boolean) => void;
+  private collect: (ids: string[], pay?: Payment) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
 
   constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (ids: string[], item?: boolean) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
+    collect: (ids: string[], pay?: Payment) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
     failed: () => void) {
     this.getSave = getSave; this.collect = collect; this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
@@ -147,6 +152,18 @@ export class MiningScene {
   /** Draws the Moon again: the ground fills in as rocks grow back. */
   refresh() { this.rebuild(); }
 
+  /**
+   * The detector item: while it is lit the rare rocks and above glow hard.
+   *
+   * It changes nothing but how they look - the same rocks, in the same places,
+   * at the same price. Finding them is the work it does away with.
+   */
+  setDetector(on: boolean) {
+    if (on === this.detector) return;
+    this.detector = on;
+    this.rebuild();
+  }
+
   /** The relief the map draws, once it is in. Null until then. */
   relief() { return this.ground.relief; }
 
@@ -183,7 +200,9 @@ export class MiningScene {
       const glow = new THREE.Color(appearance.rarity.color);
       const strength = site.specimen.rarity === "legendary" ? 1.4
         : site.specimen.rarity === "hero" ? 1.1 : site.specimen.rarity === "rare" ? 0.8 : 0;
-      this.shine.setXYZW(index, glow.r, glow.g, glow.b, strength);
+      // Lit by the detector, a rare rock is unmistakable from across the view.
+      const lit = this.detector && site.specimen.rarity !== "common" ? Math.max(strength, 2.8) : strength;
+      this.shine.setXYZW(index, glow.r, glow.g, glow.b, lit);
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
     this.shine.needsUpdate = true;
@@ -273,8 +292,10 @@ export class MiningScene {
    * The sweep item: shards clear everything around the middle of the view at once.
    * Hundreds of rocks can go at a time, so only the first few get a pop animation.
    */
-  useSweep(): boolean {
-    if (this.blocked || this.getSave().shards < SWEEP_COST) return false;
+  useSweep(pay: Payment = "shards"): boolean {
+    const save = this.getSave();
+    if (this.blocked) return false;
+    if (pay === "rocks" ? save.rocks < ITEMS.ticket.cost : save.shards < SWEEP_COST) return false;
     const centre = this.controls.target.clone().normalize();
     const targets = sweepTargets(centre, this.sites);
     if (!targets.length) return false;
@@ -283,7 +304,7 @@ export class MiningScene {
     this.health.forget(ids);
     for (const id of ids) this.hpShown.delete(id);
     this.hold(ids);
-    this.collect(ids, true);
+    this.collect(ids, pay);
     this.rebuild();
     return true;
   }
@@ -336,7 +357,7 @@ export class MiningScene {
 
   private tickHarvest(now: number) {
     const press = this.press;
-    const duration = holdDuration(this.getSave().hold);
+    const duration = pressDuration(this.getSave(), Date.now());
     if (this.blocked || !press?.mining || !duration) return;
     if (now - press.at < 250) return;
     const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);

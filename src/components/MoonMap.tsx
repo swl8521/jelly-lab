@@ -14,8 +14,9 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, relief, facing, lang, onClose }: {
+export function MoonMap({ regions, flags = [], relief, facing, lang, onClose }: {
   regions: Record<string, number>;
+  flags?: string[];
   relief: Heights | null;
   facing: THREE.Vector3;
   lang: Lang;
@@ -40,11 +41,11 @@ export function MoonMap({ regions, relief, facing, lang, onClose }: {
     let scene: MoonMapScene | undefined;
     // Built on the next frame, once the panel has a size to fill.
     const start = requestAnimationFrame(() => {
-      try { scene = new MoonMapScene(host.current!, relief, regions, facing); }
+      try { scene = new MoonMapScene(host.current!, relief, regions, facing, flags); }
       catch { setFailed(true); }
     });
     return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [regions, relief, facing]);
+  }, [regions, flags, relief, facing]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="mineral-inventory moon-map" role="dialog" aria-modal="true" aria-labelledby="map-title"

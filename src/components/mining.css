@@ -19,6 +19,10 @@
 .mining-panel button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; cursor: default; }
 .mining-panel button:focus-visible { outline: 3px solid #cb8ba7; outline-offset: 3px; }
 .mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
+/* The five consumables: one line of hint under each button, tighter than an upgrade. */
+.mining-items > small { margin-top: 5px; margin-bottom: 10px; }
+.mining-items > small:last-child { margin-bottom: 0; }
+.mining-item-note { margin: 5px 0 11px; }
 /* Three panels to open, one block: a 20px gap each turned the foot of the
    panel into scrolling on a phone. */
 .mining-bags { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }
