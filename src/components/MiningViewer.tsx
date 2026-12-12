@@ -348,8 +348,6 @@ export default function MiningViewer() {
         {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
           onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
       </div>
-      <p className="mining-eyebrow">MOON / EXPEDITION</p>
-      <h1 id="mining-title">{text.title}</h1>
       <div className="mining-tabs" role="tablist" aria-label={text.title}>
         <button role="tab" aria-selected={tab === "mine"} onClick={() => setTab("mine")}>{text.tabMine}</button>
         <button role="tab" aria-selected={tab === "more"} onClick={() => setTab("more")}>{text.tabMore}</button>
