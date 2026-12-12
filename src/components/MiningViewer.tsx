@@ -381,7 +381,6 @@ export default function MiningViewer() {
             : save.area ? text.areaReady : text.areaFirstHint}</small>}
         </div>
         <div ref={itemsBox} className="mining-upgrade mining-items">
-          <span className="mining-tag">{text.itemsTitle}</span>
           <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
             onClick={() => persist(buyTimed(current.current, "detector"))}>
             {text.detector} · {text.itemCost(ITEMS.detector.cost)}

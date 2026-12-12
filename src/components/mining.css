@@ -12,7 +12,6 @@
 .mining-balance small { font-size: 12px; margin-left: 5px; font-weight: 400; }
 .mining-total { margin: 4px 0 22px; text-align: right; color: #95858d; font-size: 11px; }
 .mining-upgrade { border-top: 1px solid #e6dce0; padding-top: 20px; }
-.mining-tag { font-size: 10px; color: #ac5d7b; padding-bottom: 10px; }
 .mining-upgrade h2 { font-size: 17px; margin: 7px 0; }
 .mining-upgrade p { font-size: 12px; line-height: 1.7; color: #82777d; }
 .mining-panel button { width: 100%; padding: 12px 8px; border: 1px solid #d9b8c5; border-radius: 12px; background: #a85173; color: white; font: inherit; font-size: 12px; cursor: pointer; }
@@ -21,10 +20,10 @@
 .mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
 /* The consumables: one line of hint under each button, tighter than an
    upgrade. The column holds one gap between the items, and a hint is pulled
-   back against its own button, so spacing lives in two numbers. No rule above
-   them either - the buttons tell the two apart, filled for an upgrade and
-   outlined for an item. */
-.mining-items { display: flex; flex-direction: column; gap: 10px; border-top: 0; padding-top: 4px; }
+   back against its own button, so spacing lives in two numbers. The grey rule
+   of an upgrade stays, with room on both sides of it, and the buttons tell the
+   two apart as well: filled for an upgrade, outlined for an item. */
+.mining-items { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .mining-panel .mining-items button { background: #fff6fa; border-color: #e3c3d1; color: #a85173; }
 .mining-panel .mining-items button:disabled { background: #f4eff1; border-color: #ece3e7; color: #b3a5ac; }
 .mining-items > small { margin: -4px 0 0; }

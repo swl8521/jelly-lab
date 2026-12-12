@@ -150,7 +150,6 @@ export interface MiningTexts {
   lastSeasonEmpty: string;
   seasonWinner(country: string, score: number): string;
 
-  itemsTitle: string;
   itemCost(cost: number): string;
   detector: string;
   detectorAbout: string;
@@ -325,7 +324,6 @@ const KO: MiningTexts = {
   lastSeasonEmpty: "아직 끝난 시즌이 없어요.",
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 
-  itemsTitle: "소모품",
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
   detector: "탐지기",
   detectorAbout: "3분 동안 화면의 희귀 이상 돌이 환하게 빛나요.",
@@ -498,7 +496,6 @@ const EN: MiningTexts = {
   lastSeasonEmpty: "No season has finished yet.",
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
 
-  itemsTitle: "Items",
   itemCost: cost => `${many(cost, "rock")}`,
   detector: "Detector",
   detectorAbout: "Rare rocks and above blaze for three minutes.",
