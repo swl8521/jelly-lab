@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   readMiningSave, rockSites,
-  ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
+  ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
   travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
@@ -239,24 +239,22 @@ describe("rocks growing back", () => {
 });
 
 // Plain rocks have somewhere to go once both ladders are bought.
-describe("the five items", () => {
+describe("the items", () => {
   const sites = rockSites("17:0");
   const plain = sites.filter(site => site.specimen.rarity === "common").map(site => site.id);
   const prized = sites.find(site => site.specimen.rarity !== "common")!.id;
   const rich = (rocks: number) => ({ ...readMiningSave(null), rocks, lifetime: rocks });
 
-  it("lights the detector for its three minutes, and adds to it rather than wasting it", () => {
+  it("adds a second boost to the end of the first rather than wasting it", () => {
     const start = 1_000_000;
-    const save = buyTimed(rich(1_200), "detector", start);
-    expect(save.rocks).toBe(1_200 - ITEMS.detector.cost);
-    expect(detecting(save, start)).toBe(true);
-    expect(detecting(save, start + ITEMS.detector.lasts - 1)).toBe(true);
-    expect(detecting(save, start + ITEMS.detector.lasts)).toBe(false);
-    // Buying again while lit pushes the end out; it does not throw the rest away.
-    const again = buyTimed(save, "detector", start + 60_000);
-    expect(again.detectorUntil).toBe(save.detectorUntil + ITEMS.detector.lasts);
+    const save = buyTimed(rich(2_500), "boost", start);
+    expect(save.rocks).toBe(2_500 - ITEMS.boost.cost);
+    expect(boosting(save, start)).toBe(true);
+    expect(boosting(save, start + ITEMS.boost.lasts)).toBe(false);
+    const again = buyTimed(save, "boost", start + 60_000);
+    expect(again.boostUntil).toBe(save.boostUntil + ITEMS.boost.lasts);
     // Too few rocks buys nothing at all.
-    expect(buyTimed(rich(10), "detector", start)).toEqual(rich(10));
+    expect(buyTimed(rich(10), "boost", start)).toEqual(rich(10));
   });
 
   it("halves a press while the boost runs, and never goes below a quarter second", () => {
@@ -301,13 +299,11 @@ describe("the five items", () => {
 
   it("reads the items out of an older save as nothing bought", () => {
     const old = readMiningSave(JSON.stringify({ rocks: 80, lifetime: 120, hold: 1, area: 0, harvested: [] }));
-    expect(old.detectorUntil).toBe(0);
     expect(old.boostUntil).toBe(0);
     expect(old.flags).toEqual([]);
     // And a save with nonsense in those fields reads the same way.
     const odd = readMiningSave(JSON.stringify({ rocks: 1, lifetime: 1, hold: 0, area: 0, harvested: [],
-      detectorUntil: "soon", boostUntil: -5, flags: ["17:0", "away", 7] }));
-    expect(odd.detectorUntil).toBe(0);
+      boostUntil: -5, flags: ["17:0", "away", 7] }));
     expect(odd.boostUntil).toBe(0);
     expect(odd.flags).toEqual(["17:0"]);
   });
@@ -341,7 +337,7 @@ describe("what a whole catalog row pays", () => {
     expect(wholeGrade(empty, "common")).toBe(false);
     expect(setReach(empty)).toBe(0);
     expect(setShard(empty)).toBe(0);
-    expect(detecting(empty, 0)).toBe(false);
+    expect(glowing(empty)).toBe(false);
   });
 
   it("adds a rock to a press for the common row, and a shard for the rare one", () => {
@@ -356,10 +352,8 @@ describe("what a whole catalog row pays", () => {
     expect(pressDuration(hero, 0)).toBe(Math.round(pressDuration(plain, 0) * 0.9));
   });
 
-  it("keeps the detector lit for the legendary row, with nothing bought", () => {
-    const legend = withRow("legendary");
-    expect(legend.detectorUntil).toBe(0);
-    expect(detecting(legend, Date.now())).toBe(true);
+  it("makes the prized rocks glow for the legendary row, with nothing bought", () => {
+    expect(glowing(withRow("legendary"))).toBe(true);
   });
 
   it("pays the rare row's extra shard on every prized rock it takes", () => {

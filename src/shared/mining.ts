@@ -55,15 +55,12 @@ export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
  * hours. So within an afternoon the upgrades are finished and 94.5% of what
  * the Moon gives has nowhere to go. These are where it goes.
  *
- * - detector: the rare rocks in sight light up, which is the one thing that
- *   turns plain rocks into country points.
  * - boost: a press takes half as long, past the top of the hold ladder.
  * - refill: this region's plain rocks stand up again now. Rare and above are
  *   the room's business and are not touched.
  * - flag: a mark on the moon map. It buys nothing at all.
  */
 export const ITEMS = {
-  detector: { cost: 500, lasts: 3 * 60_000 },
   boost: { cost: 1_000, lasts: 5 * 60_000 },
   refill: { cost: 1_500 },
   flag: { cost: 2_000 },
@@ -111,8 +108,7 @@ export interface MiningSave {
    * they cannot ride on `harvested` any more - that list now forgets.
    */
   regions: Record<string, number>;
-  /** When the detector and the boost run out. In the past means off. */
-  detectorUntil: number;
+  /** When the boost runs out. In the past means off. */
   boostUntil: number;
   /** The regions this browser has planted a flag on, newest last. */
   flags: string[];
@@ -133,11 +129,14 @@ export function stand(save: MiningSave, lat: number, lon: number): MiningSave {
   return { ...save, stood: { lat, lon } };
 }
 
-/** Whether the detector is lit right now. */
-export function detecting(save: MiningSave, now = Date.now()): boolean {
-  // A whole legendary row never needs the item again.
-  if (wholeGrade(save, "legendary")) return true;
-  return save.detectorUntil > now;
+/**
+ * Whether the rare rocks and above are glowing hard.
+ *
+ * This was a three-minute item once. The item is gone (2026-12-13 사용자
+ * 요청) and the glow is what a whole legendary row pays, for good.
+ */
+export function glowing(save: MiningSave): boolean {
+  return wholeGrade(save, "legendary");
 }
 
 /** Whether a press is running at double speed right now. */
@@ -153,17 +152,16 @@ export function pressDuration(save: MiningSave, now = Date.now()): number {
 }
 
 /**
- * Buys one of the two timed items.
+ * Buys the timed item.
  *
  * Buying again while it is lit adds to the end rather than throwing the rest
  * away, so somebody who buys two in a row gets what they paid for.
  */
-export function buyTimed(save: MiningSave, name: "detector" | "boost", now = Date.now()): MiningSave {
+export function buyTimed(save: MiningSave, name: "boost", now = Date.now()): MiningSave {
   const item = ITEMS[name];
   if (save.rocks < item.cost) return save;
-  const field = name === "detector" ? "detectorUntil" : "boostUntil";
-  const from = Math.max(now, save[field]);
-  return { ...save, rocks: save.rocks - item.cost, [field]: from + item.lasts };
+  const from = Math.max(now, save.boostUntil);
+  return { ...save, rocks: save.rocks - item.cost, boostUntil: from + item.lasts };
 }
 
 /**
@@ -246,7 +244,7 @@ export function rockCycle(now: number): string {
  * - common: one more rock to a press, on top of the area upgrade
  * - rare: one more shard from every prized rock
  * - hero: presses are a tenth shorter
- * - legendary: the detector is always lit, with nothing to pay
+ * - legendary: the rare rocks and above glow hard, with nothing to pay
  *
  * The legendary row is a dream rather than a plan - the whole Moon holds
  * seventeen legendary rocks, of four kinds between them.
@@ -304,7 +302,7 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},
-    harvested: [], regions: {}, detectorUntil: 0, boostUntil: 0, flags: [], stood: null };
+    harvested: [], regions: {}, boostUntil: 0, flags: [], stood: null };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -341,7 +339,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
       ? { lat: spot.lat as number, lon: spot.lon as number } : null;
     return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
-      harvested, regions, detectorUntil: when(value.detectorUntil), boostUntil: when(value.boostUntil), flags, stood };
+      harvested, regions, boostUntil: when(value.boostUntil), flags, stood };
   } catch { return fresh; }
 }
 

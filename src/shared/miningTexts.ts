@@ -102,9 +102,6 @@ export interface MiningTexts {
   setReward(rarity: string): string;
   setWhole: string;
   setLeft(missing: number): string;
-  detectorAlways: string;
-  detectorCount(rare: number, hero: number, legendary: number): string;
-  detectorNone: string;
   mapPull: string;
   itemsReady(count: number): string;
   tabMine: string;
@@ -151,8 +148,6 @@ export interface MiningTexts {
   seasonWinner(country: string, score: number): string;
 
   itemCost(cost: number): string;
-  detector: string;
-  detectorAbout: string;
   boost: string;
   boostAbout: string;
   refill: string;
@@ -269,14 +264,10 @@ const KO: MiningTexts = {
     일반: "한 번에 캐는 돌 +1개",
     희귀: "희귀 이상 1개당 조각 +1",
     영웅: "누르는 시간 10% 단축",
-    전설: "탐지기 상시 적용",
+    전설: "희귀 이상 돌이 항상 빛남",
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "열림",
   setLeft: missing => `${ko(missing)}종 남음`,
-  detectorAlways: "도감 전설 완성 보상으로 상시 켜져 있어요.",
-  detectorCount: (rare, hero, legendary) =>
-    `이 구역에 희귀 ${ko(rare)} · 영웅 ${ko(hero)} · 전설 ${ko(legendary)}`,
-  detectorNone: "이 구역에 희귀 이상이 남아 있지 않아요.",
   mapPull: "뽑기",
   itemsReady: count => `쓸 수 있는 소모품 ${ko(count)}가지`,
   tabMine: "채집·소모품",
@@ -325,8 +316,6 @@ const KO: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
-  detector: "탐지기",
-  detectorAbout: "3분 동안 화면의 희귀 이상 돌이 환하게 빛나요.",
   boost: "채집 가속",
   boostAbout: "5분 동안 누르는 시간이 절반이 돼요.",
   refill: "지역 재생",
@@ -441,14 +430,10 @@ const EN: MiningTexts = {
     Common: "+1 rock to a press",
     Rare: "+1 shard from every prized rock",
     Hero: "Presses 10% shorter",
-    Legendary: "Detector always lit",
+    Legendary: "Rare rocks and above always glow",
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "Open",
   setLeft: missing => `${en(missing)} to go`,
-  detectorAlways: "Always lit, from the whole legendary row.",
-  detectorCount: (rare, hero, legendary) =>
-    `Here: ${en(rare)} rare · ${en(hero)} hero · ${en(legendary)} legendary`,
-  detectorNone: "Nothing prized is left standing here.",
   mapPull: "Pull",
   itemsReady: count => `${en(count)} item${count === 1 ? "" : "s"} you can buy`,
   tabMine: "Mining",
@@ -497,8 +482,6 @@ const EN: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
 
   itemCost: cost => `${many(cost, "rock")}`,
-  detector: "Detector",
-  detectorAbout: "Rare rocks and above blaze for three minutes.",
   boost: "Mining boost",
   boostAbout: "A press takes half as long, for five minutes.",
   refill: "Region refill",

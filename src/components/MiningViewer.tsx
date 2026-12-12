@@ -9,8 +9,8 @@ import { MiningScene } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
-  setReach, wholeGrade,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
+  setReach,
   type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
@@ -88,8 +88,6 @@ export default function MiningViewer() {
   const [refused, setRefused] = useState(0);
   // Where the items are, so the line at the top can take you to them.
   const itemsBox = useRef<HTMLDivElement>(null);
-  // What the detector reads off the view, while it is lit.
-  const [prized, setPrized] = useState({ rare: 0, hero: 0, legendary: 0 });
   // The country board. `mine` is null until this browser says where it is from.
   const [nations, setNations] = useState<NationState>(NO_NATIONS);
   const [nationsOnline, setNationsOnline] = useState(true);
@@ -253,11 +251,9 @@ export default function MiningViewer() {
     });
   };
   // How many items the rocks in hand would buy, leaving out the ones that
-  // would do nothing here: a detector a whole legendary row already lights,
-  // and a flag where one stands or the fiftieth is spent.
+  // would do nothing here: a flag where one stands, or the fiftieth one.
   const affordable = (Object.keys(ITEMS) as (keyof typeof ITEMS)[]).filter(name => {
     if (save.rocks < ITEMS[name].cost) return false;
-    if (name === "detector" && wholeGrade(save, "legendary")) return false;
     if (name === "flag" && (save.flags.includes(place.key) || save.flags.length >= MOST_FLAGS)) return false;
     return true;
   }).length;
@@ -283,17 +279,13 @@ export default function MiningViewer() {
   }, []);
   // The poles fly the country this browser mines for.
   useEffect(() => { scene.current?.setCountry(nations.mine); }, [nations.mine]);
-  // The scene only needs to know whether the detector is lit.
-  useEffect(() => {
-    const lit = detecting(save, clock);
-    scene.current?.setDetector(lit);
-    if (lit) setPrized(scene.current?.prizedLeft() ?? { rare: 0, hero: 0, legendary: 0 });
-  }, [save, clock, place.key]);
+  // A whole legendary row makes the prized rocks glow, for good.
+  useEffect(() => { scene.current?.setGlow(glowing(save)); }, [save, place.key]);
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
   useEffect(() => {
-    const lit = detecting(save, clock) || save.boostUntil > clock;
-    if (!piles.length && !board && !lit) return;
+    const running = save.boostUntil > clock;
+    if (!piles.length && !board && !running) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [piles.length, board, save, clock]);
@@ -381,15 +373,6 @@ export default function MiningViewer() {
             : save.area ? text.areaReady : text.areaFirstHint}</small>}
         </div>
         <div ref={itemsBox} className="mining-upgrade mining-items">
-          <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
-            onClick={() => persist(buyTimed(current.current, "detector"))}>
-            {text.detector} · {text.itemCost(ITEMS.detector.cost)}
-          </button>
-          <small>{!detecting(save, clock) ? text.detectorAbout
-            : prized.rare + prized.hero + prized.legendary === 0 ? text.detectorNone
-              : text.detectorCount(prized.rare, prized.hero, prized.legendary)}</small>
-          {detecting(save, clock) && <small>{wholeGrade(save, "legendary") ? text.detectorAlways
-            : text.itemLeft(remainingText(save.detectorUntil, clock))}</small>}
           <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
             {text.boost} · {text.itemCost(ITEMS.boost.cost)}
           </button>

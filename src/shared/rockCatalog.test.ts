@@ -58,7 +58,7 @@ it("preserves older progress without inventing historical specimen identities", 
   expect(readMiningSave(JSON.stringify(old)))
     .toEqual({
       ...old, hold: 1, area: 1, shards: 0, collection: {}, harvested: [], regions: { "17:0": 1 },
-      detectorUntil: 0, boostUntil: 0, flags: [], stood: null,
+      boostUntil: 0, flags: [], stood: null,
     });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });

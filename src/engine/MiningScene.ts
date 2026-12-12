@@ -132,8 +132,8 @@ export class MiningScene {
    * only if the answer is no.
    */
   private pending = new Set<string>();
-  /** Whether the detector item is lit, which makes the rare rocks shout. */
-  private detector = false;
+  /** Whether the rare rocks are shouting, which a whole legendary row pays for. */
+  private glow = false;
   /**
    * The flags this browser has planted, as poles on the ground.
    *
@@ -254,14 +254,14 @@ export class MiningScene {
   refresh() { this.rebuild(); }
 
   /**
-   * The detector item: while it is lit the rare rocks and above glow hard.
+   * While this is on, the rare rocks and above glow hard.
    *
    * It changes nothing but how they look - the same rocks, in the same places,
    * at the same price. Finding them is the work it does away with.
    */
-  setDetector(on: boolean) {
-    if (on === this.detector) return;
-    this.detector = on;
+  setGlow(on: boolean) {
+    if (on === this.glow) return;
+    this.glow = on;
     this.rebuild();
   }
 
@@ -289,22 +289,6 @@ export class MiningScene {
 
   /** Which way the view is pointing, as a unit direction: where the map says "you". */
   facing() { return this.controls.target.clone().normalize(); }
-
-  /**
-   * How many prized rocks are still standing in view, by grade.
-   *
-   * What the detector is actually for: a number beats hunting a glow across a
-   * field of grey. Read from the rocks the scene holds, so it counts what the
-   * room has already given away as gone.
-   */
-  prizedLeft() {
-    const count = { rare: 0, hero: 0, legendary: 0 };
-    for (const site of this.sites) {
-      const grade = site.specimen.rarity;
-      if (grade !== "common") count[grade]++;
-    }
-    return count;
-  }
 
   /** The room has answered for these: whatever it said, they stop waiting. */
   settle(ids: readonly string[]) {
@@ -337,8 +321,8 @@ export class MiningScene {
       const glow = new THREE.Color(appearance.rarity.color);
       const strength = site.specimen.rarity === "legendary" ? 1.4
         : site.specimen.rarity === "hero" ? 1.1 : site.specimen.rarity === "rare" ? 0.8 : 0;
-      // Lit by the detector, a rare rock is unmistakable from across the view.
-      const lit = this.detector && site.specimen.rarity !== "common" ? Math.max(strength, 2.8) : strength;
+      // Glowing, a rare rock is unmistakable from across the view.
+      const lit = this.glow && site.specimen.rarity !== "common" ? Math.max(strength, 2.8) : strength;
       this.shine.setXYZW(index, glow.r, glow.g, glow.b, lit);
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
