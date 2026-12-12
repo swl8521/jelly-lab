@@ -22,8 +22,8 @@ export interface MiningTexts {
   gatheredSoFar(count: number): string;
 
   holdTitle: string;
-  holdFirst: string;
-  holdLevel(level: number, most: number, seconds: number): string;
+  /** "연속 채집 (Lv.5)": the level reads as part of the name, not a line above it. */
+  levelTitle(title: string, level: number): string;
   holdTop(seconds: number): string;
   holdShorten(cost: number, seconds: number): string;
   holdBuy(cost: number): string;
@@ -31,8 +31,6 @@ export interface MiningTexts {
   holdFirstHint: string;
 
   areaTitle: string;
-  areaFirst: string;
-  areaLevel(level: number, most: number, limit: number): string;
   areaTop(limit: number): string;
   areaRaise(cost: number, limit: number): string;
   areaBuy(cost: number): string;
@@ -43,8 +41,7 @@ export interface MiningTexts {
   shardShortfall(missing: number): string;
 
   sweepTitle: string;
-  sweepTag(cost: number, radius: number): string;
-  sweepGo: string;
+  sweepGo(cost: number, radius: number): string;
 
   mapButton: string;
   regionsBadge(count: number): string;
@@ -157,7 +154,6 @@ export interface MiningTexts {
   seasonWinner(country: string, score: number): string;
 
   itemsTitle: string;
-  itemsNote: string;
   itemCost(cost: number): string;
   detector: string;
   detectorAbout: string;
@@ -199,8 +195,7 @@ const KO: MiningTexts = {
   gatheredSoFar: count => `지금까지 ${ko(count)}개 수집`,
 
   holdTitle: "연속 채집",
-  holdFirst: "첫 번째 도구",
-  holdLevel: (level, most, seconds) => `Lv.${level} / ${most} · ${seconds}초`,
+  levelTitle: (title, level) => `${title} (Lv.${level})`,
   holdTop: seconds => `최고 단계 · ${seconds}초`,
   holdShorten: (cost, seconds) => `돌멩이 ${ko(cost)}개로 ${seconds}초로 단축`,
   holdBuy: cost => `돌멩이 ${ko(cost)}개로 업그레이드`,
@@ -208,8 +203,6 @@ const KO: MiningTexts = {
   holdFirstHint: "준비됐어요. 연속 채집을 시작해 보세요.",
 
   areaTitle: "범위 채집",
-  areaFirst: "한 번에 더 넓게",
-  areaLevel: (level, most, limit) => `Lv.${level} / ${most} · 최대 ${limit}개`,
   areaTop: limit => `최고 단계 · 최대 ${limit}개`,
   areaRaise: (cost, limit) => `돌멩이 ${ko(cost)}개로 최대 ${limit}개`,
   areaBuy: cost => `돌멩이 ${ko(cost)}개로 업그레이드`,
@@ -220,8 +213,7 @@ const KO: MiningTexts = {
   shardShortfall: missing => `조각 ${ko(missing)}개 더 모으면 열려요`,
 
   sweepTitle: "광역 수집",
-  sweepTag: (cost, radius) => `조각 ${ko(cost)}개 · 반경 ${radius}단위`,
-  sweepGo: "화면 가운데를 한 번에 수집",
+  sweepGo: (cost, radius) => `조각 ${ko(cost)}개로 반경 ${radius}단위 수집`,
 
   mapButton: "달 지도",
   regionsBadge: count => `${ko(count)}구역`,
@@ -342,7 +334,6 @@ const KO: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 
   itemsTitle: "소모품",
-  itemsNote: "업그레이드를 다 올린 뒤에도 일반 돌을 쓸 수 있는 곳이에요.",
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
   detector: "탐지기",
   detectorAbout: "3분 동안 화면의 희귀 이상 돌이 환하게 빛나요.",
@@ -382,8 +373,7 @@ const EN: MiningTexts = {
   gatheredSoFar: count => `${en(count)} gathered so far`,
 
   holdTitle: "Hold mining",
-  holdFirst: "Your first tool",
-  holdLevel: (level, most, seconds) => `Lv.${level} / ${most} · ${seconds}s`,
+  levelTitle: (title, level) => `${title} (Lv.${level})`,
   holdTop: seconds => `Top level · ${seconds}s`,
   holdShorten: (cost, seconds) => `${many(cost, "rock")} to cut it to ${seconds}s`,
   holdBuy: cost => `Upgrade for ${many(cost, "rock")}`,
@@ -391,8 +381,6 @@ const EN: MiningTexts = {
   holdFirstHint: "Ready. Try holding on a rock.",
 
   areaTitle: "Area mining",
-  areaFirst: "Wider in one press",
-  areaLevel: (level, most, limit) => `Lv.${level} / ${most} · up to ${limit}`,
   areaTop: limit => `Top level · up to ${limit}`,
   areaRaise: (cost, limit) => `${many(cost, "rock")} for up to ${limit}`,
   areaBuy: cost => `Upgrade for ${many(cost, "rock")}`,
@@ -403,8 +391,7 @@ const EN: MiningTexts = {
   shardShortfall: missing => `${many(missing, "shard")} more to unlock`,
 
   sweepTitle: "Wide sweep",
-  sweepTag: (cost, radius) => `${many(cost, "shard")} · radius ${radius}`,
-  sweepGo: "Sweep the middle of the screen",
+  sweepGo: (cost, radius) => `Sweep radius ${radius} for ${many(cost, "shard")}`,
 
   mapButton: "Moon map",
   regionsBadge: count => many(count, "region"),
@@ -525,7 +512,6 @@ const EN: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
 
   itemsTitle: "Items",
-  itemsNote: "Where plain rocks go once both ladders are bought.",
   itemCost: cost => `${many(cost, "rock")}`,
   detector: "Detector",
   detectorAbout: "Rare rocks and above blaze for three minutes.",

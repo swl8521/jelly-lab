@@ -365,10 +365,7 @@ export default function MiningViewer() {
           {text.itemsReady(affordable)}
         </button>}
         <div className="mining-upgrade">
-          <span className="mining-tag">{save.hold
-            ? text.holdLevel(save.hold, HOLD_TIERS.length, holdDuration(save.hold) / 1000)
-            : text.holdFirst}</span>
-          <h2>{text.holdTitle}</h2>
+          <h2>{save.hold ? text.levelTitle(text.holdTitle, save.hold) : text.holdTitle}</h2>
           <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
             {!holdNext ? text.holdTop(holdDuration(save.hold) / 1000)
               : save.hold ? text.holdShorten(holdNext.cost, holdNext.duration / 1000)
@@ -378,10 +375,7 @@ export default function MiningViewer() {
             : save.hold ? text.holdReady : text.holdFirstHint}</small>}
         </div>
         <div className="mining-upgrade mining-area-upgrade">
-          <span className="mining-tag">{save.area
-            ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area) + setReach(save))
-            : text.areaFirst}</span>
-          <h2>{text.areaTitle}</h2>
+          <h2>{save.area ? text.levelTitle(text.areaTitle, save.area) : text.areaTitle}</h2>
           <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
             {!areaNext ? text.areaTop(areaLimit(save.area) + setReach(save))
               : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
@@ -391,10 +385,10 @@ export default function MiningViewer() {
             : save.area ? text.areaReady : text.areaFirstHint}</small>}
         </div>
         <div className="mining-upgrade mining-sweep">
-          <span className="mining-tag">{text.sweepTag(SWEEP_COST, SWEEP_RADIUS)}</span>
           <h2>{text.sweepTitle}</h2>
           <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
-            {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
+            {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards)
+              : text.sweepGo(SWEEP_COST, SWEEP_RADIUS)}
           </button>
         </div>
         <div ref={itemsBox} className="mining-upgrade mining-items">
