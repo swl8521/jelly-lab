@@ -404,6 +404,7 @@ export default function MiningViewer() {
       </div>
     </section>
     <div className="mining-corner">
+    {lost && <p className="mining-offline" role="status">{text.offline}</p>}
     <div className="mining-location">
       <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
       <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
@@ -425,7 +426,6 @@ export default function MiningViewer() {
     {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
       {text.claimFailed}
     </div>}
-    {lost && <p className="mining-offline" role="status">{text.offline}</p>}
     <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
     {save.lifetime < 20 && <div className="mining-help mining-help-mobile">
       {text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>}
