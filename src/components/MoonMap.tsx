@@ -5,6 +5,8 @@ import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { earnedRegions, regionProgress } from "../shared/moonProgress";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
+import { miningTexts } from "../shared/miningTexts";
+import type { Lang } from "../shared/language";
 import type { Heights } from "../world/moonHeight";
 import "./inventory.css";
 import "./moonMap.css";
@@ -12,16 +14,18 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, relief, facing, onClose }: {
+export function MoonMap({ regions, relief, facing, lang, onClose }: {
   regions: Record<string, number>;
   relief: Heights | null;
   facing: THREE.Vector3;
+  lang: Lang;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const list = useDragScroll<HTMLUListElement>();
   const [failed, setFailed] = useState(false);
+  const text = miningTexts(lang);
   const named = earnedRegions(regions);
   const worked = Object.keys(regions).length;
 
@@ -46,25 +50,25 @@ export function MoonMap({ regions, relief, facing, onClose }: {
     <section className="mineral-inventory moon-map" role="dialog" aria-modal="true" aria-labelledby="map-title"
       onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); } }}>
       <header className="inventory-heading">
-        <div><p className="inventory-eyebrow">내가 지나온 자리</p><h2 id="map-title">달 지도</h2></div>
-        <button ref={close} onClick={onClose} aria-label="달 지도 닫기"><CloseIcon /></button>
+        <div><p className="inventory-eyebrow">{text.mapEyebrow}</p><h2 id="map-title">{text.mapTitle}</h2></div>
+        <button ref={close} onClick={onClose} aria-label={text.mapClose}><CloseIcon /></button>
       </header>
-      <div ref={host} className="moon-map-globe" aria-label="채집한 구역이 밝게 칠해진 달" />
-      {failed && <p className="moon-map-note" role="alert">지도를 그리지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.</p>}
-      {!relief && !failed && <p className="moon-map-note">지형을 불러오는 중이라 매끈한 공으로 보여요.</p>}
+      <div ref={host} className="moon-map-globe" aria-label={text.mapGlobe} />
+      {failed && <p className="moon-map-note" role="alert">{text.mapFailed}</p>}
+      {!relief && !failed && <p className="moon-map-note">{text.mapRelief}</p>}
       <div className="moon-map-tally">
-        <span>밟아 본 구역 <strong>{worked.toLocaleString()}</strong> / {REGIONS.toLocaleString()}</span>
-        <span>이름 연 구역 <strong>{named.length.toLocaleString()}</strong></span>
+        <span>{text.mapWorked(worked, REGIONS)}</span>
+        <span>{text.mapNamed(named.length)}</span>
       </div>
-      <p className="moon-map-note">구역마다 돌 {REGION_NAME_COST}개를 캐면 이름이 열려요. 많이 캔 자리일수록 밝게 빛납니다.</p>
+      <p className="moon-map-note">{text.mapNote(REGION_NAME_COST)}</p>
       <ul ref={list} className="moon-map-list drag-scroll">
-        {named.length === 0 && <li className="moon-map-empty">아직 이름을 연 구역이 없어요.</li>}
+        {named.length === 0 && <li className="moon-map-empty">{text.mapEmpty}</li>}
         {named.map(([key, count]) => <li key={key}>
-          <span>{regionName(key)}</span><small>{count.toLocaleString()}개</small>
+          <span>{regionName(key)}</span><small>{text.regionCount(count)}</small>
         </li>)}
       </ul>
       {named.length === 0 && Object.entries(regions).length > 0 && <p className="moon-map-note">
-        가장 가까운 구역이 {Math.round(regionProgress(Math.max(...Object.values(regions))) * 100)}% 왔어요.
+        {text.mapNearest(Math.round(regionProgress(Math.max(...Object.values(regions))) * 100))}
       </p>}
     </section>
   </div>;

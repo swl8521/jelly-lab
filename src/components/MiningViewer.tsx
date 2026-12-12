@@ -3,7 +3,7 @@ import { MoonMap } from "./MoonMap";
 import { CountryPicker } from "./CountryPicker";
 import { NationBoard } from "./NationBoard";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
-import { SPECIMENS } from "../shared/rockCatalog";
+import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
@@ -13,6 +13,8 @@ import {
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
+import { miningTexts } from "../shared/miningTexts";
+import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { remainingText, type RockEvent } from "../shared/miningEvents";
@@ -40,6 +42,8 @@ export default function MiningViewer() {
   const panel = useDragScroll<HTMLElement>();
   const scene = useRef<MiningScene | null>(null);
   const feedback = useRef<MiningFeedback | null>(null);
+  const [lang, setLang] = useState<Lang>(startLang);
+  const text = miningTexts(lang);
   const [sound, setSound] = useState(readSoundPreference);
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
@@ -51,10 +55,14 @@ export default function MiningViewer() {
   const [catalog, setCatalog] = useState(false);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{ relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3 } | null>(null);
-  const [discovery, setDiscovery] = useState("");
+  // What was found first, as specimen ids: the names are read at drawing time
+  // so a switch of language renames what is already on screen.
+  const [discovery, setDiscovery] = useState<SpecimenId[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [place, setPlace] = useState({ key: "", count: 0, lat: 0, lon: 0 });
-  const [error, setError] = useState("");
+  // Which trouble, not its wording: the message is read in whatever language
+  // the page is speaking when it is drawn.
+  const [error, setError] = useState<"" | "storage" | "relief" | "scene">("");
   const [gained, setGained] = useState(0);
   const [gainAmount, setGainAmount] = useState(1);
   const [ready, setReady] = useState(false);
@@ -76,11 +84,14 @@ export default function MiningViewer() {
   const [pickFailed, setPickFailed] = useState(false);
   const nationRoom = useRef<NationRoom | null>(null);
 
+  // The document says which language it is in, so a reader follows along.
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+
   function persist(next: MiningSave) {
     if (next === current.current) return;
     current.current = next; setSave(next);
     try { localStorage.setItem(MINING_KEY, JSON.stringify(next)); }
-    catch { setError("저장 공간을 사용할 수 없어 이번 수집은 새로고침 후 유지되지 않을 수 있어요."); }
+    catch { setError("storage"); }
   }
 
   useEffect(() => {
@@ -122,7 +133,8 @@ export default function MiningViewer() {
       if (next === current.current) return;
       setGainAmount(next.lifetime - current.current.lifetime);
       const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
-      setDiscovery(discovered.map(specimen => `${specimen.rarity.name} ${specimen.kind.name}`).join(" · "));
+      // The names are read now, in the language the page is speaking.
+      setDiscovery(discovered.map(specimen => specimen.id));
       persist(next); setGained(value => value + 1);
       effects.play();
     };
@@ -142,13 +154,13 @@ export default function MiningViewer() {
             if (granted.length < prized.length) setMissed(Date.now());
           });
         }, (key, count, coords) => { setPlace({ key, count, ...coords }); setReady(true); },
-          () => setError("지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요."));
+          () => setError("relief"));
         scene.current = manager;
         manager.setRoom(room.known.events, room.known.taken);
         room.start();
         countries.start();
       } catch {
-        setError("3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.");
+        setError("scene");
       }
     });
     return () => {
@@ -220,97 +232,109 @@ export default function MiningViewer() {
   }, []);
 
   return <main className="mining-app">
-    <div ref={host} className="mining-canvas" aria-label="마우스로 탐색하는 달 채집 화면" />
+    <div ref={host} className="mining-canvas" aria-label={text.canvas} />
     <button className="mining-panel-toggle" aria-expanded={panelOpen} aria-controls="mining-panel"
       onClick={() => setPanelOpen(open => !open)}>
-      <span>{panelOpen ? "패널 접기" : "채집 패널 열기"}</span><span>돌멩이 {save.rocks.toLocaleString()}개</span>
+      <span>{panelOpen ? text.closePanel : text.openPanel}</span><span>{text.rocksBadge(save.rocks)}</span>
     </button>
     <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
       <p className="mining-eyebrow">MOON / EXPEDITION</p>
-      <h1 id="mining-title">달의 작은 수집가</h1>
-      <p className="mining-intro">마음 가는 곳을 둘러보고,<br />발견한 돌멩이를 모아 보세요.</p>
-      <div className="mining-balance"><span>일반 돌멩이</span><strong>{save.rocks.toLocaleString()}<small>개</small></strong></div>
-      <div className="mining-balance mining-shards"><span>표본 조각</span><strong>{save.shards.toLocaleString()}<small>개</small></strong></div>
-      <p className="mining-total">지금까지 {save.lifetime.toLocaleString()}개 수집</p>
+      <h1 id="mining-title">{text.title}</h1>
+      <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
+      <div className="mining-balance"><span>{text.plainRocks}</span>
+        <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
+      <div className="mining-balance mining-shards"><span>{text.shards}</span>
+        <strong>{save.shards.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
+      <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold
-          ? `Lv.${save.hold} / ${HOLD_TIERS.length} · ${holdDuration(save.hold) / 1000}초`
-          : "첫 번째 도구"}</span>
-        <h2>연속 채집</h2>
+          ? text.holdLevel(save.hold, HOLD_TIERS.length, holdDuration(save.hold) / 1000)
+          : text.holdFirst}</span>
+        <h2>{text.holdTitle}</h2>
         <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
-          {!holdNext ? `최고 단계 · ${holdDuration(save.hold) / 1000}초`
-            : save.hold ? `돌멩이 ${holdNext.cost.toLocaleString()}개로 ${holdNext.duration / 1000}초로 단축`
-              : `돌멩이 ${holdNext.cost.toLocaleString()}개로 업그레이드`}
+          {!holdNext ? text.holdTop(holdDuration(save.hold) / 1000)
+            : save.hold ? text.holdShorten(holdNext.cost, holdNext.duration / 1000)
+              : text.holdBuy(holdNext.cost)}
         </button>
-        {holdNext && <small>{save.rocks < holdNext.cost ? `${(holdNext.cost - save.rocks).toLocaleString()}개 더 모으면 열려요`
-          : save.hold ? "바로 올릴 수 있어요." : "준비됐어요. 연속 채집을 시작해 보세요."}</small>}
+        {holdNext && <small>{save.rocks < holdNext.cost ? text.shortfall(holdNext.cost - save.rocks)
+          : save.hold ? text.holdReady : text.holdFirstHint}</small>}
       </div>
       <div className="mining-upgrade mining-area-upgrade">
         <span className="mining-tag">{save.area
-          ? `Lv.${save.area} / ${AREA_TIERS.length} · 최대 ${areaLimit(save.area)}개`
-          : "한 번에 더 넓게"}</span>
-        <h2>범위 채집</h2>
+          ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area))
+          : text.areaFirst}</span>
+        <h2>{text.areaTitle}</h2>
         <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
-          {!areaNext ? `최고 단계 · 최대 ${areaLimit(save.area)}개`
-            : save.area ? `돌멩이 ${areaNext.cost.toLocaleString()}개로 최대 ${areaNext.limit}개`
-              : `돌멩이 ${areaNext.cost.toLocaleString()}개로 업그레이드`}
+          {!areaNext ? text.areaTop(areaLimit(save.area))
+            : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
+              : text.areaBuy(areaNext.cost)}
         </button>
-        {areaNext && <small>{save.rocks < areaNext.cost ? `${(areaNext.cost - save.rocks).toLocaleString()}개 더 모으면 열려요`
-          : save.area ? "바로 올릴 수 있어요." : "범위 채집을 해금할 수 있어요."}</small>}
+        {areaNext && <small>{save.rocks < areaNext.cost ? text.shortfall(areaNext.cost - save.rocks)
+          : save.area ? text.areaReady : text.areaFirstHint}</small>}
       </div>
       <div className="mining-upgrade mining-sweep">
-        <span className="mining-tag">조각 {SWEEP_COST}개 · 반경 {SWEEP_RADIUS}단위</span>
-        <h2>광역 수집</h2>
+        <span className="mining-tag">{text.sweepTag(SWEEP_COST, SWEEP_RADIUS)}</span>
+        <h2>{text.sweepTitle}</h2>
         <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
-          {save.shards < SWEEP_COST ? `조각 ${(SWEEP_COST - save.shards).toLocaleString()}개 더 모으면 열려요`
-            : "화면 가운데를 한 번에 수집"}
+          {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
         </button>
       </div>
-      <button className="mining-bag" onClick={toggleMap}>달 지도 <span>{Object.keys(save.regions).length.toLocaleString()}구역</span></button>
-      <button className="mining-bag" onClick={() => setBoard(true)}>국가 랭킹 <span>{
-        nations.mine ? `${countryName(nations.mine)} ${rankOf(nations.board, nations.mine) || "-"}위` : "국가 미정"
+      <button className="mining-bag" onClick={toggleMap}>{text.mapButton} <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
+      <button className="mining-bag" onClick={() => setBoard(true)}>{text.rankingButton} <span>{
+        nations.mine ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine)) : text.noCountry
       }</span></button>
-      <button className="mining-bag" onClick={() => setCatalog(true)}>수집품 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
-      <div className="mining-feedback" aria-label="채집 효과 설정">
+      <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton} <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+      <div className="mining-feedback" aria-label={text.effects}>
         <button aria-pressed={sound} onClick={() => {
           const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
-        }}>소리 {sound ? "켜짐" : "꺼짐"}</button>
+        }}>{text.sound(sound)}</button>
         <button aria-pressed={vibration} onClick={() => {
           const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
-        }}>진동 {vibration ? "켜짐" : "꺼짐"}</button>
+        }}>{text.vibration(vibration)}</button>
+      </div>
+      <div className="mining-feedback mining-language" aria-label={text.language}>
+        {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
+          onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
       </div>
     </section>
     <div className="mining-location">
-      <span>{ready ? coordsText(place.lat, place.lon) : "위치 확인 중"}</span>
+      <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
       <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
-        : `지역 이름 해금 ${Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST)}/${REGION_NAME_COST}`}</span>
-      <span>주변 돌멩이 {place.count}개</span>
+        : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
+      <span>{text.nearbyRocks(place.count)}</span>
     </div>
     {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
-      희귀 획득에 실패하였습니다
+      {text.claimFailed}
     </div>}
-    {!online && <p className="mining-offline" role="status">서버와 연결이 끊겼어요. 다시 이어질 때까지 희귀 이상 표본은 획득되지 않아요.</p>}
-    {piles.length > 0 && <ul className="mining-piles" aria-label="출현한 희귀 무더기">
+    {!online && <p className="mining-offline" role="status">{text.offline}</p>}
+    {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
       {piles.map(pile => <li key={pile.endsAt}>
-        <span>희귀 무더기</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
-        <span>{remainingText(pile.endsAt, clock)} 남음</span>
+        <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
+        <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
       </li>)}
     </ul>}
-    <div className="mining-help mining-help-desktop"><span>돌멩이 5번 클릭 · 채집</span><span>빈 땅 드래그 · 이동</span><span>우클릭 드래그 · 회전</span><span>휠 · 확대 / 축소</span></div>
-    <div className="mining-help mining-help-mobile"><span>돌멩이 5번 터치 · 채집</span><span>한 손가락 드래그 · 이동</span><span>두 손가락 드래그 · 회전</span><span>핀치 · 확대 / 축소</span></div>
-    {!ready && !error && <p className="mining-message">달 표면을 준비하고 있어요…</p>}
-    {error && <p className="mining-message" role="alert">{error}</p>}
-    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">표본 +{gainAmount}</span>}
-    {discovery && <div key={gained} className="mining-discovery" role="status">첫 발견 · {discovery}</div>}
+    <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
+    <div className="mining-help mining-help-mobile">{text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>
+    {!ready && !error && <p className="mining-message">{text.preparing}</p>}
+    {error && <p className="mining-message" role="alert">{
+      error === "storage" ? text.storageError : error === "relief" ? text.reliefError : text.sceneError
+    }</p>}
+    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">{text.gain(gainAmount)}</span>}
+    {discovery.length > 0 && <div key={gained} className="mining-discovery" role="status">{
+      text.firstFind(discovery.map(id => {
+        const specimen = SPECIMENS.find(one => one.id === id);
+        return specimen ? `${rarityName(specimen.rarity.id, lang)} ${kindName(specimen.kind.id, lang)}` : id;
+      }).join(" · "))
+    }</div>}
     {event && <div key={event.at} className="mining-event" role="status">
-      <span>희귀 돌멩이 무더기 출현</span><strong>{coordsText(event.lat, event.lon)}</strong>
+      <span>{text.pileAppeared}</span><strong>{coordsText(event.lat, event.lon)}</strong>
     </div>}
-    {board && <NationBoard mine={nations.mine} board={nations.board} online={nationsOnline}
+    {board && <NationBoard mine={nations.mine} board={nations.board} online={nationsOnline} lang={lang}
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
-    {askingCountry && <CountryPicker current={nations.mine} failed={pickFailed} onPick={pickCountry}
+    {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
-    {map && <MoonMap regions={save.regions} relief={map.relief} facing={map.facing} onClose={() => setMap(null)} />}
-    {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} onClose={() => setCatalog(false)} />}
+    {map && <MoonMap regions={save.regions} relief={map.relief} facing={map.facing} lang={lang} onClose={() => setMap(null)} />}
+    {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;
 }

@@ -1,3 +1,4 @@
+import type { Lang } from "./language";
 /**
  * The countries people mine for.
  *
@@ -7,9 +8,10 @@
  * list leaves out - which is also why the picker has a search box rather than
  * a scroll to the bottom.
  *
- * Each row is `code|한국어|English`. The English name is here only to be
- * searched: a player who types "korea" or "kr" should not have to know what
- * the list calls their country in Korean. `server/countries.mjs` holds the
+ * Each row is `code|한국어|English`. Both names are shown - whichever the
+ * page is speaking - and both are searched whichever it is speaking, because
+ * a player who types "korea" or "kr" should not have to know what the list
+ * calls their country in the other language. `server/countries.mjs` holds the
  * same codes, and `server/countries.test.mjs` holds the two to each other.
  */
 const TABLE = `
@@ -267,13 +269,13 @@ ZW|짐바브웨|Zimbabwe
 export interface Country {
   /** ISO 3166-1 alpha-2, which is also what the server keeps score under. */
   code: string;
-  /** What the picker and the board show. */
+  /** The Korean name: shown while the page speaks Korean, searched always. */
   name: string;
-  /** Searched, never shown: an English spelling is often what people type. */
+  /** The English name: shown while the page speaks English, searched always. */
   english: string;
 }
 
-/** Every country, in Korean alphabetical order - the order the picker shows. */
+/** Every country, in Korean alphabetical order. */
 export const COUNTRIES: Country[] = TABLE.trim().split("\n")
   .map(line => {
     const [code, name, english] = line.split("|");
@@ -282,15 +284,24 @@ export const COUNTRIES: Country[] = TABLE.trim().split("\n")
   .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
 const BY_CODE = new Map(COUNTRIES.map(country => [country.code, country]));
+/** The same countries in English alphabetical order, for the English picker. */
+const IN_ENGLISH = [...COUNTRIES].sort((a, b) => a.english.localeCompare(b.english, "en"));
 
 /** The country a code stands for, or undefined for one that is not a country. */
 export function countryOf(code: unknown): Country | undefined {
   return typeof code === "string" ? BY_CODE.get(code.toUpperCase()) : undefined;
 }
 
+/** What one country is called in the language the page is speaking. */
+export function countryLabel(country: Country, lang: Lang): string {
+  return lang === "en" ? country.english : country.name;
+}
+
 /** What to show for a code, so an unknown one still reads as something. */
-export function countryName(code: unknown): string {
-  return countryOf(code)?.name ?? "알 수 없음";
+export function countryName(code: unknown, lang: Lang = "ko"): string {
+  const country = countryOf(code);
+  if (!country) return lang === "en" ? "Unknown" : "알 수 없음";
+  return countryLabel(country, lang);
 }
 
 /**
@@ -299,13 +310,16 @@ export function countryName(code: unknown): string {
  * A name that begins with what was typed comes before one that merely
  * contains it, so typing `미` puts 미국 above 아메리칸사모아. The code is
  * matched too, but only whole: `kr` is Korea, not every country with an r.
+ * Both languages' names are searched whichever the page is speaking; only the
+ * order the untyped list comes in follows the language.
  */
-export function searchCountries(query: string): Country[] {
+export function searchCountries(query: string, lang: Lang = "ko"): Country[] {
+  const all = lang === "en" ? IN_ENGLISH : COUNTRIES;
   const want = query.trim().toLowerCase();
-  if (!want) return COUNTRIES;
+  if (!want) return all;
   const scored: { country: Country; rank: number }[] = [];
 
-  for (const country of COUNTRIES) {
+  for (const country of all) {
     const name = country.name.toLowerCase();
     const english = country.english.toLowerCase();
     const rank = country.code.toLowerCase() === want ? 0

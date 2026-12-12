@@ -1,14 +1,38 @@
+import { pick, type Lang } from "./language";
+/**
+ * The four kinds of rock and the four grades, in both languages.
+ *
+ * `name` and `description` are phrases rather than strings because the page
+ * speaks Korean and English (`src/shared/language.ts`); `kindName`,
+ * `rarityName` and `kindAbout` below are how the screen asks for one.
+ */
 export const ROCK_KINDS = [
-  { id: "basalt", name: "현무암", color: "#626873", shape: [1.1, 0.7, 1], description: "달의 바다를 이루는 화산암을 모티브로 한 표본." },
-  { id: "anorthosite", name: "사장암", color: "#d6d1be", shape: [0.7, 1.3, 0.8], description: "밝은 달 고지대 암석을 모티브로 한 표본." },
-  { id: "breccia", name: "충돌 각력암", color: "#a18a77", shape: [1.25, 1, 0.8], description: "여러 암석 조각이 모인 충돌 각력암을 모티브로 한 표본." },
-  { id: "glass", name: "화산 유리", color: "#bb7845", shape: [0.65, 1.5, 0.65], description: "달의 화산 유리 입자를 크게 표현한 표본." },
+  { id: "basalt", name: { ko: "현무암", en: "Basalt" }, color: "#626873", shape: [1.1, 0.7, 1],
+    description: {
+      ko: "달의 바다를 이루는 화산암을 모티브로 한 표본.",
+      en: "A specimen after the volcanic rock the lunar maria are made of.",
+    } },
+  { id: "anorthosite", name: { ko: "사장암", en: "Anorthosite" }, color: "#d6d1be", shape: [0.7, 1.3, 0.8],
+    description: {
+      ko: "밝은 달 고지대 암석을 모티브로 한 표본.",
+      en: "A specimen after the pale rock of the lunar highlands.",
+    } },
+  { id: "breccia", name: { ko: "충돌 각력암", en: "Impact breccia" }, color: "#a18a77", shape: [1.25, 1, 0.8],
+    description: {
+      ko: "여러 암석 조각이 모인 충돌 각력암을 모티브로 한 표본.",
+      en: "A specimen after impact breccia, many broken rocks welded into one.",
+    } },
+  { id: "glass", name: { ko: "화산 유리", en: "Volcanic glass" }, color: "#bb7845", shape: [0.65, 1.5, 0.65],
+    description: {
+      ko: "달의 화산 유리 입자를 크게 표현한 표본.",
+      en: "A specimen that writes a grain of lunar volcanic glass large.",
+    } },
 ] as const;
 export const ROCK_RARITIES = [
-  { id: "common", name: "일반", color: "#777a82" },
-  { id: "rare", name: "희귀", color: "#ac80e6" },
-  { id: "hero", name: "영웅", color: "#e2603f" },
-  { id: "legendary", name: "전설", color: "#edc56a" },
+  { id: "common", name: { ko: "일반", en: "Common" }, color: "#777a82" },
+  { id: "rare", name: { ko: "희귀", en: "Rare" }, color: "#ac80e6" },
+  { id: "hero", name: { ko: "영웅", en: "Hero" }, color: "#e2603f" },
+  { id: "legendary", name: { ko: "전설", en: "Legendary" }, color: "#edc56a" },
 ] as const;
 export type RockKind = typeof ROCK_KINDS[number]["id"];
 export type RockRarity = typeof ROCK_RARITIES[number]["id"];
@@ -44,6 +68,21 @@ export function specimenAppearance(specimen: RockSpecimen) {
   const kind = ROCK_KINDS.find(kind => kind.id === specimen.kind)!;
   const rarity = ROCK_RARITIES.find(rarity => rarity.id === specimen.rarity)!;
   return { kind, rarity, color: specimen.rarity === "common" ? kind.color : rarity.color };
+}
+
+/** What to call a kind of rock on screen. */
+export function kindName(kind: RockKind, lang: Lang): string {
+  return pick(ROCK_KINDS.find(one => one.id === kind)!.name, lang);
+}
+
+/** What to call a grade on screen. */
+export function rarityName(rarity: RockRarity, lang: Lang): string {
+  return pick(ROCK_RARITIES.find(one => one.id === rarity)!.name, lang);
+}
+
+/** What a kind of rock says about itself in the collection. */
+export function kindAbout(kind: RockKind, lang: Lang): string {
+  return pick(ROCK_KINDS.find(one => one.id === kind)!.description, lang);
 }
 
 export function rarityAt(roll: number): RockRarity {

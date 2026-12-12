@@ -4,6 +4,8 @@ import { useDragScroll } from "./useDragScroll";
 import { countryName } from "../shared/countries";
 import { rankOf, type NationRow } from "../shared/nationRoom";
 import { SHARD_VALUE } from "../shared/mining";
+import { miningTexts } from "../shared/miningTexts";
+import type { Lang } from "../shared/language";
 import "./inventory.css";
 import "./nations.css";
 
@@ -14,16 +16,18 @@ import "./nations.css";
  * rocks are nobody's business but the browser that mined them, so they are
  * not here - there would be no way to vouch for the number.
  */
-export function NationBoard({ mine, board, online, onChange, onClose }: {
+export function NationBoard({ mine, board, online, lang, onChange, onClose }: {
   mine: string | null;
   board: readonly NationRow[];
   online: boolean;
+  lang: Lang;
   onChange: () => void;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const list = useDragScroll<HTMLOListElement>();
   const rank = rankOf(board, mine);
+  const text = miningTexts(lang);
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -36,30 +40,27 @@ export function NationBoard({ mine, board, online, onChange, onClose }: {
   }}>
     <section className="mineral-inventory nation-board" role="dialog" aria-modal="true" aria-labelledby="board-title">
       <header className="inventory-heading">
-        <div><p className="inventory-eyebrow">희귀 이상 표본으로 겨룹니다</p><h2 id="board-title">국가 랭킹</h2></div>
-        <button ref={close} onClick={onClose} aria-label="국가 랭킹 닫기"><CloseIcon /></button>
+        <div><p className="inventory-eyebrow">{text.boardEyebrow}</p><h2 id="board-title">{text.boardTitle}</h2></div>
+        <button ref={close} onClick={onClose} aria-label={text.boardClose}><CloseIcon /></button>
       </header>
       <div className="nation-mine">
-        <span>내 국가 <strong>{mine ? countryName(mine) : "미정"}</strong></span>
-        <span>순위 <strong>{rank > 0 ? `${rank}위` : "-"}</strong></span>
+        <span>{text.myCountry} <strong>{mine ? countryName(mine, lang) : text.noCountry}</strong></span>
+        <span>{text.myRank} <strong>{text.rankOf(rank)}</strong></span>
       </div>
-      {!online && <p className="country-note country-failed" role="status">
-        서버와 연결이 끊겨 순위가 멈춰 있어요.
-      </p>}
+      {!online && <p className="country-note country-failed" role="status">{text.boardStalled}</p>}
       <ol ref={list} className="nation-list drag-scroll">
-        {board.length === 0 && <li className="country-empty">아직 아무도 점수를 올리지 않았어요.</li>}
+        {board.length === 0 && <li className="country-empty">{text.boardEmpty}</li>}
         {board.map((row, index) => <li key={row.code} className={row.code === mine ? "is-mine" : undefined}>
           <span className="nation-rank">{index + 1}</span>
-          <span className="nation-name">{countryName(row.code)}</span>
-          <small>채굴자 {row.miners.toLocaleString()}명</small>
-          <strong>{row.score.toLocaleString()}점</strong>
+          <span className="nation-name">{countryName(row.code, lang)}</span>
+          <small>{text.miners(row.miners)}</small>
+          <strong>{text.points(row.score)}</strong>
         </li>)}
       </ol>
       <p className="country-note">
-        희귀 {SHARD_VALUE.rare}점 · 영웅 {SHARD_VALUE.hero}점 · 전설 {SHARD_VALUE.legendary}점.
-        먼저 캔 사람의 국가에만 들어갑니다.
+        {text.boardNote(SHARD_VALUE.rare, SHARD_VALUE.hero, SHARD_VALUE.legendary)}
       </p>
-      <button className="nation-change" onClick={onChange}>국가 변경</button>
+      <button className="nation-change" onClick={onChange}>{text.changeCountry}</button>
     </section>
   </div>;
 }
