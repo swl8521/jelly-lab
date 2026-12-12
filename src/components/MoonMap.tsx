@@ -17,7 +17,7 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, onTravel, onClose }: {
+export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, onTravel, onPull, onClose }: {
   regions: Record<string, number>;
   flags?: string[];
   rocks?: number;
@@ -25,6 +25,7 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
   facing: THREE.Vector3;
   lang: Lang;
   onTravel?: (key: string) => void;
+  onPull?: (key: string) => void;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -95,8 +96,11 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
         {flags.length > 0 && <ul className="moon-map-list">
           {flags.map(key => <li key={key}>
             <span>{flagLabel(key)}</span>
-            {key === here ? <small>{text.mapHere}</small>
-              : <button disabled={!afford} onClick={() => travel(key)}>{text.mapTravel}</button>}
+            <span className="moon-map-flag-acts">
+              {key === here ? <small>{text.mapHere}</small>
+                : <button disabled={!afford} onClick={() => travel(key)}>{text.mapTravel}</button>}
+              {onPull && <button className="is-quiet" onClick={() => onPull(key)}>{text.mapPull}</button>}
+            </span>
           </li>)}
         </ul>}
       </div>}

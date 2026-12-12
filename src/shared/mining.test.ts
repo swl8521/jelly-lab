@@ -3,7 +3,7 @@ import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTar
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
-  travelTo, setReach, setShard, wholeGrade } from "./mining";
+  travelTo, pullFlag, setReach, setShard, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
@@ -401,4 +401,14 @@ describe("what a whole catalog row pays", () => {
     const paid = harvestMany(withRow("rare"), [rare.id]);
     expect(paid.shards).toBe(plain.shards + 1);
   });
+});
+
+it("pulls a flag back down, without paying anything back", () => {
+  const rich = { ...readMiningSave(null), rocks: ITEMS.flag.cost, lifetime: ITEMS.flag.cost };
+  const planted = plantFlag(rich, "17:0");
+  const pulled = pullFlag(planted, "17:0");
+  expect(pulled.flags).toEqual([]);
+  expect(pulled.rocks).toBe(planted.rocks);
+  // Nothing to pull is nothing done, so the caller can tell by identity.
+  expect(pullFlag(pulled, "17:0")).toBe(pulled);
 });

@@ -110,6 +110,11 @@ export interface MiningTexts {
   setWhole: string;
   setLeft(missing: number): string;
   detectorAlways: string;
+  detectorCount(rare: number, hero: number, legendary: number): string;
+  detectorNone: string;
+  mapPull: string;
+  flagMark: string;
+  itemsReady(count: number): string;
   mapFlags(count: number, most: number): string;
   mapFlagsNote(cost: number): string;
   mapTravel: string;
@@ -287,6 +292,12 @@ const KO: MiningTexts = {
   setWhole: "열림",
   setLeft: missing => `${ko(missing)}종 남음`,
   detectorAlways: "도감 전설 완성 보상으로 상시 켜져 있어요.",
+  detectorCount: (rare, hero, legendary) =>
+    `이 구역에 희귀 ${ko(rare)} · 영웅 ${ko(hero)} · 전설 ${ko(legendary)}`,
+  detectorNone: "이 구역에 희귀 이상이 남아 있지 않아요.",
+  mapPull: "뽑기",
+  flagMark: "깃발",
+  itemsReady: count => `쓸 수 있는 소모품 ${ko(count)}가지`,
   mapFlags: (count, most) => `세운 깃발 ${count} / ${most}`,
   mapFlagsNote: cost => `깃발을 누르거나 아래 목록에서 이동하면 그 구역으로 갑니다. 한 번에 돌 ${cost}개가 듭니다.`,
   mapTravel: "이동",
@@ -464,6 +475,12 @@ const EN: MiningTexts = {
   setWhole: "Open",
   setLeft: missing => `${en(missing)} to go`,
   detectorAlways: "Always lit, from the whole legendary row.",
+  detectorCount: (rare, hero, legendary) =>
+    `Here: ${en(rare)} rare · ${en(hero)} hero · ${en(legendary)} legendary`,
+  detectorNone: "Nothing prized is left standing here.",
+  mapPull: "Pull",
+  flagMark: "Flag",
+  itemsReady: count => `${en(count)} item${count === 1 ? "" : "s"} you can buy`,
   mapFlags: (count, most) => `Flags planted ${count} / ${most}`,
   mapFlagsNote: cost => `Tap a flag, or travel from the list below, to stand there again. Each jump costs ${cost} rocks.`,
   mapTravel: "Travel",

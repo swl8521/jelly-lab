@@ -191,6 +191,18 @@ export function plantFlag(save: MiningSave, key: string): MiningSave {
   return { ...save, rocks: save.rocks - ITEMS.flag.cost, flags: [...save.flags, key] };
 }
 
+/**
+ * Takes a flag down. Nothing comes back for it.
+ *
+ * Fifty is the most one can stand, so a flag planted by mistake would block
+ * the fiftieth good one for ever without this. The rocks are spent, as they
+ * are on anything else already used.
+ */
+export function pullFlag(save: MiningSave, key: string): MiningSave {
+  if (!save.flags.includes(key)) return save;
+  return { ...save, flags: save.flags.filter(one => one !== key) };
+}
+
 /** The rocks still out of the ground: everything that has not grown back yet. */
 export function goneRocks(save: MiningSave, now: number): Set<string> {
   const gone = new Set<string>();

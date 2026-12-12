@@ -14,3 +14,5 @@
 .moon-map-flags .moon-map-list { max-height: 150px; }
 .moon-map-flags button { padding: 5px 13px; border: 0; border-radius: 999px; background: #c9748f; color: #fff; font-size: 11px; cursor: pointer; }
 .moon-map-flags button:disabled { background: #e6dce0; color: #a2949a; cursor: default; }
+.moon-map-flag-acts { display: flex; align-items: center; gap: 8px; }
+.moon-map-flags button.is-quiet { background: transparent; border: 1px solid #e0cdd6; color: #9b8793; }

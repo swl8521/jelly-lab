@@ -189,6 +189,22 @@ export class MiningScene {
   /** Which way the view is pointing, as a unit direction: where the map says "you". */
   facing() { return this.controls.target.clone().normalize(); }
 
+  /**
+   * How many prized rocks are still standing in view, by grade.
+   *
+   * What the detector is actually for: a number beats hunting a glow across a
+   * field of grey. Read from the rocks the scene holds, so it counts what the
+   * room has already given away as gone.
+   */
+  prizedLeft() {
+    const count = { rare: 0, hero: 0, legendary: 0 };
+    for (const site of this.sites) {
+      const grade = site.specimen.rarity;
+      if (grade !== "common") count[grade]++;
+    }
+    return count;
+  }
+
   /** The room has answered for these: whatever it said, they stop waiting. */
   settle(ids: readonly string[]) {
     let moved = false;

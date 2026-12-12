@@ -9,7 +9,7 @@ import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, travelTo, setReach, wholeGrade,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pullFlag, refillRegion, travelTo, setReach, wholeGrade,
   type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
@@ -79,6 +79,10 @@ export default function MiningViewer() {
   const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
   // When a refill found nothing to stand up, so the hint can say so.
   const [refused, setRefused] = useState(0);
+  // Where the items are, so the line at the top can take you to them.
+  const itemsBox = useRef<HTMLDivElement>(null);
+  // What the detector reads off the view, while it is lit.
+  const [prized, setPrized] = useState({ rare: 0, hero: 0, legendary: 0 });
   // The country board. `mine` is null until this browser says where it is from.
   const [nations, setNations] = useState<NationState>(NO_NATIONS);
   const [nationsOnline, setNationsOnline] = useState(true);
@@ -198,6 +202,15 @@ export default function MiningViewer() {
       setPicking(false);
     });
   };
+  // How many items the rocks in hand would buy, leaving out the ones that
+  // would do nothing here: a detector a whole legendary row already lights,
+  // and a flag where one stands or the fiftieth is spent.
+  const affordable = (Object.keys(ITEMS) as (keyof typeof ITEMS)[]).filter(name => {
+    if (save.rocks < ITEMS[name].cost) return false;
+    if (name === "detector" && wholeGrade(save, "legendary")) return false;
+    if (name === "flag" && (save.flags.includes(place.key) || save.flags.length >= MOST_FLAGS)) return false;
+    return true;
+  }).length;
   const toggleMap = () => setMap(open => open ? null : {
     relief: scene.current?.relief() ?? null,
     facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
@@ -220,16 +233,18 @@ export default function MiningViewer() {
   }, []);
   // The scene only needs to know whether the detector is lit.
   useEffect(() => {
-    scene.current?.setDetector(detecting(save, clock));
-  }, [save, clock]);
+    const lit = detecting(save, clock);
+    scene.current?.setDetector(lit);
+    if (lit) setPrized(scene.current?.prizedLeft() ?? { rare: 0, hero: 0, legendary: 0 });
+  }, [save, clock, place.key]);
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
   useEffect(() => {
-    const lit = save.detectorUntil > clock || save.boostUntil > clock;
+    const lit = detecting(save, clock) || save.boostUntil > clock;
     if (!piles.length && !board && !lit) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [piles.length, board, save.detectorUntil, save.boostUntil, clock]);
+  }, [piles.length, board, save, clock]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
   useEffect(() => {
     if (!event) return;
@@ -271,6 +286,10 @@ export default function MiningViewer() {
       <div className="mining-balance mining-shards"><span>{text.shards}</span>
         <strong>{save.shards.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
       <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
+      {affordable > 0 && <button className="mining-items-hint"
+        onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+        {text.itemsReady(affordable)}
+      </button>}
       <div className="mining-upgrade">
         <span className="mining-tag">{save.hold
           ? text.holdLevel(save.hold, HOLD_TIERS.length, holdDuration(save.hold) / 1000)
@@ -304,16 +323,18 @@ export default function MiningViewer() {
           {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
         </button>
       </div>
-      <div className="mining-upgrade mining-items">
+      <div ref={itemsBox} className="mining-upgrade mining-items">
         <span className="mining-tag">{text.itemsTitle}</span>
         <p className="mining-item-note">{text.itemsNote}</p>
         <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
           onClick={() => persist(buyTimed(current.current, "detector"))}>
           {text.detector} · {text.itemCost(ITEMS.detector.cost)}
         </button>
-        <small>{wholeGrade(save, "legendary") ? text.detectorAlways
-          : save.detectorUntil > clock ? text.itemLeft(remainingText(save.detectorUntil, clock))
-            : text.detectorAbout}</small>
+        <small>{!detecting(save, clock) ? text.detectorAbout
+          : prized.rare + prized.hero + prized.legendary === 0 ? text.detectorNone
+            : text.detectorCount(prized.rare, prized.hero, prized.legendary)}</small>
+        {detecting(save, clock) && <small>{wholeGrade(save, "legendary") ? text.detectorAlways
+          : text.itemLeft(remainingText(save.detectorUntil, clock))}</small>}
         <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
           {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
         </button>
@@ -360,6 +381,7 @@ export default function MiningViewer() {
       <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
         : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
       <span>{text.nearbyRocks(place.count)}</span>
+      {save.flags.includes(place.key) && <span className="mining-flag-here">{text.flagMark}</span>}
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
       <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
@@ -405,6 +427,7 @@ export default function MiningViewer() {
         scene.current?.goTo({ x: point.x, y: point.y ?? 0, z: point.z });
         setMap(null);
       }}
+      onPull={key => persist(pullFlag(current.current, key))}
       onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
