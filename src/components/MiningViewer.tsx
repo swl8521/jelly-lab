@@ -9,7 +9,7 @@ import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pullFlag, refillRegion, travelTo, setReach, wholeGrade,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pullFlag, refillRegion, stand, travelTo, setReach, wholeGrade,
   type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
@@ -172,7 +172,12 @@ export default function MiningViewer() {
             manager?.settle(prized);
             if (granted.length < prized.length) setMissed(Date.now());
           });
-        }, (key, count, coords) => { setPlace({ key, count, ...coords }); setReady(true); },
+        }, (key, count, coords) => {
+          setPlace({ key, count, ...coords }); setReady(true);
+          // So a reload stands where the page was left, not at the landing site.
+          const moved = stand(current.current, coords.lat, coords.lon);
+          if (moved !== current.current) persist(moved);
+        },
           () => setError("relief"));
         scene.current = manager;
         manager.setRoom(room.known.events, room.known.taken);

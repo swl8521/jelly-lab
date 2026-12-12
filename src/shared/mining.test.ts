@@ -3,7 +3,7 @@ import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTar
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
-  travelTo, pullFlag, setReach, setShard, wholeGrade } from "./mining";
+  travelTo, pullFlag, setReach, setShard, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
@@ -411,4 +411,26 @@ it("pulls a flag back down, without paying anything back", () => {
   expect(pulled.rocks).toBe(planted.rocks);
   // Nothing to pull is nothing done, so the caller can tell by identity.
   expect(pullFlag(pulled, "17:0")).toBe(pulled);
+});
+
+describe("remembering where the view stands", () => {
+  it("starts out saying nothing, so an old save opens at the landing site", () => {
+    expect(readMiningSave(null).stood).toBe(null);
+    expect(readMiningSave(JSON.stringify({ rocks: 3, lifetime: 3, harvested: [] })).stood).toBe(null);
+  });
+
+  it("writes a move, and lets a step of a few metres pass", () => {
+    const moved = stand(readMiningSave(null), 12.5, -40.25);
+    expect(moved.stood).toEqual({ lat: 12.5, lon: -40.25 });
+    // Under a hundredth of a degree is the same spot; it must not write again.
+    expect(stand(moved, 12.505, -40.252)).toBe(moved);
+    expect(stand(moved, 12.6, -40.25).stood).toEqual({ lat: 12.6, lon: -40.25 });
+  });
+
+  it("reads a stored spot back, and refuses one off the globe", () => {
+    const save = { rocks: 0, lifetime: 0, hold: 0, harvested: [], stood: { lat: 12.5, lon: -40.25 } };
+    expect(readMiningSave(JSON.stringify(save)).stood).toEqual({ lat: 12.5, lon: -40.25 });
+    expect(readMiningSave(JSON.stringify({ ...save, stood: { lat: 91, lon: 0 } })).stood).toBe(null);
+    expect(readMiningSave(JSON.stringify({ ...save, stood: "home" })).stood).toBe(null);
+  });
 });

@@ -26,9 +26,14 @@ export function regionName(key: string): string {
   names.set(key, nearest.place.name);
   return nearest.place.name;
 }
-/** Look north from the south so east-west ground labels read horizontally. */
-export function miningStartPose(radius: number) {
-  const up = new THREE.Vector3(APOLLO_DIRECTION.x, APOLLO_DIRECTION.y, APOLLO_DIRECTION.z);
+/**
+ * Look north from the south so east-west ground labels read horizontally.
+ *
+ * `where` is the spot to stand on, the Apollo 11 site unless a save says the
+ * page was somewhere else when it was last closed.
+ */
+export function miningStartPose(radius: number, where: { x: number; y: number; z: number } = APOLLO_DIRECTION) {
+  const up = new THREE.Vector3(where.x, where.y, where.z).normalize();
   const frame = basisAt(up.x, up.y, up.z);
   const target = up.clone().multiplyScalar(radius);
   const camera = target.clone().addScaledVector(up, 10)

@@ -1,5 +1,5 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
-import { latLonOf } from "../world/moon";
+import { latLonOf, towards } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
@@ -91,7 +91,11 @@ export class MiningScene {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.mouseButtons = { LEFT: undefined, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: undefined, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    const pose = miningStartPose(this.ground.radiusAt(APOLLO_DIRECTION.x, APOLLO_DIRECTION.y, APOLLO_DIRECTION.z));
+    // Where this browser was standing when it last closed the page, or the
+    // landing site for a save that has never said.
+    const stood = getSave().stood;
+    const start = stood ? towards(stood.lat, stood.lon) : APOLLO_DIRECTION;
+    const pose = miningStartPose(this.ground.radiusAt(start.x, start.y, start.z), start);
     this.controls.target.copy(pose.target);
     this.camera.up.copy(pose.up); this.camera.position.copy(pose.camera);
     aimOrbitAxis(this.controls, pose.up); this.controls.update();

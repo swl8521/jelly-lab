@@ -123,6 +123,21 @@ export interface MiningSave {
   boostUntil: number;
   /** The regions this browser has planted a flag on, newest last. */
   flags: string[];
+  /**
+   * Where the view was standing, in degrees. Null for a save that has never
+   * said, which starts at the Apollo 11 site as every save used to.
+   */
+  stood: { lat: number; lon: number } | null;
+}
+
+/** Remembers where the view is standing, when it has actually moved. */
+export function stand(save: MiningSave, lat: number, lon: number): MiningSave {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return save;
+  const was = save.stood;
+  // A hundredth of a degree is about 300 m of ground: below that it is the
+  // same spot, and writing it on every rebuild would be noise.
+  if (was && Math.abs(was.lat - lat) < 0.01 && Math.abs(was.lon - lon) < 0.01) return save;
+  return { ...save, stood: { lat, lon } };
 }
 
 /** Whether the detector is lit right now. */
@@ -280,7 +295,7 @@ function levelOf(value: unknown, tiers: number, missing: number | null): number 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},
-    harvested: [], regions: {}, detectorUntil: 0, boostUntil: 0, flags: [] };
+    harvested: [], regions: {}, detectorUntil: 0, boostUntil: 0, flags: [], stood: null };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -312,8 +327,12 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     const flags = (Array.isArray(value.flags) ? value.flags : [])
       .filter((key: unknown): key is string => typeof key === "string" && /^\d+:\d+$/.test(key))
       .slice(0, MOST_FLAGS);
+    const spot = value.stood;
+    const stood = spot && Number.isFinite(spot.lat) && Number.isFinite(spot.lon)
+      && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
+      ? { lat: spot.lat as number, lon: spot.lon as number } : null;
     return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
-      harvested, regions, detectorUntil: when(value.detectorUntil), boostUntil: when(value.boostUntil), flags };
+      harvested, regions, detectorUntil: when(value.detectorUntil), boostUntil: when(value.boostUntil), flags, stood };
   } catch { return fresh; }
 }
 
