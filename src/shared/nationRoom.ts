@@ -25,6 +25,8 @@ export interface NationRow {
   score: number;
   /** How many browsers are mining for this country right now. */
   miners: number;
+  /** How many browsers have chosen this country at all. */
+  players: number;
   /** How many weeks this country has won. A reset never clears it. */
   wins: number;
 }
@@ -71,6 +73,7 @@ export function readBoard(value: unknown, now = Date.now()): NationState | null 
       .map(row => ({
         ...readRow(row),
         miners: Math.max(0, Math.floor(Number(row.miners) || 0)),
+        players: Math.max(0, Math.floor(Number(row.players) || 0)),
         wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
       })),
     season,

@@ -22,3 +22,5 @@
 .nation-season { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 10px 14px; border-radius: 12px; border: 1px solid #eadce3; font-size: 11px; color: #8e7e88; }
 .nation-last { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 11px 14px; border-radius: 12px; background: #f7f2f4; font-size: 11px; color: #8e7e88; }
 .nation-last small { color: #775765; }
+.nation-name { display: flex; align-items: baseline; gap: 6px; }
+.nation-wins { font-style: normal; font-size: 10px; color: #c9922f; }

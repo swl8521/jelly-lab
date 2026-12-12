@@ -126,6 +126,7 @@ export interface MiningTexts {
   boardStalled: string;
   boardEmpty: string;
   miners(count: number): string;
+  players(count: number): string;
   points(count: number): string;
   boardNote(rare: number, hero: number, legendary: number): string;
   changeCountry: string;
@@ -260,7 +261,8 @@ const KO: MiningTexts = {
   rankOf: rank => (rank > 0 ? `${rank}위` : "-"),
   boardStalled: "서버와 연결이 끊겨 순위가 멈춰 있어요.",
   boardEmpty: "아직 아무도 점수를 올리지 않았어요.",
-  miners: count => `채굴자 ${ko(count)}명`,
+  miners: count => `지금 ${ko(count)}명`,
+  players: count => `참가 ${ko(count)}명`,
   points: count => `${ko(count)}점`,
   boardNote: (rare, hero, legendary) =>
     `희귀 ${rare}점 · 영웅 ${hero}점 · 전설 ${legendary}점. 먼저 캔 사람의 국가에만 들어갑니다.`,
@@ -392,7 +394,8 @@ const EN: MiningTexts = {
   rankOf: rank => (rank > 0 ? `#${rank}` : "-"),
   boardStalled: "The server is out of reach, so the ranking is standing still.",
   boardEmpty: "Nobody has scored yet.",
-  miners: count => `${many(count, "miner")}`,
+  miners: count => `${en(count)} mining now`,
+  players: count => `${many(count, "player")}`,
   points: count => `${en(count)} pts`,
   boardNote: (rare, hero, legendary) =>
     `Rare ${rare} · Hero ${hero} · Legendary ${legendary} points, to whoever gets there first.`,

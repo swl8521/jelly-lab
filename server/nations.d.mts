@@ -1,8 +1,10 @@
 export interface NationBoardRow {
   code: string;
   score: number;
-  /** How many browsers are mining for this country right now. */
+  /** How many browsers are mining for this country right now (last 10분). */
   miners: number;
+  /** How many browsers have chosen this country at all. */
+  players: number;
   /** How many weeks this country has won. A reset never clears it. */
   wins: number;
 }
@@ -10,6 +12,8 @@ export interface NationBoardRow {
 export interface NationRegister {
   /** Which country a browser mines for, or null if it has not said. */
   mineOf(client: unknown): string | null;
+  /** This browser is here now, which is what the miner count means. */
+  seen(client: unknown): void;
   /** This browser mines for this country; returns the choice that stands. */
   join(client: unknown, code: unknown): string | null;
   /** Puts points on this browser's country; returns that country's total. */
@@ -31,4 +35,6 @@ export function createNations(options?: {
   saveAfterMs?: number;
   /** How long a browser's choice outlives its last word. */
   forgetMs?: number;
+  /** How recently a browser must have spoken to count as mining now. */
+  activeMs?: number;
 }): NationRegister;

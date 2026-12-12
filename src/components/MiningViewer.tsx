@@ -242,6 +242,10 @@ export default function MiningViewer() {
       <span>{panelOpen ? text.closePanel : text.openPanel}</span><span>{text.rocksBadge(save.rocks)}</span>
     </button>
     <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
+      <div className="mining-feedback mining-language" aria-label={text.language}>
+        {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
+          onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
+      </div>
       <p className="mining-eyebrow">MOON / EXPEDITION</p>
       <h1 id="mining-title">{text.title}</h1>
       <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
@@ -283,11 +287,16 @@ export default function MiningViewer() {
           {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
         </button>
       </div>
-      <button className="mining-bag" onClick={toggleMap}>{text.mapButton} <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
-      <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton} <span>{
-        nations.mine ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine)) : text.noCountry
-      }</span></button>
-      <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton} <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+      <div className="mining-bags">
+        <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
+          <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
+        <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton}
+          <span>{nations.mine
+            ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine))
+            : text.noCountry}</span></button>
+        <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
+          <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+      </div>
       <div className="mining-feedback" aria-label={text.effects}>
         <button aria-pressed={sound} onClick={() => {
           const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
@@ -295,10 +304,6 @@ export default function MiningViewer() {
         <button aria-pressed={vibration} onClick={() => {
           const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
         }}>{text.vibration(vibration)}</button>
-      </div>
-      <div className="mining-feedback mining-language" aria-label={text.language}>
-        {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
-          onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
       </div>
     </section>
     <div className="mining-location">

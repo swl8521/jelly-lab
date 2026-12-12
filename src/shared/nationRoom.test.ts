@@ -3,8 +3,8 @@ import { NationRoom, readBoard, readChosen, rankOf, NO_NATIONS } from "./nationR
 import { seasonEnd, seasonOf } from "./season";
 
 const board = [
-  { code: "KR", score: 30, miners: 2, wins: 1 },
-  { code: "JP", score: 7, miners: 1, wins: 0 },
+  { code: "KR", score: 30, miners: 2, players: 3, wins: 1 },
+  { code: "JP", score: 7, miners: 1, players: 1, wins: 0 },
 ];
 const week = 1_800_000_000_000;
 const season = seasonOf(week);
@@ -18,7 +18,7 @@ describe("reading the board", () => {
     expect(readBoard(whole("KR"))).toEqual(whole("KR"));
     expect(readBoard(whole("kr", []))).toEqual(whole("KR", []));
     // A country the page cannot name is left out rather than shown as unknown.
-    expect(readBoard({ ...whole("ZZ"), board: [{ code: "ZZ", score: 5, miners: 1, wins: 0 }, ...board] }))
+    expect(readBoard({ ...whole("ZZ"), board: [{ code: "ZZ", score: 5, miners: 1, players: 1, wins: 0 }, ...board] }))
       .toEqual(whole(null));
     for (const nonsense of [null, "board", {}, { board: 7 }]) expect(readBoard(nonsense)).toBe(null);
   });
@@ -86,7 +86,7 @@ describe("keeping in step with the board", () => {
 
   it("asks the board again the moment a score has moved", async () => {
     let score = 0;
-    const asked = vi.fn(() => answer(whole("KR", [{ code: "KR", score, miners: 1, wins: 0 }])));
+    const asked = vi.fn(() => answer(whole("KR", [{ code: "KR", score, miners: 1, players: 1, wins: 0 }])));
     vi.stubGlobal("fetch", asked);
     const room = new NationRoom(() => {});
     room.start();
@@ -102,7 +102,7 @@ describe("keeping in step with the board", () => {
   });
 
   it("takes a country the room accepts, and refuses one it cannot name", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => answer(whole("US", [{ code: "US", score: 0, miners: 1, wins: 0 }]))));
+    vi.stubGlobal("fetch", vi.fn(() => answer(whole("US", [{ code: "US", score: 0, miners: 1, players: 1, wins: 0 }]))));
     const room = new NationRoom(() => {});
     expect(await room.join("us")).toBe("US");
     expect(room.known.board).toHaveLength(1);

@@ -601,6 +601,8 @@ export function createSharedApi(world, options = {}) {
             `${COOKIE}=${randomBytes(16).toString("base64url")}; HttpOnly; SameSite=Strict; Path=/api/shared; Max-Age=86400`;
         }
 
+        // Asking is being here: it is what the miner count on the board means.
+        nations.seen(token);
         response.writeHead(200, headers)
           .end(JSON.stringify({ mine: nations.mineOf(token), board: nations.board(), ...nations.current(), last: nations.previous() }));
         return true;

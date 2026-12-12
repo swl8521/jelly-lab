@@ -64,8 +64,9 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
         {board.length === 0 && <li className="country-empty">{text.boardEmpty}</li>}
         {board.map((row, index) => <li key={row.code} className={row.code === mine ? "is-mine" : undefined}>
           <span className="nation-rank">{index + 1}</span>
-          <span className="nation-name">{countryName(row.code, lang)}</span>
-          <small>{row.wins > 0 ? text.wins(row.wins) : text.miners(row.miners)}</small>
+          <span className="nation-name">{countryName(row.code, lang)}
+            {row.wins > 0 && <em className="nation-wins" title={text.wins(row.wins)}>★{row.wins}</em>}</span>
+          <small>{row.miners > 0 ? text.miners(row.miners) : text.players(row.players)}</small>
           <strong>{text.points(row.score)}</strong>
         </li>)}
       </ol>

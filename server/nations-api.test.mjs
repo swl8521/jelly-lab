@@ -51,7 +51,7 @@ it("hands a visitor a token and an empty board, then takes their country", async
 
   const joined = await pick(base, "kr", cookie);
   expect(await joined.json()).toEqual({
-    mine: "KR", board: [{ code: "KR", score: 0, miners: 1, wins: 0 }],
+    mine: "KR", board: [{ code: "KR", score: 0, miners: 1, players: 1, wins: 0 }],
     season, endsAt: seasonEnd(season), last: { season: 0, rows: [] },
   });
   // The choice is remembered for this browser, cookie and all.
@@ -72,7 +72,7 @@ it("turns the rocks it grants into points for that browser's country", async () 
   expect((await claimed.json()).granted.sort()).toEqual([rare, hero].sort());
   // 희귀 1 + 영웅 5, worked out from the ids rather than sent in.
   const board = await fetch(`${base}/api/shared/nations`, { headers: { cookie } });
-  expect((await board.json()).board).toEqual([{ code: "KR", score: 6, miners: 1, wins: 0 }]);
+  expect((await board.json()).board).toEqual([{ code: "KR", score: 6, miners: 1, players: 1, wins: 0 }]);
 });
 
 it("refuses a choice without a token, without the action header, or of no country", async () => {

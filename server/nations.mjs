@@ -24,6 +24,14 @@ import { seasonEnd, seasonOf } from "./season.mjs";
 
 /** A browser's choice is forgotten this long after its last word. */
 const FORGET_MS = 30 * 24 * 60 * 60_000;
+/**
+ * A browser counts as mining right now if it has spoken within this.
+ *
+ * The page asks for the board every thirty seconds while it is open, so ten
+ * minutes is "somebody is there", not "somebody was there once". Everyone who
+ * ever chose the country is counted separately, as players.
+ */
+const ACTIVE_MS = 10 * 60_000;
 /** How long the register waits before writing itself out. */
 const SAVE_AFTER_MS = 5_000;
 
@@ -32,6 +40,7 @@ export function createNations(options = {}) {
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const forgetMs = options.forgetMs ?? FORGET_MS;
+  const activeMs = options.activeMs ?? ACTIVE_MS;
   /** code -> score, for every country in the week that is running. */
   const scores = new Map();
   /** code -> how many weeks this country has won. A reset never clears it. */
@@ -141,6 +150,18 @@ export function createNations(options = {}) {
     }
   }
 
+  /**
+   * This browser is here, which is what makes it one of the miners.
+   *
+   * Called on every ask for the board, so the count means presence. It does
+   * not schedule a write of its own: a poll is not news, and the next real
+   * change - or closing - puts the time on disk.
+   */
+  function seen(client) {
+    const entry = typeof client === "string" ? mine.get(client) : undefined;
+    if (entry) entry.at = now();
+  }
+
   /** Which country this browser mines for, or null if it has not said. */
   function mineOf(client) {
     const entry = typeof client === "string" ? mine.get(client) : undefined;
@@ -181,16 +202,26 @@ export function createNations(options = {}) {
   /** The board: every country anybody mines for this week, best first. */
   function board() {
     tick();
+    const clock = now();
     const miners = new Map();
-    for (const entry of mine.values()) miners.set(entry.code, (miners.get(entry.code) ?? 0) + 1);
+    const players = new Map();
+    for (const entry of mine.values()) {
+      players.set(entry.code, (players.get(entry.code) ?? 0) + 1);
+      if (clock - entry.at <= activeMs) miners.set(entry.code, (miners.get(entry.code) ?? 0) + 1);
+    }
     // A country somebody mines for belongs on the board even at nothing, so a
     // week that has just turned over - or a restart, which keeps no zeroes -
     // does not open empty.
     const rows = new Map(scores);
-    for (const code of miners.keys()) if (!rows.has(code)) rows.set(code, 0);
+    for (const code of players.keys()) if (!rows.has(code)) rows.set(code, 0);
     return [...rows]
-      .map(([code, score]) => ({ code, score, miners: miners.get(code) ?? 0, wins: trophies.get(code) ?? 0 }))
-      .sort((a, b) => b.score - a.score || b.miners - a.miners || a.code.localeCompare(b.code));
+      .map(([code, score]) => ({
+        code, score,
+        miners: miners.get(code) ?? 0,
+        players: players.get(code) ?? 0,
+        wins: trophies.get(code) ?? 0,
+      }))
+      .sort((a, b) => b.score - a.score || b.players - a.players || a.code.localeCompare(b.code));
   }
 
   /** Which week is running, and when it ends. */
@@ -207,6 +238,7 @@ export function createNations(options = {}) {
 
   return {
     mineOf,
+    seen,
     join,
     add,
     board,
