@@ -149,6 +149,9 @@ export default function MiningViewer() {
           if (!prized.length) return;
           void room.claim(prized).then(granted => {
             if (granted.length) award(granted, item === true && !charged);
+            // The country's score has just moved: ask the board now rather
+            // than leaving a stale rank up until the next round.
+            if (granted.length) void countries.refresh();
             // Answered either way: what was ours stays gone, the rest stands again.
             manager?.settle(prized);
             if (granted.length < prized.length) setMissed(Date.now());

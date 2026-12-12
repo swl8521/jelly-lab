@@ -119,8 +119,20 @@ export class NationRoom {
     }
   }
 
-  private async poll() {
+  /**
+   * Asks for the board now, without waiting for the next round.
+   *
+   * What the room has just granted is already scored on the server, so the
+   * page asks again straight away rather than showing a stale rank for half
+   * a minute. The polling round is left alone: this is one extra question.
+   */
+  async refresh() {
     if (this.stopped) return;
+    await this.ask();
+  }
+
+  /** One question and what it does to the page. */
+  private async ask() {
     try {
       const response = await fetch(NATION_URL, { headers: { accept: "application/json" } });
       const answer = response.ok ? readBoard(await response.json()) : null;
@@ -132,6 +144,11 @@ export class NationRoom {
     } catch {
       this.settle(false);
     }
+  }
+
+  private async poll() {
+    if (this.stopped) return;
+    await this.ask();
     if (this.stopped) return;
     this.timer = setTimeout(() => void this.poll(), BOARD_POLL_MS);
   }

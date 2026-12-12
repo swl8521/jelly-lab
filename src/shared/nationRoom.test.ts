@@ -67,6 +67,23 @@ describe("keeping in step with the board", () => {
     expect(sent).toEqual([{ code: "KR" }]);
   });
 
+  it("asks the board again the moment a score has moved", async () => {
+    let score = 0;
+    const asked = vi.fn(() => answer({ mine: "KR", board: [{ code: "KR", score, miners: 1 }] }));
+    vi.stubGlobal("fetch", asked);
+    const room = new NationRoom(() => {});
+    room.start();
+    await vi.waitFor(() => expect(room.known.board[0].score).toBe(0));
+    score = 6;
+    await room.refresh();
+    expect(room.known.board[0].score).toBe(6);
+    expect(asked).toHaveBeenCalledTimes(2);
+    // A stopped room asks nothing more.
+    room.stop();
+    await room.refresh();
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
   it("takes a country the room accepts, and refuses one it cannot name", async () => {
     vi.stubGlobal("fetch", vi.fn(() => answer({ mine: "US", board: [{ code: "US", score: 0, miners: 1 }] })));
     const room = new NationRoom(() => {});
