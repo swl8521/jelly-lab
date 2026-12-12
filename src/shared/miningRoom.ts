@@ -13,6 +13,14 @@ import { eventAt, type RockEvent } from "./miningEvents";
 export const ROOM_URL = "/api/shared/rocks";
 /** How often the page asks what has changed. A pile stands for ten minutes. */
 export const ROOM_POLL_MS = 10_000;
+/**
+ * How soon the page asks again after a miss.
+ *
+ * A deploy restarts the server and a phone loses its signal at a red light:
+ * both are over in a second or two. Waiting a full round to find that out
+ * leaves the page looking broken for ten seconds.
+ */
+export const ROOM_RETRY_MS = 3_000;
 /** The server takes this many ids in one claim, so a long list goes in parts. */
 export const CLAIM_CHUNK = 200;
 
@@ -71,6 +79,7 @@ export class MiningRoom {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private reachable = true;
+  private missed = false;
   private changed: (state: RoomState, reachable: boolean) => void;
 
   constructor(changed: (state: RoomState, reachable: boolean) => void) { this.changed = changed; }
@@ -97,11 +106,13 @@ export class MiningRoom {
       if (!reply) throw new Error("no reply");
       this.state = applyReply(this.state, reply);
       this.settle(true);
+      this.missed = false;
     } catch {
       this.settle(false);
+      this.missed = true;
     }
     if (this.stopped) return;
-    this.timer = setTimeout(() => void this.poll(), ROOM_POLL_MS);
+    this.timer = setTimeout(() => void this.poll(), this.missed ? ROOM_RETRY_MS : ROOM_POLL_MS);
   }
 
   private settle(reachable: boolean) {

@@ -73,6 +73,10 @@ export default function MiningViewer() {
   const [piles, setPiles] = useState<RockEvent[]>([]);
   const [clock, setClock] = useState(() => Date.now());
   const [online, setOnline] = useState(true);
+  // Out of reach for long enough to be worth saying. Rare rocks are held back
+  // from the first miss either way - this is only about the notice, which a
+  // server restart or a moment without signal should not raise.
+  const [lost, setLost] = useState(false);
   // When the last claim came back short, so the same notice can play twice.
   const [missed, setMissed] = useState(0);
   // A legendary rock is one in twelve thousand: its own notice, its own sound.
@@ -125,6 +129,8 @@ export default function MiningViewer() {
     const seen = new Set<number>();
     const room = new MiningRoom((state, reachable) => {
       setOnline(reachable);
+      // Back in reach: the notice goes at once, however long it had been up.
+      if (reachable) setLost(false);
       if (!reachable) return;
       setPiles(state.events);
       manager?.setRoom(state.events, state.taken);
@@ -261,6 +267,11 @@ export default function MiningViewer() {
     const timer = setTimeout(() => setDiscovery([]), 3000);
     return () => clearTimeout(timer);
   }, [discovery]);
+  useEffect(() => {
+    if (online) return;
+    const timer = setTimeout(() => setLost(true), 12_000);
+    return () => clearTimeout(timer);
+  }, [online]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
   useEffect(() => {
     if (!event) return;
@@ -414,7 +425,7 @@ export default function MiningViewer() {
     {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
       {text.claimFailed}
     </div>}
-    {!online && <p className="mining-offline" role="status">{text.offline}</p>}
+    {lost && <p className="mining-offline" role="status">{text.offline}</p>}
     <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
     {save.lifetime < 20 && <div className="mining-help mining-help-mobile">
       {text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>}

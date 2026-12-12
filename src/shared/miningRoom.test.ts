@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyReply, readReply, EMPTY_ROOM, MiningRoom, ROOM_URL } from "./miningRoom";
+import { applyReply, readReply, EMPTY_ROOM, MiningRoom, ROOM_RETRY_MS, ROOM_POLL_MS, ROOM_URL } from "./miningRoom";
 import { eventAt, EVENT_SIZE } from "./miningEvents";
 
 const reply = (over: Partial<ReturnType<typeof base>> = {}) => ({ ...base(), ...over });
@@ -54,6 +54,10 @@ describe("the room's side of the Moon", () => {
     expect(await room.claim(["17:0/3"])).toEqual([]);
     expect(fetched).toHaveLength(2);
     room.stop();
+  });
+
+  it("asks again sooner after a miss than after an answer", () => {
+    expect(ROOM_RETRY_MS).toBeLessThan(ROOM_POLL_MS);
   });
 
   it("grants nothing while the room is out of reach, and says so once", async () => {
