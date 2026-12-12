@@ -60,7 +60,6 @@ export interface MiningTexts {
 
   locating: string;
   regionUnlock(have: number, cost: number): string;
-  nearbyRocks(count: number): string;
 
   claimFailed: string;
   offline: string;
@@ -115,6 +114,8 @@ export interface MiningTexts {
   mapPull: string;
   flagMark: string;
   itemsReady(count: number): string;
+  tabMine: string;
+  tabMore: string;
   mapFlags(count: number, most: number): string;
   mapFlagsNote(cost: number): string;
   mapTravel: string;
@@ -237,7 +238,6 @@ const KO: MiningTexts = {
 
   locating: "위치 확인 중",
   regionUnlock: (have, cost) => `지역 이름 해금 ${have}/${cost}`,
-  nearbyRocks: count => `주변 돌멩이 ${ko(count)}개`,
 
   claimFailed: "희귀 획득에 실패하였습니다",
   offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 희귀 이상 표본은 획득되지 않아요.",
@@ -298,6 +298,8 @@ const KO: MiningTexts = {
   mapPull: "뽑기",
   flagMark: "깃발",
   itemsReady: count => `쓸 수 있는 소모품 ${ko(count)}가지`,
+  tabMine: "채집·소모품",
+  tabMore: "정보·설정",
   mapFlags: (count, most) => `세운 깃발 ${count} / ${most}`,
   mapFlagsNote: cost => `깃발은 채집 화면에 깃대로 서 있습니다. 아래 목록의 이동을 누르면 그 구역으로 가고, 한 번에 돌 ${cost}개가 듭니다.`,
   mapTravel: "이동",
@@ -420,7 +422,6 @@ const EN: MiningTexts = {
 
   locating: "Finding you…",
   regionUnlock: (have, cost) => `Region name ${have}/${cost}`,
-  nearbyRocks: count => `${many(count, "rock")} nearby`,
 
   claimFailed: "That rare specimen went to somebody else",
   offline: "The server is out of reach. Rare and above cannot be claimed until it answers again.",
@@ -481,6 +482,8 @@ const EN: MiningTexts = {
   mapPull: "Pull",
   flagMark: "Flag",
   itemsReady: count => `${en(count)} item${count === 1 ? "" : "s"} you can buy`,
+  tabMine: "Mining",
+  tabMore: "More",
   mapFlags: (count, most) => `Flags planted ${count} / ${most}`,
   mapFlagsNote: cost => `A flag stands as a pole where you mine. Travel from the list below to stand there again, for ${cost} rocks a jump.`,
   mapTravel: "Travel",

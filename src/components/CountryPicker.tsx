@@ -3,7 +3,7 @@ import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { countryLabel, countryName, searchCountries } from "../shared/countries";
 import { miningTexts } from "../shared/miningTexts";
-import type { Lang } from "../shared/language";
+import { LANGS, LANG_NAMES, type Lang } from "../shared/language";
 import "./inventory.css";
 import "./nations.css";
 
@@ -16,10 +16,16 @@ import "./nations.css";
  * - the board has nowhere to put a score until it is answered - but a player
  * changing country can.
  */
-export function CountryPicker({ current, lang, onPick, onClose, failed }: {
+export function CountryPicker({ current, lang, onPick, onLang, onClose, failed }: {
   current: string | null;
   lang: Lang;
   onPick: (code: string) => void;
+  /**
+   * The first visit meets this window before anything else, and cannot close
+   * it. A reader who does not read the page's language has to be able to
+   * change it here, or there is nowhere else to go.
+   */
+  onLang?: (lang: Lang) => void;
   /** Left out on the first visit, which has to be answered. */
   onClose?: () => void;
   failed?: boolean;
@@ -47,6 +53,10 @@ export function CountryPicker({ current, lang, onPick, onClose, failed }: {
         </div>
         {onClose && <button onClick={onClose} aria-label={text.countryClose}><CloseIcon /></button>}
       </header>
+      {onLang && <div className="country-language" aria-label={text.language}>
+        {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
+          onClick={() => onLang(one)}>{LANG_NAMES[one]}</button>)}
+      </div>}
       <p className="country-note">
         {current ? text.countryChangeNote(countryName(current, lang)) : text.countryAskNote}
       </p>

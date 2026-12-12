@@ -26,3 +26,7 @@
 .nation-wins { font-style: normal; font-size: 10px; color: #c9922f; }
 .nation-finds { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 11px 14px; border-radius: 12px; border: 1px solid #f0e2c6; background: #fdf8ee; font-size: 11px; color: #8e7e88; }
 .nation-finds small { color: #a2812f; }
+/* The language buttons inside the first window, which cannot be closed. */
+.country-language { display: flex; gap: 6px; margin-top: 14px; }
+.country-language button { padding: 7px 14px; border: 1px solid #e6dce0; border-radius: 999px; background: #fff; color: #9b8793; font: inherit; font-size: 11px; cursor: pointer; }
+.country-language button[aria-pressed="true"] { border-color: #c9748f; background: #c9748f; color: #fff; }

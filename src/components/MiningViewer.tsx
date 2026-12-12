@@ -62,6 +62,8 @@ export default function MiningViewer() {
   // so a switch of language renames what is already on screen.
   const [discovery, setDiscovery] = useState<SpecimenId[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
+  // The panel is two pages: what the rocks are spent on, and the rest.
+  const [tab, setTab] = useState<"mine" | "more">("mine");
   const [place, setPlace] = useState({ key: "", count: 0, lat: 0, lon: 0 });
   // Which trouble, not its wording: the message is read in whatever language
   // the page is speaking when it is drawn.
@@ -335,7 +337,11 @@ export default function MiningViewer() {
       </div>
       <p className="mining-eyebrow">MOON / EXPEDITION</p>
       <h1 id="mining-title">{text.title}</h1>
-      <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
+      <div className="mining-tabs" role="tablist" aria-label={text.title}>
+        <button role="tab" aria-selected={tab === "mine"} onClick={() => setTab("mine")}>{text.tabMine}</button>
+        <button role="tab" aria-selected={tab === "more"} onClick={() => setTab("more")}>{text.tabMore}</button>
+      </div>
+      {tab === "mine" && <>
       <div className="mining-balance"><span>{text.plainRocks}</span>
         <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
       <div className="mining-balance mining-shards"><span>{text.shards}</span>
@@ -412,6 +418,9 @@ export default function MiningViewer() {
         <small>{save.flags.includes(place.key) ? text.flagHere
           : save.flags.length ? text.flagCount(save.flags.length, MOST_FLAGS) : text.flagAbout}</small>
       </div>
+      </>}
+      {tab === "more" && <>
+      <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
       <div className="mining-bags">
         <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
           <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
@@ -430,6 +439,7 @@ export default function MiningViewer() {
           const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
         }}>{text.vibration(vibration)}</button>
       </div>
+      </>}
     </section>
     <div className="mining-corner">
     {lost && <p className="mining-offline" role="status">{text.offline}</p>}
@@ -437,7 +447,6 @@ export default function MiningViewer() {
       <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
       <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
         : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
-      <span className="mining-nearby">{text.nearbyRocks(place.count)}</span>
       {save.flags.includes(place.key) && <span className="mining-flag-here">{text.flagMark}</span>}
     </div>
     {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
@@ -474,6 +483,7 @@ export default function MiningViewer() {
     {board && <NationBoard nations={nations} online={nationsOnline} lang={lang} now={clock}
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
+      onLang={one => { setLang(one); writeLang(one); }}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
     {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks}
       relief={map.relief} facing={map.facing} lang={lang}
