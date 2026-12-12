@@ -5,10 +5,10 @@ import { NationBoard } from "./NationBoard";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MiningScene, type Payment } from "../engine/MiningScene";
+import { MiningScene } from "../engine/MiningScene";
 import {
-  buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
-  MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
+  buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
+  MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
   ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
   setReach, wholeGrade,
   type MiningSave
@@ -186,8 +186,8 @@ export default function MiningViewer() {
       if (already.length) void room.claim(already);
     });
     /** Adds what is now ours, whether it came from a press or from the room. */
-    const award = (ids: string[], pay: Payment) => {
-      const next = pay ? sweep(current.current, ids, pay) : harvestMany(current.current, ids);
+    const award = (ids: string[]) => {
+      const next = harvestMany(current.current, ids);
       if (next === current.current) return;
       setGainAmount(next.lifetime - current.current.lifetime);
       const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
@@ -202,16 +202,14 @@ export default function MiningViewer() {
     };
     const start = requestAnimationFrame(() => {
       try {
-        manager = new MiningScene(host.current!, () => current.current, (ids, pay) => {
+        manager = new MiningScene(host.current!, () => current.current, ids => {
           // Plain material is ours as we pick it up; rare and above is the room's to give.
           const plain = ids.filter(id => !isShared(id));
           const prized = ids.filter(isShared);
-          let charged = false;
-          if (plain.length) { award(plain, pay ?? false); charged = !!pay; }
+          if (plain.length) award(plain);
           if (!prized.length) return;
           void room.claim(prized).then(granted => {
-            // A sweep is paid once, whichever half of it the room answers for.
-            if (granted.length) award(granted, charged ? false : pay ?? false);
+            if (granted.length) award(granted);
             // The country's score has just moved: ask the board now rather
             // than leaving a stale rank up until the next round.
             if (granted.length) void countries.refresh();
@@ -382,13 +380,6 @@ export default function MiningViewer() {
           {areaNext && <small>{save.rocks < areaNext.cost ? text.shortfall(areaNext.cost - save.rocks)
             : save.area ? text.areaReady : text.areaFirstHint}</small>}
         </div>
-        <div className="mining-upgrade mining-sweep">
-          <h2>{text.sweepTitle}</h2>
-          <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
-            {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards)
-              : text.sweepGo(SWEEP_COST, SWEEP_RADIUS)}
-          </button>
-        </div>
         <div ref={itemsBox} className="mining-upgrade mining-items">
           <span className="mining-tag">{text.itemsTitle}</span>
           <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
@@ -400,10 +391,6 @@ export default function MiningViewer() {
               : text.detectorCount(prized.rare, prized.hero, prized.legendary)}</small>
           {detecting(save, clock) && <small>{wholeGrade(save, "legendary") ? text.detectorAlways
             : text.itemLeft(remainingText(save.detectorUntil, clock))}</small>}
-          <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
-            {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
-          </button>
-          <small>{text.ticketAbout}</small>
           <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
             {text.boost} · {text.itemCost(ITEMS.boost.cost)}
           </button>

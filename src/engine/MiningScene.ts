@@ -9,13 +9,11 @@ import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
 import { flagUrl } from "../shared/countries";
-import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets, setReach, ITEMS,
-  AREA_LIMIT_MAX, SWEEP_COST, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, setReach,
+  AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
-/** How many of a sweep's rocks fly up; the rest simply go. */
-const SWEEP_POPS = 48;
 /** A rock does not vanish: it bursts into this many chips. */
 const CHIPS_PER_ROCK = 7;
 /** How many chips can be in the air at once, over every rock breaking. */
@@ -24,9 +22,6 @@ const CHIP_POOL = 420;
 const CHIP_LIFE = 620;
 /** How hard a chip falls back, in units a second squared. */
 const CHIP_FALL = 9;
-
-/** How a sweep was paid for: shards, a rock ticket, or not a sweep at all. */
-export type Payment = "shards" | "rocks" | false;
 
 /** A rounded strip: a rectangle with half-circle ends, drawn flat. */
 function pill(width: number, height: number) {
@@ -117,7 +112,7 @@ export class MiningScene {
    * A rock used to rise whole and shrink, which read as a balloon rather than
    * stone giving way. Now it bursts: a handful of pieces fly out, fall back
    * under the ground's own normal, and shrink away. All of them live in one
-   * instanced mesh, because a sweep can break forty-eight rocks at once.
+   * instanced mesh, because range mining can break twenty rocks at once.
    */
   private pops: { born: number; origin: THREE.Vector3; fly: THREE.Vector3; up: THREE.Vector3;
     size: number; turn: THREE.Vector3; colour: THREE.Color }[] = [];
@@ -160,11 +155,11 @@ export class MiningScene {
   private flagCountry: string | null = null;
 
   private getSave: () => MiningSave;
-  private collect: (ids: string[], pay?: Payment) => void;
+  private collect: (ids: string[]) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
 
   constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (ids: string[], pay?: Payment) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
+    collect: (ids: string[]) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
     failed: () => void) {
     this.getSave = getSave; this.collect = collect; this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
@@ -505,27 +500,6 @@ export class MiningScene {
     this.chipMesh.count = this.pops.length;
     this.chipMesh.instanceMatrix.needsUpdate = true;
     if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true;
-  }
-
-  /**
-   * The sweep item: shards clear everything around the middle of the view at once.
-   * Hundreds of rocks can go at a time, so only the first few get a pop animation.
-   */
-  useSweep(pay: Payment = "shards"): boolean {
-    const save = this.getSave();
-    if (this.blocked) return false;
-    if (pay === "rocks" ? save.rocks < ITEMS.ticket.cost : save.shards < SWEEP_COST) return false;
-    const centre = this.controls.target.clone().normalize();
-    const targets = sweepTargets(centre, this.sites);
-    if (!targets.length) return false;
-    for (const target of targets.slice(0, SWEEP_POPS)) this.popRock(target);
-    const ids = targets.map(target => target.id);
-    this.health.forget(ids);
-    for (const id of ids) this.hpShown.delete(id);
-    this.hold(ids);
-    this.collect(ids, pay);
-    this.rebuild();
-    return true;
   }
 
   private down(event: PointerEvent) {

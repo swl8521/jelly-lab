@@ -38,10 +38,7 @@ export interface MiningTexts {
   areaFirstHint: string;
 
   shortfall(missing: number): string;
-  shardShortfall(missing: number): string;
 
-  sweepTitle: string;
-  sweepGo(cost: number, radius: number): string;
 
   mapButton: string;
   regionsBadge(count: number): string;
@@ -157,8 +154,6 @@ export interface MiningTexts {
   itemCost(cost: number): string;
   detector: string;
   detectorAbout: string;
-  ticket: string;
-  ticketAbout: string;
   boost: string;
   boostAbout: string;
   refill: string;
@@ -210,10 +205,7 @@ const KO: MiningTexts = {
   areaFirstHint: "범위 채집을 해금할 수 있어요.",
 
   shortfall: missing => `${ko(missing)}개 더 모으면 열려요`,
-  shardShortfall: missing => `조각 ${ko(missing)}개 더 모으면 열려요`,
 
-  sweepTitle: "광역 수집",
-  sweepGo: (cost, radius) => `조각 ${ko(cost)}개로 반경 ${radius}단위 수집`,
 
   mapButton: "달 지도",
   regionsBadge: count => `${ko(count)}구역`,
@@ -256,7 +248,7 @@ const KO: MiningTexts = {
   catalogFound: (found, all) => `발견한 표본 ${found} / ${all}`,
   catalogProgressLabel: "도감 완성도",
   catalogNote: "재료와 표본을 한곳에서 확인해요. 아래 개수는 누적 발견 기록이며, 재료를 사용해도 유지돼요.",
-  catalogFooter: "일반 표본은 업그레이드 재료가 되고, 희귀 이상 표본은 광역 수집에 쓰는 조각이 돼요. 외형과 배치는 실제 분포를 재현한 것이 아닌 게임 표현입니다.",
+  catalogFooter: "일반 표본은 업그레이드 재료가 되고, 희귀 이상 표본은 조각으로 쌓여요. 외형과 배치는 실제 분포를 재현한 것이 아닌 게임 표현입니다.",
   undiscovered: "미발견 표본",
   heldCount: count => `누적 ${ko(count)}개`,
   notFoundYet: "아직 발견하지 못했어요",
@@ -337,8 +329,6 @@ const KO: MiningTexts = {
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
   detector: "탐지기",
   detectorAbout: "3분 동안 화면의 희귀 이상 돌이 환하게 빛나요.",
-  ticket: "광역 수집 1회권",
-  ticketAbout: "조각 대신 돌멩이로 광역 수집을 한 번 써요.",
   boost: "채집 가속",
   boostAbout: "5분 동안 누르는 시간이 절반이 돼요.",
   refill: "지역 재생",
@@ -388,10 +378,7 @@ const EN: MiningTexts = {
   areaFirstHint: "Area mining is ready to unlock.",
 
   shortfall: missing => `${en(missing)} more to unlock`,
-  shardShortfall: missing => `${many(missing, "shard")} more to unlock`,
 
-  sweepTitle: "Wide sweep",
-  sweepGo: (cost, radius) => `Sweep radius ${radius} for ${many(cost, "shard")}`,
 
   mapButton: "Moon map",
   regionsBadge: count => many(count, "region"),
@@ -434,7 +421,7 @@ const EN: MiningTexts = {
   catalogFound: (found, all) => `Specimens found ${found} / ${all}`,
   catalogProgressLabel: "Collection progress",
   catalogNote: "Materials and specimens in one place. The counts below are what you have ever found, and spending materials does not lower them.",
-  catalogFooter: "Common specimens are upgrade material; rare and above become the shards a wide sweep spends. The shapes and the scattering are play, not a reproduction of the real distribution.",
+  catalogFooter: "Common specimens are upgrade material; rare and above are counted as shards. The shapes and the scattering are play, not a reproduction of the real distribution.",
   undiscovered: "Not yet found",
   heldCount: count => `${en(count)} in all`,
   notFoundYet: "You have not found this one yet",
@@ -515,8 +502,6 @@ const EN: MiningTexts = {
   itemCost: cost => `${many(cost, "rock")}`,
   detector: "Detector",
   detectorAbout: "Rare rocks and above blaze for three minutes.",
-  ticket: "Sweep ticket",
-  ticketAbout: "One wide sweep, paid in rocks instead of shards.",
   boost: "Mining boost",
   boostAbout: "A press takes half as long, for five minutes.",
   refill: "Region refill",

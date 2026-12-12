@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, goneRocks, pruneHarvest,
+import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
-  SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
+  readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
   travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
@@ -139,8 +139,8 @@ it("places over a hundred stable rocks inside every cell, including poles and se
   expect(rockSites("17:0")).not.toEqual(rockSites("17:1"));
 });
 
-// The sweep item: shards from the rarer finds clear one wide circle at once.
-describe("sweep item", () => {
+// Shards: what the rarer finds pay, since they are no use as material.
+describe("shards", () => {
   const sites = rockSites("17:0");
   const pick = (rarity: string, skip = 0) =>
     sites.filter(site => site.specimen.rarity === rarity)[skip];
@@ -158,27 +158,6 @@ describe("sweep item", () => {
     expect(SHARD_VALUE.legendary).toBeGreaterThan(SHARD_VALUE.hero);
   });
 
-  it("takes every rock within reach of the view's centre, and nothing beyond it", () => {
-    const centre = towards(0, 0);
-    const near = { id: "near", direction: towards(0, 1), size: 1, turn: 0, specimen: sites[0].specimen };
-    const far = { id: "far", direction: towards(0, 20), size: 1, turn: 0, specimen: sites[0].specimen };
-    const taken = sweepTargets(centre, [near, far]);
-    expect(taken.map(site => site.id)).toEqual(["near"]);
-    expect(sweepTargets(centre, []).length).toBe(0);
-    expect(SWEEP_RADIUS).toBeGreaterThan(areaRadius(AREA_TIERS.length));
-  });
-
-  it("charges the shards once, and only when the sweep took something", () => {
-    const poor = { ...readMiningSave(null), shards: SWEEP_COST - 1 };
-    expect(sweep(poor, ["17:0/0"])).toBe(poor);
-    const ready = { ...readMiningSave(null), shards: SWEEP_COST + 2 };
-    const used = sweep(ready, [sites[0].id, sites[1].id]);
-    expect(used.shards).toBe(ready.shards - SWEEP_COST + (SHARD_VALUE[sites[0].specimen.rarity] + SHARD_VALUE[sites[1].specimen.rarity]));
-    expect(used.lifetime).toBe(2);
-    // Nothing left to take: the shards stay in the purse.
-    expect(sweep(used, [sites[0].id])).toBe(used);
-    expect(sweep(used, [])).toBe(used);
-  });
 });
 
 // A mined rock is gone for a while, not for good - and it comes back elsewhere.
@@ -290,17 +269,6 @@ describe("the five items", () => {
     expect(pressDuration(boosted, start + ITEMS.boost.lasts)).toBe(holdDuration(HOLD_TIERS.length));
     // At the first level the press is 1.5s, so the boost is a real 750ms.
     expect(pressDuration({ ...boosted, hold: 1 }, start)).toBe(750);
-  });
-
-  it("sweeps on a ticket, paid in rocks instead of shards", () => {
-    const save = rich(1_000);
-    const swept = sweep(save, plain.slice(0, 4), "rocks");
-    expect(swept.rocks).toBe(1_000 - ITEMS.ticket.cost + 4);
-    expect(swept.shards).toBe(0);
-    // Not enough rocks, and nothing happens - the rocks stay in the ground.
-    expect(sweep(rich(100), plain.slice(0, 4), "rocks")).toEqual(rich(100));
-    // A sweep that takes nothing is not charged.
-    expect(sweep(save, [], "rocks")).toBe(save);
   });
 
   it("stands this region's plain rocks up again, and leaves the room's alone", () => {

@@ -30,9 +30,8 @@ export const AREA_TIERS = [
 ] as const;
 export const AREA_RADIUS = AREA_TIERS[0].radius;
 /**
- * The sweep item: shards clear one wide circle around the middle of the view at
- * once. Shards come from the specimens that are no use as material, so the rarer
- * finds pay for it. The reach is fixed, so zooming out buys nothing.
+ * What a specimen is worth in shards: common rocks are material, and the rarer
+ * finds, which are no use as material, are counted here instead.
  */
 export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 20 };
 /**
@@ -58,9 +57,6 @@ export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
  *
  * - detector: the rare rocks in sight light up, which is the one thing that
  *   turns plain rocks into country points.
- * - ticket: one wide sweep paid in rocks instead of shards. A sweep returns
- *   about 241 rocks and 19 shards, so this is really a counter for changing
- *   rocks into shards.
  * - boost: a press takes half as long, past the top of the hold ladder.
  * - refill: this region's plain rocks stand up again now. Rare and above are
  *   the room's business and are not touched.
@@ -68,7 +64,6 @@ export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
  */
 export const ITEMS = {
   detector: { cost: 500, lasts: 3 * 60_000 },
-  ticket: { cost: 800 },
   boost: { cost: 1_000, lasts: 5 * 60_000 },
   refill: { cost: 1_500 },
   flag: { cost: 2_000 },
@@ -85,8 +80,6 @@ export const MOST_FLAGS = 50;
  * and the flag buys back a place already worked for.
  */
 export const TRAVEL_COST = 300;
-export const SWEEP_COST = 25;
-export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
 /**
  * How long a mined rock stays gone before it grows back, by grade.
@@ -321,7 +314,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     const hold = levelOf(value.hold, HOLD_TIERS.length, null);
     const area = levelOf(value.area, AREA_TIERS.length, 0);
     if (hold === null || area === null) return fresh;
-    // A save from before the sweep item simply starts with no shards.
+    // A save from before shards were counted simply starts with none.
     const shards = value.shards ?? 0;
     if (!Number.isSafeInteger(shards) || shards < 0) return fresh;
     // A save from before rocks grew back holds plain ids: its ground has had
@@ -433,24 +426,6 @@ export function harvestTargets(level: number, centre: ReturnType<typeof rockSite
   const distance = (site: typeof centre) => siteGap(site.direction, centre.direction);
   return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= reach)
     .sort((a, b) => distance(a) - distance(b)).slice(0, limit - 1)];
-}
-/** The rocks a sweep clears: every one standing within reach of the view's centre. */
-export function sweepTargets(centre: { x: number; y: number; z: number }, sites: ReturnType<typeof rockSites>) {
-  return sites.filter(site => siteGap(site.direction, centre) <= SWEEP_RADIUS);
-}
-/**
- * Spend the price only if the sweep actually took something.
- *
- * Paid in shards by default, or in plain rocks with a ticket - which is how
- * somebody with rocks to spare and no shards opens the item at all.
- */
-export function sweep(save: MiningSave, ids: readonly string[], pay: "shards" | "rocks" = "shards"): MiningSave {
-  if (pay === "rocks" ? save.rocks < ITEMS.ticket.cost : save.shards < SWEEP_COST) return save;
-  const next = harvestMany(save, ids);
-  if (next === save) return save;
-  return pay === "rocks"
-    ? { ...next, rocks: next.rocks - ITEMS.ticket.cost }
-    : { ...next, shards: next.shards - SWEEP_COST };
 }
 export function buyHold(save: MiningSave): MiningSave {
   const next = HOLD_TIERS[save.hold];

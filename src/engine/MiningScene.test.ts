@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiningScene } from "./MiningScene";
-import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS, SWEEP_COST } from "../shared/mining";
+import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS } from "../shared/mining";
 import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { eventAt } from "../shared/miningEvents";
@@ -188,9 +188,9 @@ describe("held mining", () => {
   });
 });
 
-// The sweep item clears a wide circle around the middle of the view at once.
-function sweeper(shards: number) {
-  const save = { ...readMiningSave(null), shards };
+// A scene with two rocks standing, for what the shared room has to say about them.
+function roomScene() {
+  const save = readMiningSave(null);
   const specimen = { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const };
   const sites = [
     { id: "near", direction: towards(0, 0.5), size: 1, turn: 0, specimen },
@@ -198,7 +198,7 @@ function sweeper(shards: number) {
   ];
   const collect = vi.fn();
   const manager = Object.create(MiningScene.prototype) as {
-    useSweep: () => boolean; pops: unknown[];
+    pops: unknown[];
     setRoom: (events: unknown[], taken: ReadonlySet<string>) => void;
     settle: (ids: readonly string[]) => void;
     events: unknown[]; taken: ReadonlySet<string>; pending: Set<string>; sites: typeof sites;
@@ -214,24 +214,10 @@ function sweeper(shards: number) {
   return { manager, collect, sites };
 }
 
-describe("sweep item", () => {
-  it("needs the shards, then takes only what stands near the middle of the view", () => {
-    const poor = sweeper(SWEEP_COST - 1);
-    expect(poor.manager.useSweep()).toBe(false);
-    expect(poor.collect).not.toHaveBeenCalled();
-
-    const ready = sweeper(SWEEP_COST);
-    expect(ready.manager.useSweep()).toBe(true);
-    expect(ready.collect).toHaveBeenCalledWith(["near"], "shards");
-    // One rock broken, and a rock breaks into a handful of chips.
-    expect(ready.manager.pops.length).toBeGreaterThan(1);
-  });
-});
-
 // The room says where the piles are and which rare rocks are gone.
 describe("what the room says", () => {
   it("draws the room's piles, and leaves out the rocks somebody else took", () => {
-    const { manager, sites } = sweeper(0);
+    const { manager, sites } = roomScene();
     const pile = eventAt(5, Date.now() + 1000);
     const rebuild = vi.fn();
     Object.assign(manager, { rebuild, taken: new Set<string>() });
@@ -242,7 +228,7 @@ describe("what the room says", () => {
   });
 
   it("takes a rare rock out of the ground while the room is being asked", () => {
-    const { manager, collect } = sweeper(SWEEP_COST);
+    const { manager, collect } = roomScene();
     const rebuild = vi.fn();
     Object.assign(manager, { rebuild, sites: [...manager.sites, prizedSite] });
     // A press that empties a rare rock: it stops being drawn before the answer.

@@ -19,10 +19,14 @@
 .mining-panel button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; cursor: default; }
 .mining-panel button:focus-visible { outline: 3px solid #cb8ba7; outline-offset: 3px; }
 .mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
-/* The five consumables: one line of hint under each button, tighter than an
+/* The consumables: one line of hint under each button, tighter than an
    upgrade. The column holds one gap between the items, and a hint is pulled
-   back against the button it belongs to, so spacing lives in two numbers. */
-.mining-items { display: flex; flex-direction: column; gap: 10px; }
+   back against its own button, so spacing lives in two numbers. No rule above
+   them either - the buttons tell the two apart, filled for an upgrade and
+   outlined for an item. */
+.mining-items { display: flex; flex-direction: column; gap: 10px; border-top: 0; padding-top: 4px; }
+.mining-panel .mining-items button { background: #fff6fa; border-color: #e3c3d1; color: #a85173; }
+.mining-panel .mining-items button:disabled { background: #f4eff1; border-color: #ece3e7; color: #b3a5ac; }
 .mining-items > small { margin: -4px 0 0; }
 .mining-items > small + small { margin-top: -6px; }
 /* Three panels to open, one block: a 20px gap each turned the foot of the
@@ -72,9 +76,6 @@
 /* The shard balance sits under the material one, so it reads as the second purse. */
 .mining-shards { margin-top: 2px; }
 .mining-shards strong { font-size: 22px; color: #8d5ec6; }
-.mining-sweep { margin-top: 20px; }
-.mining-panel .mining-sweep button { background: #6f4aa8; border-color: #6f4aa8; }
-.mining-panel .mining-sweep button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; }
 
 /* The event notice sits in the middle of the view, where the eye already is. */
 .mining-event { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 28px; border: 1px solid #ac80e680; border-radius: 16px; background: #221d2ae6; color: #e9dcff; font-size: 13px; text-align: center; pointer-events: none; animation: mining-event 6s both; }
