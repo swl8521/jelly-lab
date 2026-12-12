@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
@@ -38,9 +38,16 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
   // Where the view stands, so the flag underfoot is not offered as a trip.
   const here = spherePartition().keyOf({ x: facing.x, y: facing.y, z: facing.z });
   const afford = rocks >= TRAVEL_COST;
-  const travel = useCallback((key: string) => {
+  const travel = (key: string) => {
     if (onTravel && rocks >= TRAVEL_COST && key !== here) onTravel(key);
-  }, [onTravel, rocks, here]);
+  };
+  // The ball is built once and kept. What a tap on a flag should do changes
+  // with every render - the rocks in hand, the region underfoot - so the
+  // scene is handed a door rather than the handler itself. Without this the
+  // page's one-second tick rebuilt the globe and threw the view back to where
+  // it started, every second.
+  const tap = useRef(travel);
+  useEffect(() => { tap.current = travel; });
   // A flag in a region whose name is not open yet is read by its coordinates.
   const flagLabel = (key: string) => {
     if ((regions[key] ?? 0) >= REGION_NAME_COST) return regionName(key);
@@ -60,11 +67,11 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
     let scene: MoonMapScene | undefined;
     // Built on the next frame, once the panel has a size to fill.
     const start = requestAnimationFrame(() => {
-      try { scene = new MoonMapScene(host.current!, relief, regions, facing, flags, travel); }
+      try { scene = new MoonMapScene(host.current!, relief, regions, facing, flags, key => tap.current(key)); }
       catch { setFailed(true); }
     });
     return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [regions, flags, relief, facing, travel]);
+  }, [regions, flags, relief, facing]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="mineral-inventory moon-map" role="dialog" aria-modal="true" aria-labelledby="map-title"
