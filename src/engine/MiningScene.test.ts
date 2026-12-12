@@ -4,6 +4,10 @@ import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS, SWEEP_
 import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { eventAt } from "../shared/miningEvents";
+import { rockSites } from "../shared/mining";
+
+/** A real rare rock, so the scene reads its grade the way the page does. */
+const prizedSite = rockSites("17:0").find(site => site.specimen.rarity !== "common")!;
 import * as THREE from "three";
 
 // Exercise input handlers without creating a WebGL renderer or a browser window.
@@ -131,7 +135,7 @@ function bars(area: number) {
       group.add(fill); return { group, fill };
     }),
     camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
-    lastFrame: 0, hit: () => sites[0], press: null,
+    lastFrame: 0, hit: () => sites[0], press: null, pending: new Set<string>(), taken: new Set<string>(),
   });
   return { scene, sites };
 }
@@ -194,10 +198,12 @@ function sweeper(shards: number) {
   const manager = Object.create(MiningScene.prototype) as {
     useSweep: () => boolean; pops: unknown[];
     setRoom: (events: unknown[], taken: ReadonlySet<string>) => void;
-    events: unknown[]; taken: ReadonlySet<string>;
+    settle: (ids: readonly string[]) => void;
+    events: unknown[]; taken: ReadonlySet<string>; pending: Set<string>; sites: typeof sites;
   };
   Object.assign(manager, {
     blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
+    pending: new Set<string>(), taken: new Set<string>(), events: [],
     controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
     health: new MiningHealth(), hpShown: new Map(), pops: [], scene: new THREE.Scene(),
     mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
@@ -230,5 +236,23 @@ describe("what the room says", () => {
     expect(rebuild).toHaveBeenCalledTimes(1);
     expect(manager.events).toEqual([pile]);
     expect(manager.taken.has(sites[0].id)).toBe(true);
+  });
+
+  it("takes a rare rock out of the ground while the room is being asked", () => {
+    const { manager, collect } = sweeper(SWEEP_COST);
+    const rebuild = vi.fn();
+    Object.assign(manager, { rebuild, sites: [...manager.sites, prizedSite] });
+    // A press that empties a rare rock: it stops being drawn before the answer.
+    (manager as unknown as { hold: (ids: string[]) => void }).hold([prizedSite.id, manager.sites[0].id]);
+    expect(manager.pending.has(prizedSite.id)).toBe(true);
+    // A common rock is ours as it is picked up, so it never waits.
+    expect(manager.pending.has(manager.sites[0].id)).toBe(false);
+    manager.settle([prizedSite.id]);
+    expect(manager.pending.size).toBe(0);
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    // Nothing to settle is nothing to redraw.
+    manager.settle([prizedSite.id]);
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    expect(collect).not.toHaveBeenCalled();
   });
 });

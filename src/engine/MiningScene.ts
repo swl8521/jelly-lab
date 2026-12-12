@@ -8,8 +8,8 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, holdDuration, areaRadius, siteGap, sweepTargets, AREA_LIMIT_MAX, SWEEP_COST,
-  type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, holdDuration, areaRadius, isShared, siteGap, sweepTargets, AREA_LIMIT_MAX,
+  SWEEP_COST, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
@@ -52,6 +52,16 @@ export class MiningScene {
   /** What the room says: the piles standing, and the rare rocks already taken. */
   private events: RockEvent[] = [];
   private taken: ReadonlySet<string> = new Set();
+  /**
+   * Rocks taken out of the ground while the room is being asked for them.
+   *
+   * A common rock is ours the moment it is picked up, so the save already
+   * holds it by the time the Moon is rebuilt. A rare one waits on an answer,
+   * and a rock still standing is a rock that can be mined again - the user
+   * saw the same rare rock take a second beating. It goes now and comes back
+   * only if the answer is no.
+   */
+  private pending = new Set<string>();
 
   private getSave: () => MiningSave;
   private collect: (ids: string[], item?: boolean) => void;
@@ -134,6 +144,13 @@ export class MiningScene {
     this.rebuild();
   }
 
+  /** The room has answered for these: whatever it said, they stop waiting. */
+  settle(ids: readonly string[]) {
+    let moved = false;
+    for (const id of ids) moved = this.pending.delete(id) || moved;
+    if (moved) this.rebuild();
+  }
+
   setBlocked(blocked: boolean) { this.blocked = blocked; this.controls.enabled = !blocked; this.cancel(); }
 
   private rebuild() {
@@ -144,7 +161,7 @@ export class MiningScene {
     const harvested = new Set(this.getSave().harvested);
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
-      !harvested.has(site.id) && !this.taken.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
+      !harvested.has(site.id) && !this.taken.has(site.id) && !this.pending.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {
@@ -219,9 +236,15 @@ export class MiningScene {
     for (const target of depleted) this.popRock(target);
     const ids = depleted.map(target => target.id);
     this.health.forget(ids);
+    this.hold(ids);
     this.collect(ids);
     this.rebuild();
     return true;
+  }
+
+  /** Keeps a rare rock out of the ground until the room says whose it is. */
+  private hold(ids: readonly string[]) {
+    for (const id of ids) if (isShared(id)) this.pending.add(id);
   }
 
   private popRock(target: ReturnType<typeof rockSites>[number]) {
@@ -250,6 +273,7 @@ export class MiningScene {
     const ids = targets.map(target => target.id);
     this.health.forget(ids);
     for (const id of ids) this.hpShown.delete(id);
+    this.hold(ids);
     this.collect(ids, true);
     this.rebuild();
     return true;

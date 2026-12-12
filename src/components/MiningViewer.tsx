@@ -54,6 +54,7 @@ export default function MiningViewer() {
   const [piles, setPiles] = useState<RockEvent[]>([]);
   const [clock, setClock] = useState(() => Date.now());
   const [online, setOnline] = useState(true);
+  // When the last claim came back short, so the same notice can play twice.
   const [missed, setMissed] = useState(0);
 
   function persist(next: MiningSave) {
@@ -109,8 +110,9 @@ export default function MiningViewer() {
           if (!prized.length) return;
           void room.claim(prized).then(granted => {
             if (granted.length) award(granted, item === true && !charged);
-            const lost = prized.length - granted.length;
-            if (lost > 0) setMissed(lost);
+            // Answered either way: what was ours stays gone, the rest stands again.
+            manager?.settle(prized);
+            if (granted.length < prized.length) setMissed(Date.now());
           });
         }, (key, count, coords) => { setPlace({ key, count, ...coords }); setReady(true); },
           () => setError("지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요."));
@@ -219,7 +221,7 @@ export default function MiningViewer() {
       <span>주변 돌멩이 {place.count}개</span>
     </div>
     {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
-      희귀 표본 {missed}개는 다른 탐사자가 먼저 가져갔어요
+      희귀 획득에 실패하였습니다
     </div>}
     {!online && <p className="mining-offline" role="status">서버와 연결이 끊겼어요. 다시 이어질 때까지 희귀 이상 표본은 획득되지 않아요.</p>}
     {piles.length > 0 && <ul className="mining-piles" aria-label="출현한 희귀 무더기">
