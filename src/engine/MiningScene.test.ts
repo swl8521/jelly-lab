@@ -223,7 +223,8 @@ describe("sweep item", () => {
     const ready = sweeper(SWEEP_COST);
     expect(ready.manager.useSweep()).toBe(true);
     expect(ready.collect).toHaveBeenCalledWith(["near"], "shards");
-    expect(ready.manager.pops).toHaveLength(1);
+    // One rock broken, and a rock breaks into a handful of chips.
+    expect(ready.manager.pops.length).toBeGreaterThan(1);
   });
 });
 

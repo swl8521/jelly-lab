@@ -15,6 +15,14 @@ import { type RockEvent } from "../shared/miningEvents";
 
 /** How many of a sweep's rocks fly up; the rest simply go. */
 const SWEEP_POPS = 48;
+/** A rock does not vanish: it bursts into this many chips. */
+const CHIPS_PER_ROCK = 7;
+/** How many chips can be in the air at once, over every rock breaking. */
+const CHIP_POOL = 420;
+/** How long one chip lives, in milliseconds. */
+const CHIP_LIFE = 620;
+/** How hard a chip falls back, in units a second squared. */
+const CHIP_FALL = 9;
 
 /** How a sweep was paid for: shards, a rock ticket, or not a sweep at all. */
 export type Payment = "shards" | "rocks" | false;
@@ -70,7 +78,18 @@ export class MiningScene {
   private lastFrame = 0;
   private blocked = false;
   private disposed = false;
-  private pops: { mesh: THREE.Mesh; started: number; origin: THREE.Vector3; up: THREE.Vector3 }[] = [];
+  /**
+   * The chips a broken rock throws.
+   *
+   * A rock used to rise whole and shrink, which read as a balloon rather than
+   * stone giving way. Now it bursts: a handful of pieces fly out, fall back
+   * under the ground's own normal, and shrink away. All of them live in one
+   * instanced mesh, because a sweep can break forty-eight rocks at once.
+   */
+  private pops: { born: number; origin: THREE.Vector3; fly: THREE.Vector3; up: THREE.Vector3;
+    size: number; turn: THREE.Vector3; colour: THREE.Color }[] = [];
+  private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
+  private chipMesh: THREE.InstancedMesh;
 
   /** What the room says: the piles standing, and the rare rocks already taken. */
   private events: RockEvent[] = [];
@@ -155,6 +174,12 @@ export class MiningScene {
     };
     rock.material.customProgramCacheKey = () => "mining-body-shine-v1";
     this.scene.add(this.mesh);
+    this.chipMesh = new THREE.InstancedMesh(this.chipShape,
+      new THREE.MeshStandardMaterial({ roughness: 1 }), CHIP_POOL);
+    this.chipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.chipMesh.frustumCulled = false;
+    this.chipMesh.count = 0;
+    this.scene.add(this.chipMesh);
     for (let bar = 0; bar < AREA_LIMIT_MAX; bar++) {
       const group = new THREE.Group();
       // A material each, so one bar can fade out while the others stay.
@@ -380,15 +405,52 @@ export class MiningScene {
 
   private popRock(target: ReturnType<typeof rockSites>[number]) {
     const appearance = specimenAppearance(target.specimen);
-    const material = (this.mesh.material as THREE.MeshStandardMaterial).clone();
-    material.color.set(appearance.color);
-    const pop = new THREE.Mesh(this.mesh.geometry, material);
-    const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z);
-    pop.position.copy(up).multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z));
-    pop.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-    pop.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(target.size);
-    this.scene.add(pop);
-    this.pops.push({ mesh: pop, started: performance.now(), origin: pop.position.clone(), up });
+    const colour = new THREE.Color(appearance.color);
+    const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z).normalize();
+    const origin = up.clone().multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z) + 0.1);
+    // Two directions along the ground to throw the pieces across.
+    const east = new THREE.Vector3(0, 1, 0).cross(up);
+    if (east.lengthSq() < 1e-6) east.set(1, 0, 0);
+    east.normalize();
+    const north = up.clone().cross(east).normalize();
+    const born = performance.now();
+    if (this.pops.length + CHIPS_PER_ROCK > CHIP_POOL) this.pops.splice(0, CHIPS_PER_ROCK);
+    for (let chip = 0; chip < CHIPS_PER_ROCK; chip++) {
+      const round = (chip / CHIPS_PER_ROCK) * Math.PI * 2 + Math.random();
+      const out = 0.9 + Math.random() * 1.5;
+      this.pops.push({
+        born, origin,
+        fly: up.clone().multiplyScalar(1.5 + Math.random() * 1.8)
+          .addScaledVector(east, Math.cos(round) * out).addScaledVector(north, Math.sin(round) * out),
+        up,
+        size: target.size * (0.5 + Math.random() * 0.8),
+        turn: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(14),
+        // Pieces of the same rock, a shade apart so the burst is not one blob.
+        colour: colour.clone().multiplyScalar(0.8 + Math.random() * 0.4),
+      });
+    }
+  }
+
+  /** Flies every chip on, and drops the ones whose moment is over. */
+  private updateChips(now: number) {
+    this.pops = this.pops.filter(chip => now - chip.born < CHIP_LIFE);
+    const spot = new THREE.Object3D();
+    this.pops.forEach((chip, index) => {
+      const age = (now - chip.born) / 1000;
+      const life = (now - chip.born) / CHIP_LIFE;
+      spot.position.copy(chip.origin)
+        .addScaledVector(chip.fly, age)
+        .addScaledVector(chip.up, -0.5 * CHIP_FALL * age * age);
+      spot.rotation.set(chip.turn.x * age, chip.turn.y * age, chip.turn.z * age);
+      // Whole for most of its life, then gone in the last third.
+      spot.scale.setScalar(chip.size * Math.min(1, (1 - life) * 3));
+      spot.updateMatrix();
+      this.chipMesh.setMatrixAt(index, spot.matrix);
+      this.chipMesh.setColorAt(index, chip.colour);
+    });
+    this.chipMesh.count = this.pops.length;
+    this.chipMesh.instanceMatrix.needsUpdate = true;
+    if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true;
   }
 
   /**
@@ -515,13 +577,7 @@ export class MiningScene {
         this.report(spherePartition().keyOf(focus), this.sites.length, coords);
       }
       this.tickHarvest(performance.now());
-      this.pops = this.pops.filter(pop => {
-        const age = (performance.now() - pop.started) / 450;
-        if (age >= 1) { this.scene.remove(pop.mesh); (pop.mesh.material as THREE.Material).dispose(); return false; }
-        pop.mesh.position.copy(pop.origin).addScaledVector(pop.up, age * 1.4);
-        pop.mesh.scale.setScalar((1 - age) * 1.1);
-        return true;
-      });
+      this.updateChips(performance.now());
       this.updateHP(performance.now());
       this.shineTime.value = performance.now() / 1000;
       this.renderer.render(this.scene, this.camera);
@@ -540,7 +596,7 @@ export class MiningScene {
     this.hpShape.back.dispose(); this.hpShape.fill.dispose();
     this.hpPaint.back.dispose();
     this.hpBars.forEach(bar => { bar.paint.back.dispose(); bar.paint.fill.dispose(); });
-    this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());
+    this.chipShape.dispose(); (this.chipMesh.material as THREE.Material).dispose(); this.chipMesh.dispose();
     this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();
     this.renderer.dispose(); canvas.remove();
