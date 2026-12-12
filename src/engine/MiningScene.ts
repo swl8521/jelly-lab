@@ -19,6 +19,20 @@ const SWEEP_POPS = 48;
 /** How a sweep was paid for: shards, a rock ticket, or not a sweep at all. */
 export type Payment = "shards" | "rocks" | false;
 
+/** A rounded strip: a rectangle with half-circle ends, drawn flat. */
+function pill(width: number, height: number) {
+  const round = height / 2;
+  const reach = Math.max(0.0001, width / 2 - round);
+  const shape = new THREE.Shape();
+  shape.absarc(reach, 0, round, -Math.PI / 2, Math.PI / 2, false);
+  shape.absarc(-reach, 0, round, Math.PI / 2, Math.PI * 1.5, false);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape, 10);
+}
+/** The bar's colour while the rock is whole, and as it gives way. */
+const HP_FULL = new THREE.Color(0xf2dcc0);
+const HP_LOW = new THREE.Color(0xef8f72);
+
 export class MiningScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1200);
@@ -41,10 +55,16 @@ export class MiningScene {
   private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
     target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
   private health = new MiningHealth();
-  private hpShape = { back: new THREE.PlaneGeometry(1.4, 0.14), fill: new THREE.PlaneGeometry(1.3, 0.08) };
-  private hpPaint = { back: new THREE.MeshBasicMaterial({ color: 0x28242d, depthTest: false }),
-    fill: new THREE.MeshBasicMaterial({ color: 0xe9c8a1, depthTest: false }) };
-  private hpBars: { group: THREE.Group; fill: THREE.Mesh }[] = [];
+  /**
+   * The bar over a rock being mined: two rounded strips, the lower one a
+   * shadow of the upper. Slim and translucent, because it sits on top of the
+   * ground and there can be nine of them at once - a solid black box with a
+   * beige block in it read as a toolbar, not as a rock giving way.
+   */
+  private hpShape = { back: pill(1.05, 0.1), fill: pill(0.93, 0.054) };
+  private hpPaint = { back: new THREE.MeshBasicMaterial({ color: 0x120f16, transparent: true, opacity: .42, depthTest: false }) };
+  private hpBars: { group: THREE.Group; back: THREE.Mesh; fill: THREE.Mesh;
+    paint: { back: THREE.MeshBasicMaterial; fill: THREE.MeshBasicMaterial } }[] = [];
   /** One entry per rock damaged recently, so range mining shows every bar it drains. */
   private hpShown = new Map<string, { site: ReturnType<typeof rockSites>[number]; hp: number; shown: number; until: number }>();
   private lastFrame = 0;
@@ -137,11 +157,16 @@ export class MiningScene {
     this.scene.add(this.mesh);
     for (let bar = 0; bar < AREA_LIMIT_MAX; bar++) {
       const group = new THREE.Group();
-      const back = new THREE.Mesh(this.hpShape.back, this.hpPaint.back);
-      const fill = new THREE.Mesh(this.hpShape.fill, this.hpPaint.fill);
+      // A material each, so one bar can fade out while the others stay.
+      const paint = {
+        back: this.hpPaint.back.clone(),
+        fill: new THREE.MeshBasicMaterial({ color: 0xf0cfa8, transparent: true, depthTest: false }),
+      };
+      const back = new THREE.Mesh(this.hpShape.back, paint.back);
+      const fill = new THREE.Mesh(this.hpShape.fill, paint.fill);
       back.renderOrder = 10; fill.renderOrder = 11; fill.position.z = 0.001;
       group.add(back, fill); group.visible = false;
-      this.hpBars.push({ group, fill }); this.scene.add(group);
+      this.hpBars.push({ group, back, fill, paint }); this.scene.add(group);
     }
     const canvas = this.renderer.domElement;
     canvas.style.touchAction = "none";
@@ -452,8 +477,15 @@ export class MiningScene {
       shown.shown += (shown.hp - shown.shown) * (1 - Math.exp(-elapsed / 65));
       const bar = this.hpBars[index];
       bar.group.visible = true;
-      bar.fill.scale.x = Math.max(0.001, shown.shown);
-      bar.fill.position.x = -0.65 + 0.65 * shown.shown;
+      const left = Math.max(0.001, shown.shown);
+      bar.fill.scale.x = left;
+      bar.fill.position.x = -0.465 + 0.465 * left;
+      // Warm sand while the rock is whole, going to a hot rose as it gives way.
+      bar.paint.fill.color.copy(HP_FULL).lerp(HP_LOW, 1 - Math.min(1, left));
+      // The last third of a second is a fade, not a disappearance.
+      const going = Math.min(1, Math.max(0, (shown.until - now) / 320));
+      bar.paint.fill.opacity = going;
+      bar.paint.back.opacity = .42 * going;
       const d = shown.site.direction;
       bar.group.position.set(d.x, d.y, d.z).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) + 1.1);
       bar.group.quaternion.copy(this.camera.quaternion);
@@ -506,7 +538,8 @@ export class MiningScene {
     this.flagShape.pole.dispose(); this.flagShape.cloth.dispose();
     this.flagPaint.pole.dispose(); this.flagPaint.cloth.dispose();
     this.hpShape.back.dispose(); this.hpShape.fill.dispose();
-    this.hpPaint.back.dispose(); this.hpPaint.fill.dispose();
+    this.hpPaint.back.dispose();
+    this.hpBars.forEach(bar => { bar.paint.back.dispose(); bar.paint.fill.dispose(); });
     this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());
     this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();

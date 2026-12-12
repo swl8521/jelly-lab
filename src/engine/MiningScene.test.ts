@@ -123,7 +123,8 @@ function bars(area: number) {
   }));
   const scene = Object.create(MiningScene.prototype) as {
     hpShown: Map<string, { hp: number; shown: number; until: number }>;
-    hpBars: { group: THREE.Group; fill: THREE.Mesh }[];
+    hpBars: { group: THREE.Group; fill: THREE.Mesh;
+      paint: { back: THREE.MeshBasicMaterial; fill: THREE.MeshBasicMaterial } }[];
     press: { held: boolean; anchor: { x: number; y: number; z: number } | null } | null;
     damageAt: (x: number, y: number, amount: number) => boolean;
     updateHP: (now: number) => void;
@@ -132,7 +133,8 @@ function bars(area: number) {
     sites, getSave: () => save, health: new MiningHealth(), hpShown: new Map(),
     hpBars: Array.from({ length: areaLimit(AREA_TIERS.length) }, () => {
       const group = new THREE.Group(); const fill = new THREE.Mesh();
-      group.add(fill); return { group, fill };
+      const paint = { back: new THREE.MeshBasicMaterial(), fill: new THREE.MeshBasicMaterial() };
+      group.add(fill); return { group, fill, paint };
     }),
     camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
     lastFrame: 0, hit: () => sites[0], press: null, pending: new Set<string>(), taken: new Set<string>(),

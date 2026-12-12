@@ -311,7 +311,7 @@ const KO: MiningTexts = {
   countryEyebrow: "달의 자원은 국가끼리 경쟁합니다",
   countryAsk: "어느 국가로 채굴할까요?",
   countryChange: "국가 변경",
-  countryAskNote: "희귀 이상 표본을 캘 때마다 고른 국가의 점수가 올라갑니다. 나중에 바꿀 수 있어요.",
+  countryAskNote: "나중에 바꿀 수 있어요.",
   countryChangeNote: country => `지금은 ${country}입니다. 바꿔도 이미 올린 점수는 그 국가에 남습니다.`,
   countrySearch: "국가 검색 (한국어 · English · KR)",
   countryList: "국가 목록",
@@ -367,8 +367,8 @@ const KO: MiningTexts = {
   noFinds: "아직 전설이 나온 적 없어요.",
   ago: minutes => minutes < 1 ? "방금"
     : minutes < 60 ? `${ko(minutes)}분 전`
-    : minutes < 24 * 60 ? `${ko(Math.floor(minutes / 60))}시간 전`
-    : `${ko(Math.floor(minutes / (24 * 60)))}일 전`,
+      : minutes < 24 * 60 ? `${ko(Math.floor(minutes / 60))}시간 전`
+        : `${ko(Math.floor(minutes / (24 * 60)))}일 전`,
 };
 
 const EN: MiningTexts = {
@@ -495,7 +495,7 @@ const EN: MiningTexts = {
   countryEyebrow: "The Moon's rare rocks are a contest between countries",
   countryAsk: "Which country do you mine for?",
   countryChange: "Change country",
-  countryAskNote: "Every rare specimen you claim scores for the country you pick. You can change it later.",
+  countryAskNote: "You can change it later.",
   countryChangeNote: country => `You mine for ${country}. Changing it leaves the points you have earned where they are.`,
   countrySearch: "Search countries (English · 한국어 · KR)",
   countryList: "Countries",
@@ -551,8 +551,8 @@ const EN: MiningTexts = {
   noFinds: "No legendary rock has been found yet.",
   ago: minutes => minutes < 1 ? "just now"
     : minutes < 60 ? `${en(minutes)}m ago`
-    : minutes < 24 * 60 ? `${en(Math.floor(minutes / 60))}h ago`
-    : `${en(Math.floor(minutes / (24 * 60)))}d ago`,
+      : minutes < 24 * 60 ? `${en(Math.floor(minutes / 60))}h ago`
+        : `${en(Math.floor(minutes / (24 * 60)))}d ago`,
 };
 
 /** What the page says, in the language it is speaking. */
