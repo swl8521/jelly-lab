@@ -297,6 +297,18 @@ export function countryLabel(country: Country, lang: Lang): string {
   return lang === "en" ? country.english : country.name;
 }
 
+/**
+ * Where the country's flag drawing is served from.
+ *
+ * `scripts/copy-flags.mjs` puts the drawings there before the site is built,
+ * so a code the package has no flag for simply gets no picture - which is why
+ * every caller keeps the two letters underneath as what is read instead.
+ */
+export function flagUrl(code: unknown): string {
+  return typeof code === "string" && /^[A-Za-z]{2}$/.test(code)
+    ? `/flags/${code.toLowerCase()}.svg` : "";
+}
+
 /** What to show for a code, so an unknown one still reads as something. */
 export function countryName(code: unknown, lang: Lang = "ko"): string {
   const country = countryOf(code);

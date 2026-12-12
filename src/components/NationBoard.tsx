@@ -31,6 +31,7 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
+  const sheet = useDragScroll<HTMLElement>();
   const list = useDragScroll<HTMLOListElement>();
   const { mine, board, last, finds } = nations;
   const rank = rankOf(board, mine);
@@ -46,7 +47,7 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
   return <div className="inventory-backdrop" onPointerDown={event => {
     if (event.target === event.currentTarget) onClose();
   }}>
-    <section className="mineral-inventory nation-board" role="dialog" aria-modal="true" aria-labelledby="board-title">
+    <section ref={sheet} className="mineral-inventory nation-board drag-scroll" role="dialog" aria-modal="true" aria-labelledby="board-title">
       <header className="inventory-heading">
         <div><p className="inventory-eyebrow">{text.boardEyebrow}</p><h2 id="board-title">{text.boardTitle}</h2></div>
         <button ref={close} onClick={onClose} aria-label={text.boardClose}><CloseIcon /></button>

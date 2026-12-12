@@ -112,7 +112,6 @@ export interface MiningTexts {
   detectorCount(rare: number, hero: number, legendary: number): string;
   detectorNone: string;
   mapPull: string;
-  flagMark: string;
   itemsReady(count: number): string;
   tabMine: string;
   tabMore: string;
@@ -296,7 +295,6 @@ const KO: MiningTexts = {
     `이 구역에 희귀 ${ko(rare)} · 영웅 ${ko(hero)} · 전설 ${ko(legendary)}`,
   detectorNone: "이 구역에 희귀 이상이 남아 있지 않아요.",
   mapPull: "뽑기",
-  flagMark: "깃발",
   itemsReady: count => `쓸 수 있는 소모품 ${ko(count)}가지`,
   tabMine: "채집·소모품",
   tabMore: "정보·설정",
@@ -480,7 +478,6 @@ const EN: MiningTexts = {
     `Here: ${en(rare)} rare · ${en(hero)} hero · ${en(legendary)} legendary`,
   detectorNone: "Nothing prized is left standing here.",
   mapPull: "Pull",
-  flagMark: "Flag",
   itemsReady: count => `${en(count)} item${count === 1 ? "" : "s"} you can buy`,
   tabMine: "Mining",
   tabMore: "More",

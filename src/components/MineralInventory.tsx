@@ -2,9 +2,11 @@ import { useEffect, useRef } from "react";
 import { LUNAR_MINERALS, type MineralInventory as Inventory } from "../shared/lunarMinerals";
 import { MineralIcon } from "./MineralIcon";
 import { CloseIcon } from "./CloseIcon";
+import { useDragScroll } from "./useDragScroll";
 import "./inventory.css";
 
 export function MineralInventory({ inventory, onClose }: { inventory: Inventory; onClose: () => void }) {
+  const sheet = useDragScroll<HTMLElement>();
   const close = useRef<HTMLButtonElement>(null);
   const items = LUNAR_MINERALS.filter((mineral) => (inventory[mineral.id] ?? 0) > 0);
   const total = items.reduce((sum, mineral) => sum + (inventory[mineral.id] ?? 0), 0);
@@ -18,7 +20,7 @@ export function MineralInventory({ inventory, onClose }: { inventory: Inventory;
   return <div className="inventory-backdrop" onPointerDown={(event) => {
     if (event.target === event.currentTarget) onClose();
   }}>
-    <section className="mineral-inventory" role="dialog" aria-modal="true" aria-labelledby="inventory-title"
+    <section ref={sheet} className="mineral-inventory drag-scroll" role="dialog" aria-modal="true" aria-labelledby="inventory-title"
       onKeyDown={(event) => {
         if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); }
       }}>

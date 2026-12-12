@@ -9,6 +9,7 @@ import { MOST_FLAGS, TRAVEL_COST } from "../shared/mining";
 import { spherePartition } from "../shared/partition";
 import { eastWest, latLonOf, northSouth } from "../world/moon";
 import { miningTexts } from "../shared/miningTexts";
+import { flagUrl } from "../shared/countries";
 import type { Lang } from "../shared/language";
 import type { Heights } from "../world/moonHeight";
 import "./inventory.css";
@@ -17,10 +18,11 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, onTravel, onPull, onClose }: {
+export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief, facing, lang, onTravel, onPull, onClose }: {
   regions: Record<string, number>;
   flags?: string[];
   rocks?: number;
+  country?: string | null;
   relief: Heights | null;
   facing: THREE.Vector3;
   lang: Lang;
@@ -30,7 +32,9 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  const sheet = useDragScroll<HTMLElement>();
   const list = useDragScroll<HTMLUListElement>();
+  const flagList = useDragScroll<HTMLUListElement>();
   const [failed, setFailed] = useState(false);
   const text = miningTexts(lang);
   const named = earnedRegions(regions);
@@ -67,7 +71,7 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
   }, [regions, relief, facing]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="mineral-inventory moon-map" role="dialog" aria-modal="true" aria-labelledby="map-title"
+    <section ref={sheet} className="mineral-inventory moon-map drag-scroll" role="dialog" aria-modal="true" aria-labelledby="map-title"
       onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); close.current?.focus(); } }}>
       <header className="inventory-heading">
         <div><p className="inventory-eyebrow">{text.mapEyebrow}</p><h2 id="map-title">{text.mapTitle}</h2></div>
@@ -93,9 +97,11 @@ export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, 
           <span>{afford ? text.itemCost(TRAVEL_COST) : text.mapTravelShort(TRAVEL_COST - rocks)}</span>
         </div>
         <p className="moon-map-note">{flags.length ? text.mapFlagsNote(TRAVEL_COST) : text.mapNoFlags}</p>
-        {flags.length > 0 && <ul className="moon-map-list">
+        {flags.length > 0 && <ul ref={flagList} className="moon-map-list drag-scroll">
           {flags.map(key => <li key={key}>
-            <span>{flagLabel(key)}</span>
+            <span className="moon-map-flag-name">
+              {country && <img className="moon-map-flag-face" src={flagUrl(country)} alt="" />}
+              {flagLabel(key)}</span>
             <span className="moon-map-flag-acts">
               {key === here ? <small>{text.mapHere}</small>
                 : <button disabled={!afford} onClick={() => travel(key)}>{text.mapTravel}</button>}

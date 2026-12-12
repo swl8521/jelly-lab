@@ -156,6 +156,10 @@ npm run dev
 650px 이하에서는 패널을 기본으로 숨깁니다. 상단 `채집 패널 열기`/`패널 접기` 버튼으로 전환합니다.
 지도 출처는 화면 하단에 유지합니다. 개발 서버는 자동으로 실행하지 않습니다.
 
+국기 그림은 [flag-icons](https://github.com/lipis/flag-icons)(MIT) 패키지에서 가져옵니다.
+`npm run dev`와 `npm run build` 앞에서 `scripts/copy-flags.mjs`가 필요한 249개만
+`public/flags/`로 복사하므로, `npm install` 뒤에는 따로 할 일이 없습니다.
+
 ## 현재 점검 사항
 
 2026-12-02 재점검에서 찾은 정착 후 찰흙 전환과 삭제·재추가 캐시 결함을 수정했습니다.

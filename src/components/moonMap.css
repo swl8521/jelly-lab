@@ -16,3 +16,7 @@
 .moon-map-flags button:disabled { background: #e6dce0; color: #a2949a; cursor: default; }
 .moon-map-flag-acts { display: flex; align-items: center; gap: 8px; }
 .moon-map-flags button.is-quiet { background: transparent; border: 1px solid #e0cdd6; color: #9b8793; }
+
+/* The flag rows wear the player's own flag, the same one the poles fly. */
+.moon-map-flag-name { display: inline-flex; align-items: center; gap: 7px; }
+.moon-map-flag-face { width: 18px; height: 13px; border-radius: 2px; box-shadow: 0 0 0 1px #00000026; }

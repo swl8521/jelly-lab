@@ -31,6 +31,7 @@ export function CountryPicker({ current, lang, onPick, onLang, onClose, failed }
   failed?: boolean;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const sheet = useDragScroll<HTMLElement>();
   const list = useDragScroll<HTMLUListElement>();
   const [query, setQuery] = useState("");
   const text = miningTexts(lang);
@@ -45,7 +46,7 @@ export function CountryPicker({ current, lang, onPick, onLang, onClose, failed }
   return <div className="inventory-backdrop" onPointerDown={event => {
     if (onClose && event.target === event.currentTarget) onClose();
   }}>
-    <section className="mineral-inventory country-picker" role="dialog" aria-modal="true" aria-labelledby="country-title">
+    <section ref={sheet} className="mineral-inventory country-picker drag-scroll" role="dialog" aria-modal="true" aria-labelledby="country-title">
       <header className="inventory-heading">
         <div>
           <p className="inventory-eyebrow">{text.countryEyebrow}</p>

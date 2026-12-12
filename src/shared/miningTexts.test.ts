@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { miningTexts } from "./miningTexts";
 import { LANGS } from "./language";
 import { kindAbout, kindName, rarityName, ROCK_KINDS, ROCK_RARITIES } from "./rockCatalog";
-import { countryName, countryLabel, countryOf, searchCountries } from "./countries";
+import { countryName, countryLabel, countryOf, flagUrl, searchCountries } from "./countries";
 
 const KO = miningTexts("ko");
 const EN = miningTexts("en");
@@ -76,4 +76,12 @@ describe("naming the rocks and the countries", () => {
     expect(searchCountries("", "ko")[0].name.localeCompare(searchCountries("", "ko")[1].name, "ko"))
       .toBeLessThan(0);
   });
+});
+
+it("points at the drawing of a country's flag", () => {
+  // The drawings are copied into public/flags/ before the site is built.
+  expect(flagUrl("KR")).toBe("/flags/kr.svg");
+  expect(flagUrl("kr")).toBe(flagUrl("KR"));
+  expect(flagUrl("K1")).toBe("");
+  expect(flagUrl(null)).toBe("");
 });

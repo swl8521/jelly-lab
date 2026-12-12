@@ -8,6 +8,7 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
+import { flagUrl } from "../shared/countries";
 import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets, setReach, ITEMS,
   AREA_LIMIT_MAX, SWEEP_COST, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
@@ -36,6 +37,38 @@ function pill(width: number, height: number) {
   shape.absarc(-reach, 0, round, Math.PI / 2, Math.PI * 1.5, false);
   shape.closePath();
   return new THREE.ShapeGeometry(shape, 10);
+}
+/**
+ * The country's flag on a small canvas, for the cloth of a pole.
+ *
+ * The real drawing is an SVG the page fetches, so the two letters of the code
+ * are painted first and the drawing replaces them once it has arrived. A code
+ * the flag set does not carry keeps the letters.
+ */
+function flagTexture(code: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 192;
+  const paint = canvas.getContext("2d")!;
+  paint.fillStyle = "#f4f7fb";
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.textAlign = "center";
+  paint.textBaseline = "middle";
+  paint.font = "bold 96px system-ui, sans-serif";
+  paint.fillStyle = "#2b2f3a";
+  paint.fillText(code.toUpperCase(), canvas.width / 2, canvas.height / 2 + 2);
+  const face = new THREE.CanvasTexture(canvas);
+  face.colorSpace = THREE.SRGBColorSpace;
+  const source = flagUrl(code);
+  if (source && typeof Image !== "undefined") {
+    const drawing = new Image();
+    drawing.onload = () => {
+      paint.clearRect(0, 0, canvas.width, canvas.height);
+      paint.drawImage(drawing, 0, 0, canvas.width, canvas.height);
+      face.needsUpdate = true;
+    };
+    drawing.src = source;
+  }
+  return face;
 }
 /** The bar's colour while the rock is whole, and as it gives way. */
 const HP_FULL = new THREE.Color(0xf2dcc0);
@@ -122,6 +155,9 @@ export class MiningScene {
     pole: new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: .7 }),
     cloth: new THREE.MeshBasicMaterial({ color: 0x55c8ff }),
   };
+  /** The country's flag, drawn once onto a canvas and worn by every pole. */
+  private flagFace: THREE.CanvasTexture | null = null;
+  private flagCountry: string | null = null;
 
   private getSave: () => MiningSave;
   private collect: (ids: string[], pay?: Payment) => void;
@@ -326,6 +362,24 @@ export class MiningScene {
       this.ground.setNameFilter(place => visible.has(place.name), visible.has(currentName) ? currentName : null);
     }
     this.report(key, this.sites.length, latLonOf(focus.x, focus.y, focus.z));
+  }
+
+  /**
+   * Whose flag the poles fly.
+   *
+   * The country is the player's own choice, and a pole with their flag on it
+   * says "mine" at a glance. The drawing arrives a moment after the pole does
+   * - the cloth wears the code's two letters until then, and keeps them for a
+   * country the flag set has no picture for.
+   */
+  setCountry(code: string | null) {
+    if (code === this.flagCountry) return;
+    this.flagCountry = code;
+    this.flagFace?.dispose();
+    this.flagFace = code ? flagTexture(code) : null;
+    this.flagPaint.cloth.map = this.flagFace;
+    this.flagPaint.cloth.color.set(this.flagFace ? 0xffffff : 0x55c8ff);
+    this.flagPaint.cloth.needsUpdate = true;
   }
 
   /** Stands a pole on every flagged region near the view, and clears the rest. */
@@ -593,6 +647,7 @@ export class MiningScene {
     this.flagGroup.clear();
     this.flagShape.pole.dispose(); this.flagShape.cloth.dispose();
     this.flagPaint.pole.dispose(); this.flagPaint.cloth.dispose();
+    this.flagFace?.dispose();
     this.hpShape.back.dispose(); this.hpShape.fill.dispose();
     this.hpPaint.back.dispose();
     this.hpBars.forEach(bar => { bar.paint.back.dispose(); bar.paint.fill.dispose(); });

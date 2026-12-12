@@ -31,7 +31,10 @@
 /* The corner holds the place and any standing pile in one column, so a box
    that grows a line pushes the next one along instead of sitting on it. */
 .mining-corner { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100% - 48px); }
-.mining-location { display: flex; gap: 16px; color: #eee6e4; font-size: 11px; padding: 12px 16px; background: #14151ab3; border: 1px solid #ffffff20; border-radius: 30px; }
+/* One line, always: the pill reads as a single strip of where you are, so the
+   coordinates and the region are kept from wrapping onto a second row. */
+.mining-location { display: flex; align-items: center; flex-wrap: nowrap; white-space: nowrap; gap: 10px; color: #eee6e4; font-size: 11px; padding: 10px 16px; background: #14151ab3; border: 1px solid #ffffff20; border-radius: 30px; }
+.mining-location > span + span::before { content: "·"; margin-right: 10px; color: #ffffff59; }
 .mining-help { position: absolute; bottom: 35px; left: 50%; transform: translateX(-50%); display: flex; justify-content: center; gap: 18px; width: max-content; max-width: calc(100% - 24px); flex-wrap: wrap; border-radius: 14px; padding: 12px 20px; background: #16171cc9; color: #eee6e4; font-size: 11px; pointer-events: none; }
 .mining-credit { position: absolute; bottom: 5px; right: 12px; margin: 0; color: #c4c1c3; font-size: 9px; pointer-events: none; }
 .mining-help-mobile { display: none; }
@@ -39,7 +42,7 @@
 .mining-gain { position: absolute; top: 43%; left: 55%; pointer-events: none; color: #fff5e0; text-shadow: 0 2px 8px #000; font-size: 19px; animation: mining-gain .75s ease-out both; }
 @keyframes mining-gain { from { transform: translateY(10px); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mining-gain { animation-duration: .01s; } }
-@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 22px; right: 12px; max-width: calc(100% - 24px); } .mining-location { gap: 8px; padding: 8px 12px; font-size: 10px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } .mining-balance strong { font-size: 28px; } }
+@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 22px; right: 12px; max-width: calc(100% - 24px); } .mining-location { gap: 7px; padding: 7px 11px; font-size: 10px; } .mining-location > span + span::before { margin-right: 7px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } .mining-balance strong { font-size: 28px; } }
 @media (max-width: 650px) {
   .mining-help-desktop { display: none; }
   .mining-help-mobile { display: flex; }
@@ -59,9 +62,9 @@
 
 .mining-area-upgrade { margin-top: 20px; }
 
-.mining-location { flex-wrap: wrap; max-width: calc(100% - 24px); }
+.mining-location { max-width: calc(100% - 24px); }
 @media(max-width: 650px) {
-  .mining-location { flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; }
+  .mining-location { pointer-events: none; }
 }
 
 /* The shard balance sits under the material one, so it reads as the second purse. */
@@ -95,7 +98,6 @@
 /* A line at the top of the panel, down to the items it counts. */
 .mining-items-hint { display: block; width: 100%; margin-top: 10px; padding: 8px 12px; border: 1px dashed #d8c3cd; border-radius: 10px; background: #fdf4f8; color: #a3697f; font-size: 11px; cursor: pointer; }
 /* The flag standing in the region underfoot. */
-.mining-flag-here { color: #7ad7ff; }
 /* The panel has two faces: what rocks are spent on, and everything else. */
 .mining-tabs { display: flex; gap: 6px; margin: 14px 0 4px; }
 .mining-tabs button { flex: 1; padding: 9px 10px; border: 1px solid #e6dce0; border-radius: 10px; background: #fff; color: #9b8793; font: inherit; font-size: 12px; cursor: pointer; }

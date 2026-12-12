@@ -1,7 +1,10 @@
 import { useEffect, useRef } from "react";
 
-/** Anything that handles its own press: a drag must not steal these. */
-const HANDLES = "button, a, input, select, textarea";
+/**
+ * Anything that handles its own press: a drag must not steal these. A canvas
+ * is in the list because the Moon in the map panel is turned by dragging it.
+ */
+const HANDLES = "button, a, input, select, textarea, canvas";
 /** Pixels before a press becomes a drag, so a plain click still works. */
 const SLOP = 3;
 
@@ -28,6 +31,10 @@ export function useDragScroll<T extends HTMLElement>() {
     const down = (event: PointerEvent) => {
       if (pointer !== null || event.pointerType !== "mouse" || event.button !== 0) return;
       if (!(event.target instanceof Element) || event.target.closest(HANDLES)) return;
+      // A panel can hold a list that drags itself. The press belongs to the
+      // innermost one, so an outer box lets it go rather than scrolling too.
+      const inner = event.target.closest(".drag-scroll");
+      if (inner && inner !== element) return;
       pointer = event.pointerId; lastY = event.clientY; dragging = false;
     };
     const move = (event: PointerEvent) => {

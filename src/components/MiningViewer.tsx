@@ -283,6 +283,8 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
+  // The poles fly the country this browser mines for.
+  useEffect(() => { scene.current?.setCountry(nations.mine); }, [nations.mine]);
   // The scene only needs to know whether the detector is lit.
   useEffect(() => {
     const lit = detecting(save, clock);
@@ -353,119 +355,117 @@ export default function MiningViewer() {
         <button role="tab" aria-selected={tab === "more"} onClick={() => setTab("more")}>{text.tabMore}</button>
       </div>
       {tab === "mine" && <>
-      <div className="mining-balance"><span>{text.plainRocks}</span>
-        <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
-      <div className="mining-balance mining-shards"><span>{text.shards}</span>
-        <strong>{save.shards.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
-      <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
-      {affordable > 0 && <button className="mining-items-hint"
-        onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-        {text.itemsReady(affordable)}
-      </button>}
-      <div className="mining-upgrade">
-        <span className="mining-tag">{save.hold
-          ? text.holdLevel(save.hold, HOLD_TIERS.length, holdDuration(save.hold) / 1000)
-          : text.holdFirst}</span>
-        <h2>{text.holdTitle}</h2>
-        <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
-          {!holdNext ? text.holdTop(holdDuration(save.hold) / 1000)
-            : save.hold ? text.holdShorten(holdNext.cost, holdNext.duration / 1000)
-              : text.holdBuy(holdNext.cost)}
-        </button>
-        {holdNext && <small>{save.rocks < holdNext.cost ? text.shortfall(holdNext.cost - save.rocks)
-          : save.hold ? text.holdReady : text.holdFirstHint}</small>}
-      </div>
-      <div className="mining-upgrade mining-area-upgrade">
-        <span className="mining-tag">{save.area
-          ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area) + setReach(save))
-          : text.areaFirst}</span>
-        <h2>{text.areaTitle}</h2>
-        <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
-          {!areaNext ? text.areaTop(areaLimit(save.area) + setReach(save))
-            : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
-              : text.areaBuy(areaNext.cost)}
-        </button>
-        {areaNext && <small>{save.rocks < areaNext.cost ? text.shortfall(areaNext.cost - save.rocks)
-          : save.area ? text.areaReady : text.areaFirstHint}</small>}
-      </div>
-      <div className="mining-upgrade mining-sweep">
-        <span className="mining-tag">{text.sweepTag(SWEEP_COST, SWEEP_RADIUS)}</span>
-        <h2>{text.sweepTitle}</h2>
-        <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
-          {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
-        </button>
-      </div>
-      <div ref={itemsBox} className="mining-upgrade mining-items">
-        <span className="mining-tag">{text.itemsTitle}</span>
-        <p className="mining-item-note">{text.itemsNote}</p>
-        <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
-          onClick={() => persist(buyTimed(current.current, "detector"))}>
-          {text.detector} · {text.itemCost(ITEMS.detector.cost)}
-        </button>
-        <small>{!detecting(save, clock) ? text.detectorAbout
-          : prized.rare + prized.hero + prized.legendary === 0 ? text.detectorNone
-            : text.detectorCount(prized.rare, prized.hero, prized.legendary)}</small>
-        {detecting(save, clock) && <small>{wholeGrade(save, "legendary") ? text.detectorAlways
-          : text.itemLeft(remainingText(save.detectorUntil, clock))}</small>}
-        <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
-          {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
-        </button>
-        <small>{text.ticketAbout}</small>
-        <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
-          {text.boost} · {text.itemCost(ITEMS.boost.cost)}
-        </button>
-        <small>{boosting(save, clock)
-          ? text.itemLeft(remainingText(save.boostUntil, clock)) : text.boostAbout}</small>
-        <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
-          const next = refillRegion(current.current, place.key);
-          if (next === current.current) setRefused(Date.now());
-          persist(next); scene.current?.refresh();
-        }}>{text.refill} · {text.itemCost(ITEMS.refill.cost)}</button>
-        <small>{clock - refused < 6_000 ? text.nothingToRefill : text.refillAbout}</small>
-        <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
-          onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
-          {text.flag} · {text.itemCost(ITEMS.flag.cost)}
-        </button>
-        <small>{save.flags.includes(place.key) ? text.flagHere
-          : save.flags.length ? text.flagCount(save.flags.length, MOST_FLAGS) : text.flagAbout}</small>
-      </div>
+        <div className="mining-balance"><span>{text.plainRocks}</span>
+          <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
+        <div className="mining-balance mining-shards"><span>{text.shards}</span>
+          <strong>{save.shards.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
+        <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
+        {affordable > 0 && <button className="mining-items-hint"
+          onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          {text.itemsReady(affordable)}
+        </button>}
+        <div className="mining-upgrade">
+          <span className="mining-tag">{save.hold
+            ? text.holdLevel(save.hold, HOLD_TIERS.length, holdDuration(save.hold) / 1000)
+            : text.holdFirst}</span>
+          <h2>{text.holdTitle}</h2>
+          <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
+            {!holdNext ? text.holdTop(holdDuration(save.hold) / 1000)
+              : save.hold ? text.holdShorten(holdNext.cost, holdNext.duration / 1000)
+                : text.holdBuy(holdNext.cost)}
+          </button>
+          {holdNext && <small>{save.rocks < holdNext.cost ? text.shortfall(holdNext.cost - save.rocks)
+            : save.hold ? text.holdReady : text.holdFirstHint}</small>}
+        </div>
+        <div className="mining-upgrade mining-area-upgrade">
+          <span className="mining-tag">{save.area
+            ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area) + setReach(save))
+            : text.areaFirst}</span>
+          <h2>{text.areaTitle}</h2>
+          <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
+            {!areaNext ? text.areaTop(areaLimit(save.area) + setReach(save))
+              : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
+                : text.areaBuy(areaNext.cost)}
+          </button>
+          {areaNext && <small>{save.rocks < areaNext.cost ? text.shortfall(areaNext.cost - save.rocks)
+            : save.area ? text.areaReady : text.areaFirstHint}</small>}
+        </div>
+        <div className="mining-upgrade mining-sweep">
+          <span className="mining-tag">{text.sweepTag(SWEEP_COST, SWEEP_RADIUS)}</span>
+          <h2>{text.sweepTitle}</h2>
+          <button disabled={save.shards < SWEEP_COST} onClick={() => scene.current?.useSweep()}>
+            {save.shards < SWEEP_COST ? text.shardShortfall(SWEEP_COST - save.shards) : text.sweepGo}
+          </button>
+        </div>
+        <div ref={itemsBox} className="mining-upgrade mining-items">
+          <span className="mining-tag">{text.itemsTitle}</span>
+          <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
+            onClick={() => persist(buyTimed(current.current, "detector"))}>
+            {text.detector} · {text.itemCost(ITEMS.detector.cost)}
+          </button>
+          <small>{!detecting(save, clock) ? text.detectorAbout
+            : prized.rare + prized.hero + prized.legendary === 0 ? text.detectorNone
+              : text.detectorCount(prized.rare, prized.hero, prized.legendary)}</small>
+          {detecting(save, clock) && <small>{wholeGrade(save, "legendary") ? text.detectorAlways
+            : text.itemLeft(remainingText(save.detectorUntil, clock))}</small>}
+          <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
+            {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
+          </button>
+          <small>{text.ticketAbout}</small>
+          <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
+            {text.boost} · {text.itemCost(ITEMS.boost.cost)}
+          </button>
+          <small>{boosting(save, clock)
+            ? text.itemLeft(remainingText(save.boostUntil, clock)) : text.boostAbout}</small>
+          <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
+            const next = refillRegion(current.current, place.key);
+            if (next === current.current) setRefused(Date.now());
+            persist(next); scene.current?.refresh();
+          }}>{text.refill} · {text.itemCost(ITEMS.refill.cost)}</button>
+          <small>{clock - refused < 6_000 ? text.nothingToRefill : text.refillAbout}</small>
+          <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
+            onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
+            {text.flag} · {text.itemCost(ITEMS.flag.cost)}
+          </button>
+          <small>{save.flags.includes(place.key) ? text.flagHere
+            : save.flags.length ? text.flagCount(save.flags.length, MOST_FLAGS) : text.flagAbout}</small>
+        </div>
       </>}
       {tab === "more" && <>
-      <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
-      <div className="mining-bags">
-        <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
-          <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
-        <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton}
-          <span>{nations.mine
-            ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine))
-            : text.noCountry}</span></button>
-        <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
-          <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
-      </div>
-      <div className="mining-feedback" aria-label={text.effects}>
-        <button aria-pressed={sound} onClick={() => {
-          const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
-        }}>{text.sound(sound)}</button>
-        <button aria-pressed={vibration} onClick={() => {
-          const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
-        }}>{text.vibration(vibration)}</button>
-      </div>
+        <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
+        <div className="mining-bags">
+          <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
+            <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
+          <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton}
+            <span>{nations.mine
+              ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine))
+              : text.noCountry}</span></button>
+          <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
+            <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+        </div>
+        <div className="mining-feedback" aria-label={text.effects}>
+          <button aria-pressed={sound} onClick={() => {
+            const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
+          }}>{text.sound(sound)}</button>
+          <button aria-pressed={vibration} onClick={() => {
+            const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
+          }}>{text.vibration(vibration)}</button>
+        </div>
       </>}
     </section>
     <div className="mining-corner">
-    {lost && <p className="mining-offline" role="status">{text.offline}</p>}
-    <div className="mining-location">
-      <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
-      <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
-        : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
-      {save.flags.includes(place.key) && <span className="mining-flag-here">{text.flagMark}</span>}
-    </div>
-    {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
-      {piles.map(pile => <li key={pile.endsAt}>
-        <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
-        <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
-      </li>)}
-    </ul>}
+      {lost && <p className="mining-offline" role="status">{text.offline}</p>}
+      <div className="mining-location">
+        <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
+        <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
+          : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
+      </div>
+      {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
+        {piles.map(pile => <li key={pile.endsAt}>
+          <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
+          <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
+        </li>)}
+      </ul>}
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
       <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
@@ -496,7 +496,7 @@ export default function MiningViewer() {
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onLang={one => { setLang(one); writeLang(one); }}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
-    {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks}
+    {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks} country={nations.mine}
       relief={map.relief} facing={map.facing} lang={lang}
       onTravel={key => {
         const next = travelTo(current.current, key);
