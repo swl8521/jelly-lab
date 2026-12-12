@@ -99,6 +99,34 @@ export default function MiningViewer() {
   const [pickFailed, setPickFailed] = useState(false);
   const nationRoom = useRef<NationRoom | null>(null);
 
+  /**
+   * Another tab of the same page has its own copy of the save, and writes it
+   * back on anything it does. A tab left open while the work happens in a
+   * second one would otherwise overwrite the newer save with its own stale
+   * one - rocks, upgrades and all - the next time it saved anything.
+   *
+   * So a tab reads the stored save back whenever it comes to the front, and
+   * follows the `storage` event while it is open.
+   */
+  useEffect(() => {
+    const reread = () => {
+      if (document.visibilityState !== "visible") return;
+      const latest = load();
+      if (JSON.stringify(latest) === JSON.stringify(current.current)) return;
+      current.current = latest; setSave(latest);
+      scene.current?.refresh();
+    };
+    const stored = (event: StorageEvent) => { if (event.key === MINING_KEY) reread(); };
+    document.addEventListener("visibilitychange", reread);
+    window.addEventListener("focus", reread);
+    window.addEventListener("storage", stored);
+    return () => {
+      document.removeEventListener("visibilitychange", reread);
+      window.removeEventListener("focus", reread);
+      window.removeEventListener("storage", stored);
+    };
+  }, []);
+
   // The document says which language it is in, so a reader follows along.
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
