@@ -8,3 +8,9 @@
 .moon-map-list li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid #eadce3; border-radius: 10px; font-size: 12px; }
 .moon-map-list small { color: #9b8793; }
 .moon-map-empty { color: #9b8793; justify-content: center; border-style: dashed; }
+/* The planted flags, under the ball: one line each, with the trip it pays for. */
+.moon-map-flags { margin-top: 18px; padding-top: 16px; border-top: 1px solid #eadce3; }
+.moon-map-flags .moon-map-tally { margin-top: 0; }
+.moon-map-flags .moon-map-list { max-height: 150px; }
+.moon-map-flags button { padding: 5px 13px; border: 0; border-radius: 999px; background: #c9748f; color: #fff; font-size: 11px; cursor: pointer; }
+.moon-map-flags button:disabled { background: #e6dce0; color: #a2949a; cursor: default; }

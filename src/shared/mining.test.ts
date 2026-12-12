@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion } from "./mining";
+  ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
+  travelTo } from "./mining";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
@@ -340,5 +341,23 @@ describe("the five items", () => {
     expect(odd.detectorUntil).toBe(0);
     expect(odd.boostUntil).toBe(0);
     expect(odd.flags).toEqual(["17:0"]);
+  });
+});
+
+describe("travelling to a planted flag", () => {
+  const rich = (rocks: number) => ({ ...readMiningSave(null), rocks, lifetime: rocks });
+
+  it("charges the trip, and only to a flag of one's own", () => {
+    const planted = plantFlag(rich(ITEMS.flag.cost + TRAVEL_COST), "17:0");
+    const gone = travelTo(planted, "17:0");
+    expect(gone.rocks).toBe(planted.rocks - TRAVEL_COST);
+    expect(gone.flags).toEqual(["17:0"]);
+    // A region nobody has staked is not a place to jump to.
+    expect(travelTo(planted, "18:0")).toBe(planted);
+  });
+
+  it("does nothing at all when the rocks are short", () => {
+    const planted = plantFlag(rich(ITEMS.flag.cost + TRAVEL_COST - 1), "17:0");
+    expect(travelTo(planted, "17:0")).toBe(planted);
   });
 });

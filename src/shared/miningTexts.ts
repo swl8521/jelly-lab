@@ -104,6 +104,12 @@ export interface MiningTexts {
   mapNote(cost: number): string;
   mapEmpty: string;
   mapNearest(percent: number): string;
+  mapFlags(count: number, most: number): string;
+  mapFlagsNote(cost: number): string;
+  mapTravel: string;
+  mapTravelShort(missing: number): string;
+  mapNoFlags: string;
+  mapHere: string;
   regionCount(count: number): string;
 
   countryEyebrow: string;
@@ -264,6 +270,12 @@ const KO: MiningTexts = {
   mapNote: cost => `구역마다 돌 ${cost}개를 캐면 이름이 열려요. 많이 캔 자리일수록 밝게 빛납니다.`,
   mapEmpty: "아직 이름을 연 구역이 없어요.",
   mapNearest: percent => `가장 가까운 구역이 ${percent}% 왔어요.`,
+  mapFlags: (count, most) => `세운 깃발 ${count} / ${most}`,
+  mapFlagsNote: cost => `깃발을 누르거나 아래 목록에서 이동하면 그 구역으로 갑니다. 한 번에 돌 ${cost}개가 듭니다.`,
+  mapTravel: "이동",
+  mapTravelShort: missing => `돌 ${ko(missing)} 부족`,
+  mapNoFlags: "아직 세운 깃발이 없어요. 채집 패널의 소모품에서 세울 수 있습니다.",
+  mapHere: "여기",
   regionCount: count => `${ko(count)}개`,
 
   countryEyebrow: "달의 자원은 국가끼리 경쟁합니다",
@@ -424,6 +436,12 @@ const EN: MiningTexts = {
   mapNote: cost => `Mine ${cost} rocks in a region to open its name. The more you take, the brighter it glows.`,
   mapEmpty: "No region has opened its name yet.",
   mapNearest: percent => `The nearest region is ${percent}% of the way there.`,
+  mapFlags: (count, most) => `Flags planted ${count} / ${most}`,
+  mapFlagsNote: cost => `Tap a flag, or travel from the list below, to stand there again. Each jump costs ${cost} rocks.`,
+  mapTravel: "Travel",
+  mapTravelShort: missing => `${en(missing)} rocks short`,
+  mapNoFlags: "No flag planted yet. You can plant one from the items in the mining panel.",
+  mapHere: "Here",
   regionCount: count => en(count),
 
   countryEyebrow: "The Moon's rare rocks are a contest between countries",

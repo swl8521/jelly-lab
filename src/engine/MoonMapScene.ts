@@ -24,13 +24,16 @@ export class MoonMapScene {
   private globe: THREE.Mesh;
   private marker: THREE.Mesh;
   private flags: THREE.InstancedMesh | null = null;
+  private flagKeys: string[] = [];
+  private pick = new THREE.Raycaster();
+  private tap: ((event: PointerEvent) => void) | null = null;
   private observer: ResizeObserver;
   private frame = 0;
   private disposed = false;
 
   constructor(
     host: HTMLElement, relief: Heights | null, regions: Record<string, number>,
-    facing: THREE.Vector3, flags: string[] = [],
+    facing: THREE.Vector3, flags: string[] = [], onFlag?: (key: string) => void,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -77,7 +80,22 @@ export class MoonMapScene {
         mesh.setMatrixAt(index, spot.matrix);
       });
       this.flags = mesh;
+      this.flagKeys = [...flags];
       this.scene.add(mesh);
+      // A flag is a place to stand again, so it answers to a click.
+      if (onFlag) {
+        this.tap = event => {
+          const box = this.renderer.domElement.getBoundingClientRect();
+          this.pick.setFromCamera(new THREE.Vector2(
+            ((event.clientX - box.left) / box.width) * 2 - 1,
+            -((event.clientY - box.top) / box.height) * 2 + 1,
+          ), this.camera);
+          const hit = this.pick.intersectObject(mesh, false)[0];
+          const key = hit?.instanceId === undefined ? undefined : this.flagKeys[hit.instanceId];
+          if (key) onFlag(key);
+        };
+        this.renderer.domElement.addEventListener("pointerup", this.tap);
+      }
     }
 
     this.camera.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * BACK);
@@ -112,6 +130,7 @@ export class MoonMapScene {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
+    if (this.tap) this.renderer.domElement.removeEventListener("pointerup", this.tap);
     this.controls.dispose();
     this.globe.geometry.dispose();
     (this.globe.material as THREE.Material).dispose();

@@ -164,6 +164,25 @@ export class MiningScene {
     this.rebuild();
   }
 
+  /**
+   * Stands the view somewhere else on the ball: the jump a flag pays for.
+   *
+   * The same turn the drag does, done in one step - the camera is swung
+   * around the Moon's middle so the height above the ground and the way the
+   * view is leaning are kept. Any press in hand is dropped: the rock that
+   * was under the finger is not here any more.
+   */
+  goTo(where: { x: number; y: number; z: number }) {
+    const next = new THREE.Vector3(where.x, where.y, where.z).normalize();
+    if (!next.lengthSq()) return;
+    const old = this.controls.target.clone().normalize();
+    this.camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(old, next));
+    this.controls.target.copy(next).multiplyScalar(this.ground.radiusAt(next.x, next.y, next.z));
+    this.camera.up.copy(next); aimOrbitAxis(this.controls, next); this.controls.update();
+    this.press = null;
+    this.rebuild();
+  }
+
   /** The relief the map draws, once it is in. Null until then. */
   relief() { return this.ground.relief; }
 

@@ -75,6 +75,15 @@ export const ITEMS = {
 export type ItemName = keyof typeof ITEMS;
 /** As many flags as a save keeps. A map of five hundred dots says nothing. */
 export const MOST_FLAGS = 50;
+
+/**
+ * What one jump to a planted flag costs, in plain rocks.
+ *
+ * A flag on the map was only a mark until now. Travel is what it is for, and
+ * a price is what keeps it from flattening the Moon: walking is still free,
+ * and the flag buys back a place already worked for.
+ */
+export const TRAVEL_COST = 300;
 export const SWEEP_COST = 25;
 export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
@@ -160,6 +169,18 @@ export function refillRegion(save: MiningSave, key: string, now = Date.now()): M
 }
 
 /** Plants a flag on a region, once. */
+/**
+ * Pays for a jump to one of the planted flags.
+ *
+ * The same save back when there is no flag there or the rocks are short, so
+ * the caller can tell "nothing happened" without a second check.
+ */
+export function travelTo(save: MiningSave, key: string): MiningSave {
+  if (!save.flags.includes(key)) return save;
+  if (save.rocks < TRAVEL_COST) return save;
+  return { ...save, rocks: save.rocks - TRAVEL_COST };
+}
+
 export function plantFlag(save: MiningSave, key: string): MiningSave {
   if (save.rocks < ITEMS.flag.cost || !/^\d+:\d+$/.test(key)) return save;
   if (save.flags.includes(key) || save.flags.length >= MOST_FLAGS) return save;

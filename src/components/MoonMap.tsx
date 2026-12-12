@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { earnedRegions, regionProgress } from "../shared/moonProgress";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
+import { MOST_FLAGS, TRAVEL_COST } from "../shared/mining";
+import { spherePartition } from "../shared/partition";
+import { eastWest, latLonOf, northSouth } from "../world/moon";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
 import type { Heights } from "../world/moonHeight";
@@ -14,12 +17,14 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, flags = [], relief, facing, lang, onClose }: {
+export function MoonMap({ regions, flags = [], rocks = 0, relief, facing, lang, onTravel, onClose }: {
   regions: Record<string, number>;
   flags?: string[];
+  rocks?: number;
   relief: Heights | null;
   facing: THREE.Vector3;
   lang: Lang;
+  onTravel?: (key: string) => void;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -29,6 +34,19 @@ export function MoonMap({ regions, flags = [], relief, facing, lang, onClose }: 
   const text = miningTexts(lang);
   const named = earnedRegions(regions);
   const worked = Object.keys(regions).length;
+  // Where the view stands, so the flag underfoot is not offered as a trip.
+  const here = spherePartition().keyOf({ x: facing.x, y: facing.y, z: facing.z });
+  const afford = rocks >= TRAVEL_COST;
+  const travel = useCallback((key: string) => {
+    if (onTravel && rocks >= TRAVEL_COST && key !== here) onTravel(key);
+  }, [onTravel, rocks, here]);
+  // A flag in a region whose name is not open yet is read by its coordinates.
+  const flagLabel = (key: string) => {
+    if ((regions[key] ?? 0) >= REGION_NAME_COST) return regionName(key);
+    const point = spherePartition().centreOf(key);
+    const where = latLonOf(point.x, point.y ?? 0, point.z);
+    return `${northSouth(where.lat, 2)} · ${eastWest(where.lon, 2)}`;
+  };
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -41,11 +59,11 @@ export function MoonMap({ regions, flags = [], relief, facing, lang, onClose }: 
     let scene: MoonMapScene | undefined;
     // Built on the next frame, once the panel has a size to fill.
     const start = requestAnimationFrame(() => {
-      try { scene = new MoonMapScene(host.current!, relief, regions, facing, flags); }
+      try { scene = new MoonMapScene(host.current!, relief, regions, facing, flags, travel); }
       catch { setFailed(true); }
     });
     return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [regions, flags, relief, facing]);
+  }, [regions, flags, relief, facing, travel]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="mineral-inventory moon-map" role="dialog" aria-modal="true" aria-labelledby="map-title"
@@ -68,6 +86,20 @@ export function MoonMap({ regions, flags = [], relief, facing, lang, onClose }: 
           <span>{regionName(key)}</span><small>{text.regionCount(count)}</small>
         </li>)}
       </ul>
+      {onTravel && <div className="moon-map-flags">
+        <div className="moon-map-tally">
+          <span>{text.mapFlags(flags.length, MOST_FLAGS)}</span>
+          <span>{afford ? text.itemCost(TRAVEL_COST) : text.mapTravelShort(TRAVEL_COST - rocks)}</span>
+        </div>
+        <p className="moon-map-note">{flags.length ? text.mapFlagsNote(TRAVEL_COST) : text.mapNoFlags}</p>
+        {flags.length > 0 && <ul className="moon-map-list">
+          {flags.map(key => <li key={key}>
+            <span>{flagLabel(key)}</span>
+            {key === here ? <small>{text.mapHere}</small>
+              : <button disabled={!afford} onClick={() => travel(key)}>{text.mapTravel}</button>}
+          </li>)}
+        </ul>}
+      </div>}
       {named.length === 0 && Object.entries(regions).length > 0 && <p className="moon-map-note">
         {text.mapNearest(Math.round(regionProgress(Math.max(...Object.values(regions))) * 100))}
       </p>}

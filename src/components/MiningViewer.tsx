@@ -9,7 +9,7 @@ import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, type MiningSave
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, travelTo, type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
@@ -20,6 +20,7 @@ import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
+import { spherePartition } from "../shared/partition";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { useDragScroll } from "./useDragScroll";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
@@ -391,8 +392,17 @@ export default function MiningViewer() {
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
-    {map && <MoonMap regions={save.regions} flags={save.flags} relief={map.relief} facing={map.facing}
-      lang={lang} onClose={() => setMap(null)} />}
+    {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks}
+      relief={map.relief} facing={map.facing} lang={lang}
+      onTravel={key => {
+        const next = travelTo(current.current, key);
+        if (next === current.current) return;
+        persist(next);
+        const point = spherePartition().centreOf(key);
+        scene.current?.goTo({ x: point.x, y: point.y ?? 0, z: point.z });
+        setMap(null);
+      }}
+      onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;

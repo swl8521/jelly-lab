@@ -77,8 +77,41 @@ export default defineConfig({
     // server. Run together they compete for cores, and a file that takes five
     // seconds on its own has been seen taking thirty, failing on the default
     // five-second limit while nothing was actually wrong. A generous ceiling
-    // still catches a test that hangs.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // still catches a test that hangs. The VM pool below is slower again on
+    // the heavy physics files, and 30 seconds was no longer enough for the
+    // merged-pair relaxation test.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    // Two pools, because one will not do.
+    //
+    // The default worker pools (threads, forks) have been seen failing to
+    // start on this machine: every file dies before its first `it` with
+    // "Vitest failed to find the current suite", a one-line test included, on
+    // an empty config and a clean checkout alike. `vmThreads` starts, so the
+    // suite runs in it.
+    //
+    // `vite-shared` is the exception: it boots a real Vite dev server, and
+    // Vite loads its config through rolldown's native binding, which will not
+    // take plugins built inside a VM context. It keeps a process pool.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          pool: "vmThreads",
+          // A project does not take the root's limits, so they are repeated.
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+          exclude: ["**/node_modules/**", "**/dist/**", "**/dist-ssr/**", "server/vite-shared.test.mjs"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "dev-server", pool: "forks", include: ["server/vite-shared.test.mjs"],
+          testTimeout: 60_000, hookTimeout: 60_000,
+        },
+      },
+    ],
   },
 })
