@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { globeShell } from "../objects/MoonGlobe";
 import { paintProgress } from "../shared/moonProgress";
-import { spherePartition } from "../shared/partition";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import type { Heights } from "../world/moonHeight";
 
@@ -23,17 +22,12 @@ export class MoonMapScene {
   private controls: OrbitControls;
   private globe: THREE.Mesh;
   private marker: THREE.Mesh;
-  private flags: THREE.InstancedMesh | null = null;
-  private flagKeys: string[] = [];
-  private pick = new THREE.Raycaster();
-  private tap: ((event: PointerEvent) => void) | null = null;
   private observer: ResizeObserver;
   private frame = 0;
   private disposed = false;
 
   constructor(
-    host: HTMLElement, relief: Heights | null, regions: Record<string, number>,
-    facing: THREE.Vector3, flags: string[] = [], onFlag?: (key: string) => void,
+    host: HTMLElement, relief: Heights | null, regions: Record<string, number>, facing: THREE.Vector3,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -60,53 +54,6 @@ export class MoonMapScene {
     );
     this.marker.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * 1.01);
     this.scene.add(this.marker);
-
-    // The regions the player has staked, so a flag can be found again.
-    //
-    // A flag is usually planted where the player stands, and that is where
-    // the marker above sits: a short spike would be swallowed by it. So the
-    // spike stands on the ground and reaches well clear of the marker, and
-    // it is drawn after the ball rather than inside it.
-    if (flags.length) {
-      const partition = spherePartition();
-      const tall = MOON_SPHERE_RADIUS * 0.12;
-      const mesh = new THREE.InstancedMesh(
-        new THREE.ConeGeometry(MOON_SPHERE_RADIUS * 0.016, tall, 10),
-        new THREE.MeshBasicMaterial({ color: 0x55c8ff }),
-        flags.length,
-      );
-      mesh.renderOrder = 2;
-      const spot = new THREE.Object3D();
-      const up = new THREE.Vector3(0, 1, 0);
-      flags.forEach((key, index) => {
-        const centre = partition.centreOf(key);
-        const out = new THREE.Vector3(centre.x, centre.y, centre.z).normalize();
-        // Base on the ground, point outwards: the cone is measured from its middle.
-        spot.position.copy(out).multiplyScalar(MOON_SPHERE_RADIUS * 1.02 + tall / 2);
-        spot.quaternion.setFromUnitVectors(up, out);
-        spot.updateMatrix();
-        mesh.setMatrixAt(index, spot.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      this.flags = mesh;
-      this.flagKeys = [...flags];
-      this.scene.add(mesh);
-      // A flag is a place to stand again, so it answers to a click.
-      if (onFlag) {
-        this.tap = event => {
-          const box = this.renderer.domElement.getBoundingClientRect();
-          this.pick.setFromCamera(new THREE.Vector2(
-            ((event.clientX - box.left) / box.width) * 2 - 1,
-            -((event.clientY - box.top) / box.height) * 2 + 1,
-          ), this.camera);
-          const hit = this.pick.intersectObject(mesh, false)[0];
-          const key = hit?.instanceId === undefined ? undefined : this.flagKeys[hit.instanceId];
-          if (key) onFlag(key);
-        };
-        this.renderer.domElement.addEventListener("pointerup", this.tap);
-      }
-    }
 
     this.camera.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * BACK);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -140,17 +87,11 @@ export class MoonMapScene {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
-    if (this.tap) this.renderer.domElement.removeEventListener("pointerup", this.tap);
     this.controls.dispose();
     this.globe.geometry.dispose();
     (this.globe.material as THREE.Material).dispose();
     this.marker.geometry.dispose();
     (this.marker.material as THREE.Material).dispose();
-    if (this.flags) {
-      this.flags.geometry.dispose();
-      (this.flags.material as THREE.Material).dispose();
-      this.flags.dispose();
-    }
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
