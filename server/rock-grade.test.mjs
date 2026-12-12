@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
-import { gradeOf, isPrized, eventSeedOf, PRIZED_BELOW } from "./rockGrade.mjs";
+import { gradeOf, isPrized, eventSeedOf, worthOf, SCORE_VALUE, PRIZED_BELOW } from "./rockGrade.mjs";
 import { rockSites } from "../src/shared/mining";
 import { rarityAt } from "../src/shared/rockCatalog";
+import { SCORE_VALUE as PAGE_SCORE, SHARD_VALUE } from "../src/shared/mining";
 
 it("agrees with the page about which rocks the room shares", () => {
   let prized = 0;
@@ -30,4 +31,22 @@ it("counts every rock of an event pile, and nothing it cannot read", () => {
     expect(isPrized(nonsense)).toBe(false);
     expect(gradeOf(nonsense)).toBe("common");
   }
+});
+
+it("scores a claim the way the page says it will", () => {
+  expect(SCORE_VALUE).toEqual(PAGE_SCORE);
+  // The board and the shards are different tables on purpose: a legendary
+  // rock is a hundred to its country and twenty shards to the player.
+  expect(SCORE_VALUE.legendary).toBe(100);
+  expect(SHARD_VALUE.legendary).toBe(20);
+  const sites = rockSites("17:0");
+  const rare = sites.find(site => site.specimen.rarity === "rare").id;
+  const hero = sites.find(site => site.specimen.rarity === "hero")?.id
+    ?? rockSites("33:0").find(site => site.specimen.rarity === "hero").id;
+  const plain = sites.find(site => site.specimen.rarity === "common").id;
+  expect(worthOf([rare, hero, plain])).toBe(SCORE_VALUE.rare + SCORE_VALUE.hero);
+  // A pile rock is rare throughout, and nonsense is worth nothing.
+  expect(worthOf(["e:12345/7"])).toBe(SCORE_VALUE.rare);
+  expect(worthOf(["rock", null, 7])).toBe(0);
+  expect(worthOf("rare")).toBe(0);
 });

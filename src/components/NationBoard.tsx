@@ -4,7 +4,7 @@ import { useDragScroll } from "./useDragScroll";
 import { countryName } from "../shared/countries";
 import { rankOf, type NationState } from "../shared/nationRoom";
 import { seasonDate, seasonLeft } from "../shared/season";
-import { SHARD_VALUE } from "../shared/mining";
+import { SCORE_VALUE } from "../shared/mining";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
 import "./inventory.css";
@@ -77,7 +77,7 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
         </small>)}
       </div>
       <p className="country-note">
-        {text.boardNote(SHARD_VALUE.rare, SHARD_VALUE.hero, SHARD_VALUE.legendary)}
+        {text.boardNote(SCORE_VALUE.rare, SCORE_VALUE.hero, SCORE_VALUE.legendary)}
       </p>
       <p className="country-note">{text.seasonNote}</p>
       <button className="nation-change" onClick={onChange}>{text.changeCountry}</button>

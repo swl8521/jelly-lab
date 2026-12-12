@@ -34,6 +34,18 @@ export const AREA_RADIUS = AREA_TIERS[0].radius;
  * finds pay for it. The reach is fixed, so zooming out buys nothing.
  */
 export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 20 };
+/**
+ * What a rock is worth to its country on the ranking board.
+ *
+ * Not the same table as the shards, because the two answer different
+ * questions. Measured 2026-12-12: a player who never moves reaches 21 cells -
+ * 157 rare, 16 hero and, at 17 on the whole Moon, **no legendary at all**
+ * (0.24 expected). At one, five and twenty the board was simply a count of
+ * rare rocks: 77% of the points came from them and legendary contributed
+ * nothing anybody would ever see. A hundred makes a legendary the one find
+ * that moves a country, without touching what the shards buy.
+ */
+export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 100 };
 export const SWEEP_COST = 25;
 export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;

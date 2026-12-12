@@ -48,19 +48,21 @@ export function gradeOf(id) {
 }
 
 /**
- * What one rock of each grade is worth, in shards.
+ * What one rock of each grade is worth on the ranking board.
  *
- * The same table the page pays out (`SHARD_VALUE` in `src/shared/mining.ts`),
- * because it is also what a country scores for taking the rock. The server
- * works it out from the id itself rather than believing a number a client
- * sends, so there is nothing to inflate.
+ * The same table the page shows (`SCORE_VALUE` in `src/shared/mining.ts`),
+ * and not the same as the shards it pays out: a legendary rock is one in
+ * twelve thousand, so it is worth a hundred to its country while still being
+ * worth twenty shards to the player. The server works the grade out from the
+ * id itself rather than believing a number a client sends, so there is
+ * nothing to inflate.
  */
-export const SHARD_VALUE = { common: 0, rare: 1, hero: 5, legendary: 20 };
+export const SCORE_VALUE = { common: 0, rare: 1, hero: 5, legendary: 100 };
 
 /** What these rocks are worth to a country: the grades the room can vouch for. */
 export function worthOf(ids) {
   let worth = 0;
-  for (const id of Array.isArray(ids) ? ids : []) worth += SHARD_VALUE[gradeOf(id)];
+  for (const id of Array.isArray(ids) ? ids : []) worth += SCORE_VALUE[gradeOf(id)];
   return worth;
 }
 
