@@ -583,7 +583,8 @@ export function createSharedApi(world, options = {}) {
        * Which country this browser mines for, and how the countries stand.
        *
        * The board is small - at most one row a country - so it is sent whole
-       * every time. A browser that arrives without a token is given one here,
+       * every time, and with it the week it belongs to, when that week ends
+       * and how the week before it finished. A browser that arrives without a token is given one here,
        * the same as the rock register does, because the mining page never
        * opens the jelly room's stream.
        */
@@ -601,7 +602,7 @@ export function createSharedApi(world, options = {}) {
         }
 
         response.writeHead(200, headers)
-          .end(JSON.stringify({ mine: nations.mineOf(token), board: nations.board() }));
+          .end(JSON.stringify({ mine: nations.mineOf(token), board: nations.board(), ...nations.current(), last: nations.previous() }));
         return true;
       }
 
@@ -630,7 +631,7 @@ export function createSharedApi(world, options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({ mine, board: nations.board() }));
+            .end(JSON.stringify({ mine, board: nations.board(), ...nations.current(), last: nations.previous() }));
         });
 
         return true;

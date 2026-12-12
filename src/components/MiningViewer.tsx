@@ -206,12 +206,13 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-  // One tick a second, and only while a pile is standing, for the countdown.
+  // One tick a second, for the two countdowns: a pile that is standing, and
+  // the week the ranking runs in while somebody has the board open.
   useEffect(() => {
-    if (!piles.length) return;
+    if (!piles.length && !board) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [piles.length]);
+  }, [piles.length, board]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
   useEffect(() => {
     if (!event) return;
@@ -283,7 +284,7 @@ export default function MiningViewer() {
         </button>
       </div>
       <button className="mining-bag" onClick={toggleMap}>{text.mapButton} <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
-      <button className="mining-bag" onClick={() => setBoard(true)}>{text.rankingButton} <span>{
+      <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton} <span>{
         nations.mine ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine)) : text.noCountry
       }</span></button>
       <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton} <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
@@ -332,7 +333,7 @@ export default function MiningViewer() {
     {event && <div key={event.at} className="mining-event" role="status">
       <span>{text.pileAppeared}</span><strong>{coordsText(event.lat, event.lon)}</strong>
     </div>}
-    {board && <NationBoard mine={nations.mine} board={nations.board} online={nationsOnline} lang={lang}
+    {board && <NationBoard nations={nations} online={nationsOnline} lang={lang} now={clock}
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}

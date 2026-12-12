@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { countryName } from "../shared/countries";
-import { rankOf, type NationRow } from "../shared/nationRoom";
+import { rankOf, type NationState } from "../shared/nationRoom";
+import { seasonDate, seasonLeft } from "../shared/season";
 import { SHARD_VALUE } from "../shared/mining";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
@@ -10,24 +11,31 @@ import "./inventory.css";
 import "./nations.css";
 
 /**
- * How the countries stand.
+ * How the countries stand, this week.
  *
  * The score is what the room itself granted: 희귀 1, 영웅 5, 전설 20. Common
  * rocks are nobody's business but the browser that mined them, so they are
  * not here - there would be no way to vouch for the number.
+ *
+ * The week is the point of the board: points go at the turn of it, and the
+ * trophies beside the names are what stays. The week before is kept below,
+ * so a country that has just been reset can still see what it did.
  */
-export function NationBoard({ mine, board, online, lang, onChange, onClose }: {
-  mine: string | null;
-  board: readonly NationRow[];
+export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
+  nations: NationState;
   online: boolean;
   lang: Lang;
+  /** The clock the countdown is drawn against. */
+  now: number;
   onChange: () => void;
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const list = useDragScroll<HTMLOListElement>();
+  const { mine, board, last } = nations;
   const rank = rankOf(board, mine);
   const text = miningTexts(lang);
+  const left = seasonLeft(nations.endsAt, now);
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -47,19 +55,30 @@ export function NationBoard({ mine, board, online, lang, onChange, onClose }: {
         <span>{text.myCountry} <strong>{mine ? countryName(mine, lang) : text.noCountry}</strong></span>
         <span>{text.myRank} <strong>{text.rankOf(rank)}</strong></span>
       </div>
+      <div className="nation-season">
+        <span>{text.season(seasonDate(nations.season))}</span>
+        <span>{text.seasonLeft(left.days, left.hours, left.minutes)}</span>
+      </div>
       {!online && <p className="country-note country-failed" role="status">{text.boardStalled}</p>}
       <ol ref={list} className="nation-list drag-scroll">
         {board.length === 0 && <li className="country-empty">{text.boardEmpty}</li>}
         {board.map((row, index) => <li key={row.code} className={row.code === mine ? "is-mine" : undefined}>
           <span className="nation-rank">{index + 1}</span>
           <span className="nation-name">{countryName(row.code, lang)}</span>
-          <small>{text.miners(row.miners)}</small>
+          <small>{row.wins > 0 ? text.wins(row.wins) : text.miners(row.miners)}</small>
           <strong>{text.points(row.score)}</strong>
         </li>)}
       </ol>
+      <div className="nation-last">
+        <span>{last.rows.length ? text.lastSeason(seasonDate(last.season)) : text.lastSeasonEmpty}</span>
+        {last.rows.slice(0, 3).map((row, index) => <small key={row.code}>
+          {index + 1}. {text.seasonWinner(countryName(row.code, lang), row.score)}
+        </small>)}
+      </div>
       <p className="country-note">
         {text.boardNote(SHARD_VALUE.rare, SHARD_VALUE.hero, SHARD_VALUE.legendary)}
       </p>
+      <p className="country-note">{text.seasonNote}</p>
       <button className="nation-change" onClick={onChange}>{text.changeCountry}</button>
     </section>
   </div>;

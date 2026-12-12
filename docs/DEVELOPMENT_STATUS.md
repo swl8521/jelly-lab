@@ -1,6 +1,6 @@
 # Jelly Lab 개발 현황과 인수인계
 
-최종 정리: **2026-12-12, Asia/Seoul** (등급별 리젠·달 지도·국가별 랭킹·다국어 로컬 작업)
+최종 정리: **2026-12-12, Asia/Seoul** (등급별 리젠·달 지도·국가별 랭킹·다국어·주간 시즌 로컬 작업)
 
 **지금 상태**: `048c89f`를 **2026-12-11 운영 배포 완료**. 기본 주소
 `https://jelly.yeoul.dev/`가 젤리 없는 채집·희귀 표본 도감 화면이다. `awaken` 선택 분기는
@@ -60,10 +60,18 @@ ISO 3166-1 alpha-2 **249개** 전체 + 검색), 그 뒤로 서버가 이 브라�
 - 보드 갱신은 30초 주기(`BOARD_POLL_MS`) + 국가 선택 응답 + **희귀 이상을 실제로 받아낸
   직후**(`NationRoom.refresh()`, 2026-12-12 사용자 요청)다. 점수가 움직인 순간 바로 묻기
   때문에 캐고 나서 최대 30초 묵은 순위를 보는 일이 없다. 거절된 돌·일반 돌은 묻지 않는다.
+- **주간 시즌**(2026-12-12 사용자 결정): 점수는 **KST 월요일 0시**에 0으로 돌아간다.
+  주 계산은 epoch 산술뿐이다 — `src/shared/season.ts`와 `server/season.mjs`가 같은 세 수를
+  들고(`WEEK_MS`, `SEASON_OFFSET_MS` 9시간, 1970-01-05 00:00 KST 기준점) `server/season.test.mjs`가
+  둘을 맞춰 본다. 서버가 주가 넘어간 것을 보면(`roll()`) **끝난 주의 보드를 통째로 보관하고
+  1위에 우승 횟수 하나를 준다**. 점수만 사라지고 우승 횟수와 직전 시즌은 남는다.
+  아무도 점수를 올리지 않은 주는 우승자가 없다. 응답에 `season`·`endsAt`·`last`가 함께 온다.
+  화면은 `NationBoard`에 주 표시·남은 시간(보드가 열려 있는 동안 1초 간격), 국가 행의
+  우승 횟수, 아래에 지난 시즌 1~3위를 보여준다.
 - 서버 보드가 없는 빌드(`nations` 미주입)는 404를 주고, 페이지는 **아무것도 묻지 않는다**.
   연결이 끊기면 순위가 멈췄다고만 알린다.
-- 테스트 11개 추가(`server/countries.test.mjs`, `nations.test.mjs`, `nations-api.test.mjs`,
-  `src/shared/nationRoom.test.ts`). 서버 코드 목록과 화면 목록이 어긋나지 않는지도 맞춰 본다.
+- 테스트 17개 추가(`server/countries.test.mjs`, `nations.test.mjs`, `nations-api.test.mjs`,
+  `season.test.mjs`, `src/shared/nationRoom.test.ts`). 서버 코드 목록과 화면 목록이 어긋나지 않는지도 맞춰 본다.
   전체 **138파일 1,614개**·tsc·lint·build 통과. 화면 확인은 사용자 담당이다.
 
 **로컬 수정·미배포 — 좌표 표기 통일:** 채집 HUD와 이벤트 알림이 `moon.ts`의

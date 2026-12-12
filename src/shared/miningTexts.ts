@@ -129,6 +129,14 @@ export interface MiningTexts {
   points(count: number): string;
   boardNote(rare: number, hero: number, legendary: number): string;
   changeCountry: string;
+
+  season(date: string): string;
+  seasonLeft(days: number, hours: number, minutes: number): string;
+  seasonNote: string;
+  wins(count: number): string;
+  lastSeason(date: string): string;
+  lastSeasonEmpty: string;
+  seasonWinner(country: string, score: number): string;
 }
 
 const ko = (value: number) => value.toLocaleString("ko-KR");
@@ -257,6 +265,15 @@ const KO: MiningTexts = {
   boardNote: (rare, hero, legendary) =>
     `희귀 ${rare}점 · 영웅 ${hero}점 · 전설 ${legendary}점. 먼저 캔 사람의 국가에만 들어갑니다.`,
   changeCountry: "국가 변경",
+
+  season: date => `${date} 주`,
+  seasonLeft: (days, hours, minutes) =>
+    days > 0 ? `${days}일 ${hours}시간 남음` : hours > 0 ? `${hours}시간 ${minutes}분 남음` : `${minutes}분 남음`,
+  seasonNote: "점수는 매주 월요일 0시(KST)에 0으로 돌아갑니다. 우승 횟수는 남습니다.",
+  wins: count => `우승 ${ko(count)}회`,
+  lastSeason: date => `지난 시즌 · ${date} 주`,
+  lastSeasonEmpty: "아직 끝난 시즌이 없어요.",
+  seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 };
 
 const EN: MiningTexts = {
@@ -380,6 +397,15 @@ const EN: MiningTexts = {
   boardNote: (rare, hero, legendary) =>
     `Rare ${rare} · Hero ${hero} · Legendary ${legendary} points, to whoever gets there first.`,
   changeCountry: "Change country",
+
+  season: date => `Week of ${date}`,
+  seasonLeft: (days, hours, minutes) =>
+    days > 0 ? `${days}d ${hours}h left` : hours > 0 ? `${hours}h ${minutes}m left` : `${minutes}m left`,
+  seasonNote: "Scores go back to zero every Monday at 00:00 KST. Win counts stay.",
+  wins: count => (count === 1 ? "1 win" : `${en(count)} wins`),
+  lastSeason: date => `Last season · week of ${date}`,
+  lastSeasonEmpty: "No season has finished yet.",
+  seasonWinner: (country, score) => `${country} ${en(score)} pts`,
 };
 
 /** What the page says, in the language it is speaking. */

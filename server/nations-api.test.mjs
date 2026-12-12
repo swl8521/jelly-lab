@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createNations } from "./nations.mjs";
 import { createRocks } from "./rocks.mjs";
+import { seasonEnd, seasonOf } from "./season.mjs";
 import { SharedWorld } from "../src/shared/SharedWorld";
 import { rockSites } from "../src/shared/mining";
 
@@ -43,10 +44,16 @@ it("hands a visitor a token and an empty board, then takes their country", async
   const first = await fetch(`${base}/api/shared/nations`);
   expect(first.status).toBe(200);
   const cookie = first.headers.get("set-cookie").split(";")[0];
-  expect(await first.json()).toEqual({ mine: null, board: [] });
+  const season = seasonOf(Date.now());
+  expect(await first.json()).toEqual({
+    mine: null, board: [], season, endsAt: seasonEnd(season), last: { season: 0, rows: [] },
+  });
 
   const joined = await pick(base, "kr", cookie);
-  expect(await joined.json()).toEqual({ mine: "KR", board: [{ code: "KR", score: 0, miners: 1 }] });
+  expect(await joined.json()).toEqual({
+    mine: "KR", board: [{ code: "KR", score: 0, miners: 1, wins: 0 }],
+    season, endsAt: seasonEnd(season), last: { season: 0, rows: [] },
+  });
   // The choice is remembered for this browser, cookie and all.
   const again = await fetch(`${base}/api/shared/nations`, { headers: { cookie } });
   expect((await again.json()).mine).toBe("KR");
@@ -65,7 +72,7 @@ it("turns the rocks it grants into points for that browser's country", async () 
   expect((await claimed.json()).granted.sort()).toEqual([rare, hero].sort());
   // 희귀 1 + 영웅 5, worked out from the ids rather than sent in.
   const board = await fetch(`${base}/api/shared/nations`, { headers: { cookie } });
-  expect((await board.json()).board).toEqual([{ code: "KR", score: 6, miners: 1 }]);
+  expect((await board.json()).board).toEqual([{ code: "KR", score: 6, miners: 1, wins: 0 }]);
 });
 
 it("refuses a choice without a token, without the action header, or of no country", async () => {

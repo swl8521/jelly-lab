@@ -1,4 +1,5 @@
 import { countryOf } from "./countries";
+import { seasonEnd, seasonOf } from "./season";
 
 /**
  * The page's side of the country board.
@@ -24,30 +25,62 @@ export interface NationRow {
   score: number;
   /** How many browsers are mining for this country right now. */
   miners: number;
+  /** How many weeks this country has won. A reset never clears it. */
+  wins: number;
 }
 
 export interface NationState {
   /** The country this browser mines for, as the server has it. */
   mine: string | null;
   board: NationRow[];
+  /** The week the board belongs to, and when it ends. */
+  season: number;
+  endsAt: number;
+  /** The week before, as it finished. */
+  last: { season: number; rows: { code: string; score: number }[] };
 }
 
-export const NO_NATIONS: NationState = { mine: null, board: [] };
+export const NO_NATIONS: NationState = {
+  mine: null, board: [], season: 0, endsAt: 0, last: { season: 0, rows: [] },
+};
 
-/** An answer only if it is one, with rows for countries this page can name. */
-export function readBoard(value: unknown): NationState | null {
+/** A country and a score, however the answer spelled them. */
+function readRow(row: { code?: unknown; score?: unknown }) {
+  return {
+    code: countryOf(row.code)!.code,
+    score: Math.max(0, Math.floor(Number(row.score))),
+  };
+}
+
+/**
+ * An answer only if it is one, with rows for countries this page can name.
+ *
+ * A server from before the weeks says nothing about a season; the page then
+ * works out the week itself, which is the same arithmetic either side.
+ */
+export function readBoard(value: unknown, now = Date.now()): NationState | null {
   if (!value || typeof value !== "object") return null;
-  const answer = value as { mine?: unknown; board?: unknown };
+  const answer = value as { mine?: unknown; board?: unknown; season?: unknown; endsAt?: unknown; last?: unknown };
   if (!Array.isArray(answer.board)) return null;
+  const season = Number.isSafeInteger(answer.season) ? Number(answer.season) : seasonOf(now);
+  const told = answer.last as { season?: unknown; rows?: unknown } | undefined;
   return {
     mine: countryOf(answer.mine)?.code ?? null,
     board: answer.board
       .filter(row => countryOf(row?.code) && Number.isFinite(row?.score))
       .map(row => ({
-        code: String(row.code).toUpperCase(),
-        score: Math.max(0, Math.floor(Number(row.score))),
+        ...readRow(row),
         miners: Math.max(0, Math.floor(Number(row.miners) || 0)),
+        wins: Math.max(0, Math.floor(Number(row.wins) || 0)),
       })),
+    season,
+    endsAt: Number.isFinite(answer.endsAt) ? Number(answer.endsAt) : seasonEnd(season),
+    last: {
+      season: Number.isSafeInteger(told?.season) ? Number(told!.season) : 0,
+      rows: (Array.isArray(told?.rows) ? told!.rows : [])
+        .filter((row: { code?: unknown; score?: unknown }) => countryOf(row?.code) && Number.isFinite(row?.score))
+        .map(readRow),
+    },
   };
 }
 

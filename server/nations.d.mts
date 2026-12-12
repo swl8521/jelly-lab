@@ -3,6 +3,8 @@ export interface NationBoardRow {
   score: number;
   /** How many browsers are mining for this country right now. */
   miners: number;
+  /** How many weeks this country has won. A reset never clears it. */
+  wins: number;
 }
 
 export interface NationRegister {
@@ -12,8 +14,12 @@ export interface NationRegister {
   join(client: unknown, code: unknown): string | null;
   /** Puts points on this browser's country; returns that country's total. */
   add(client: unknown, points: unknown): number;
-  /** Every country anybody mines for, best first. */
+  /** Every country anybody mines for this week, best first. */
   board(): NationBoardRow[];
+  /** Which week is running, and when it ends. */
+  current(): { season: number; endsAt: number };
+  /** The week that has ended, as it finished. */
+  previous(): { season: number; rows: { code: string; score: number }[] };
   size(): number;
   close(): void;
 }

@@ -19,3 +19,6 @@
 .nation-list strong { font-variant-numeric: tabular-nums; }
 .nation-change { margin-top: 14px; width: 100%; padding: 11px 13px; border: 1px solid #eadce3; border-radius: 12px; background: #fff; font: inherit; font-size: 12px; color: #775765; cursor: pointer; }
 .nation-change:hover { background: #fdf4f7; }
+.nation-season { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 10px 14px; border-radius: 12px; border: 1px solid #eadce3; font-size: 11px; color: #8e7e88; }
+.nation-last { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 11px 14px; border-radius: 12px; background: #f7f2f4; font-size: 11px; color: #8e7e88; }
+.nation-last small { color: #775765; }
