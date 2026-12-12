@@ -34,14 +34,19 @@ const SAMPLE_MS = 5_000;
 /** How long a client may say nothing before its time stops being counted. */
 const AWAY_MS = 15_000;
 
-/** Reads a small JSON body. Anything larger than a point is refused. */
-async function readBody(request) {
+/**
+ * Reads a small JSON body. Anything larger than a point is refused.
+ *
+ * A claim on a handful of rocks is the one body that runs past a point, and
+ * it says how much room it needs.
+ */
+async function readBody(request, most = 256) {
   let size = 0;
   const chunks = [];
 
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 256) return null;
+    if (size > most) return null;
     chunks.push(chunk);
   }
 
@@ -113,6 +118,14 @@ export function createSharedApi(world, options = {}) {
    * `/api/shared/me` routes say there is nobody.
    */
   const players = options.players ?? null;
+  /**
+   * Who took which rare rock, if this room shares them.
+   *
+   * Without one the Moon is every browser's own: common rocks always were,
+   * and the rare ones stay that way too, which is what a build with no
+   * register can honestly promise.
+   */
+  const rocks = options.rocks ?? null;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -492,6 +505,64 @@ export function createSharedApi(world, options = {}) {
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
           .end(JSON.stringify(place ?? {}));
+        return true;
+      }
+
+      /**
+       * Which rare rocks are already somebody's, and where a pile is standing.
+       *
+       * The whole register at first asking, then only what has changed since
+       * the version a client names - the Moon holds about 11,700 rare rocks,
+       * so even everything is a small answer. Common rocks are not in it:
+       * nobody competes for plain material.
+       *
+       * A browser that arrives without a token is given one here, because
+       * this page never opens the jelly room's stream and so has never been
+       * handed a cookie. It does not count as being present in that room.
+       */
+      if (path === "/api/shared/rocks" && request.method === "GET") {
+        if (!rocks) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        const headers = { "content-type": "application/json", "cache-control": "no-store" };
+        if (!readToken(request)) {
+          headers["set-cookie"] =
+            `${COOKIE}=${randomBytes(16).toString("base64url")}; HttpOnly; SameSite=Strict; Path=/api/shared; Max-Age=86400`;
+        }
+
+        response.writeHead(200, headers).end(JSON.stringify(rocks.since(Number(url.searchParams.get("since")))));
+        return true;
+      }
+
+      /**
+       * A claim on the rare rocks this client has just taken.
+       *
+       * The answer says which are theirs and which somebody else already
+       * has; the page only adds the granted ones to its collection, so two
+       * players never hold the same rock. Ids that are not shared at all -
+       * plain material - are left out of both lists.
+       */
+      if (path === "/api/shared/rocks" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!rocks || !token || !sameOrigin(request, "rocks")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request, 8 * 1024).then((value) => {
+          if (!Array.isArray(value?.ids)) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(rocks.claim(value.ids, token)));
+        });
+
         return true;
       }
 

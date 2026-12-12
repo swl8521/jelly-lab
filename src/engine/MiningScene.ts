@@ -11,6 +11,7 @@ import { spherePartition } from "../shared/partition";
 import { rockSites, harvestTargets, holdDuration, areaRadius, siteGap, sweepTargets, AREA_LIMIT_MAX, SWEEP_COST,
   type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
+import { type RockEvent } from "../shared/miningEvents";
 
 /** How many of a sweep's rocks fly up; the rest simply go. */
 const SWEEP_POPS = 48;
@@ -47,6 +48,10 @@ export class MiningScene {
   private blocked = false;
   private disposed = false;
   private pops: { mesh: THREE.Mesh; started: number; origin: THREE.Vector3; up: THREE.Vector3 }[] = [];
+
+  /** What the room says: the piles standing, and the rare rocks already taken. */
+  private events: RockEvent[] = [];
+  private taken: ReadonlySet<string> = new Set();
 
   private getSave: () => MiningSave;
   private collect: (ids: string[], item?: boolean) => void;
@@ -120,6 +125,15 @@ export class MiningScene {
     this.rebuild(); this.animate();
   }
 
+  /**
+   * What the room has to say. A rock somebody else took is not drawn, and a
+   * pile stands where the room says it stands.
+   */
+  setRoom(events: RockEvent[], taken: ReadonlySet<string>) {
+    this.events = events; this.taken = taken;
+    this.rebuild();
+  }
+
   setBlocked(blocked: boolean) { this.blocked = blocked; this.controls.enabled = !blocked; this.cancel(); }
 
   private rebuild() {
@@ -128,8 +142,9 @@ export class MiningScene {
     this.anchor.copy(focus);
     const key = partition.keyOf(focus);
     const harvested = new Set(this.getSave().harvested);
-    this.sites = partition.within(key, 28).flatMap(rockSites).filter(site =>
-      !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
+    const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
+    this.sites = standing.filter(site =>
+      !harvested.has(site.id) && !this.taken.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {

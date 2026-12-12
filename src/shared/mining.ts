@@ -1,7 +1,8 @@
-import { specimenAt, readRockCollection, type RockCollection, type RockRarity } from "./rockCatalog";
+import { specimenAt, readRockCollection, type RockCollection, type RockRarity, type RockSpecimen } from "./rockCatalog";
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
+import { eventSpecimenOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
 /** Hold mining, level by level: a shorter press for a steeper price. */
@@ -80,6 +81,26 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
   } catch { return fresh; }
 }
 
+/** The specimen a rock id stands for, or undefined for an id we cannot read. */
+export function specimenOf(id: string): RockSpecimen | undefined {
+  const fromEvent = eventSpecimenOf(id);
+  if (fromEvent) return fromEvent;
+  const match = /^(\d+:\d+)\/(\d+)$/.exec(id);
+  if (!match) return undefined;
+  try { return rockSites(match[1])[Number(match[2])]?.specimen; } catch { return undefined; }
+}
+
+/**
+ * Whether a rock is one the whole Moon competes for.
+ *
+ * Plain material is every browser's own; rare and above exists once, so the
+ * room decides who took it. An id nobody can read is nobody's business.
+ */
+export function isShared(id: string): boolean {
+  const grade = specimenOf(id);
+  return !!grade && grade.rarity !== "common";
+}
+
 export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSave {
   const known = new Set(save.harvested);
   const added = [...new Set(ids)].filter(id => !known.has(id));
@@ -87,9 +108,8 @@ export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSav
   const collection = { ...save.collection };
   let materials = 0, shards = 0;
   for (const id of added) {
-    const match = /^(\d+:\d+)\/(\d+)$/.exec(id);
-    let specimen;
-    try { if (match) specimen = rockSites(match[1])[Number(match[2])]?.specimen; } catch { /* Legacy IDs remain generic material. */ }
+    // An event pile's rocks carry their own ids, and keep their grade after a reload.
+    const specimen = specimenOf(id);
     if (!specimen || specimen.rarity === "common") materials++;
     else shards += SHARD_VALUE[specimen.rarity];
     if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { createSharedApi } from './server/shared-api.mjs'
 import { createPlayers } from './server/players.mjs'
+import { createRocks } from './server/rocks.mjs'
 import { readMoonGround } from './server/moon-ground.mjs'
 
 // https://vite.dev/config/
@@ -33,9 +34,10 @@ export default defineConfig({
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
       // 개발 기록은 서비스 파일과 섞지 않는다.
       const players = createPlayers({ file: 'data/players.dev.json' });
+      const rocks = createRocks({ file: 'data/rocks.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players },
+        { encodeSnapshot, players, rocks },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -45,7 +47,7 @@ export default defineConfig({
       server.httpServer?.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer?.once('close', () => { api.close(); players.close(); });
+      server.httpServer?.once('close', () => { api.close(); players.close(); rocks.close(); });
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
@@ -53,9 +55,10 @@ export default defineConfig({
       const ground = await readMoonGround(server.config.root, roundGroundFrom);
       // 개발 기록은 서비스 파일과 섞지 않는다.
       const players = createPlayers({ file: 'data/players.dev.json' });
+      const rocks = createRocks({ file: 'data/rocks.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players },
+        { encodeSnapshot, players, rocks },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -63,7 +66,7 @@ export default defineConfig({
       server.httpServer.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer.once('close', () => { api.close(); players.close(); });
+      server.httpServer.once('close', () => { api.close(); players.close(); rocks.close(); });
     },
   }],
   test: {

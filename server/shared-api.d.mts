@@ -153,6 +153,11 @@ export function createSharedApi(
     /** Turns a snapshot into bytes. Without it there is no socket transport. */
     encodeSnapshot?: (snapshot: never) => Uint8Array;
     /**
+     * Who took which rare rock. Without it the Moon is every browser's own:
+     * the shared-rock routes answer 404 and the page plays on alone.
+     */
+    rocks?: import("./rocks.d.mts").RockRegister;
+    /**
      * Where personal records are kept. Without it nobody has an id and the
      * room keeps nothing: that is a room from before this, and it still runs.
      */

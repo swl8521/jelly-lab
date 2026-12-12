@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { createStaticServer } from "./static-server.mjs";
 import { createSharedApi } from "./shared-api.mjs";
 import { createPlayers } from "./players.mjs";
+import { createRocks } from "./rocks.mjs";
 import { readMoonGround } from "./moon-ground.mjs";
 import { SharedWorld, encodeSnapshot, roundGroundFrom, IDLE_MS } from "../dist-ssr/SharedWorld.js";
 
@@ -19,19 +20,23 @@ const ground = await readMoonGround(root, roundGroundFrom);
 // 개인 기록은 빌드 산출물(root)이 아니라 저장소 옆 data/에 둔다.
 // 배포가 dist를 갈아치워도 기록은 남아야 한다.
 const players = createPlayers({ file: process.env.JELLY_PLAYERS ?? "data/players.json" });
+// 희귀 돌은 모두가 함께 쓰는 자원이라 누가 가져갔는지도 data/에 남긴다.
+const rocks = createRocks({ file: process.env.JELLY_ROCKS ?? "data/rocks.json" });
 const api = createSharedApi(
   new SharedWorld({ ground: ground ?? undefined }),
-  { encodeSnapshot, abandonMs: IDLE_MS, players },
+  { encodeSnapshot, abandonMs: IDLE_MS, players, rocks },
 );
 const server = createStaticServer(root, api);
 server.on("close", () => {
   api.close();
   players.close();
+  rocks.close();
 });
 // PM2가 멈출 때도 마지막 기록을 남긴다.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     players.close();
+    rocks.close();
     process.exit(0);
   });
 }

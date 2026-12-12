@@ -3,6 +3,7 @@ import { MiningScene } from "./MiningScene";
 import { areaLimit, holdDuration, readMiningSave, AREA_TIERS, HOLD_TIERS, SWEEP_COST } from "../shared/mining";
 import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
+import { eventAt } from "../shared/miningEvents";
 import * as THREE from "three";
 
 // Exercise input handlers without creating a WebGL renderer or a browser window.
@@ -190,7 +191,11 @@ function sweeper(shards: number) {
     { id: "far", direction: towards(0, 20), size: 1, turn: 0, specimen },
   ];
   const collect = vi.fn();
-  const manager = Object.create(MiningScene.prototype) as { useSweep: () => boolean; pops: unknown[] };
+  const manager = Object.create(MiningScene.prototype) as {
+    useSweep: () => boolean; pops: unknown[];
+    setRoom: (events: unknown[], taken: ReadonlySet<string>) => void;
+    events: unknown[]; taken: ReadonlySet<string>;
+  };
   Object.assign(manager, {
     blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
     controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
@@ -198,7 +203,7 @@ function sweeper(shards: number) {
     mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
     ground: { radiusAt: () => 100 },
   });
-  return { manager, collect };
+  return { manager, collect, sites };
 }
 
 describe("sweep item", () => {
@@ -211,5 +216,19 @@ describe("sweep item", () => {
     expect(ready.manager.useSweep()).toBe(true);
     expect(ready.collect).toHaveBeenCalledWith(["near"], true);
     expect(ready.manager.pops).toHaveLength(1);
+  });
+});
+
+// The room says where the piles are and which rare rocks are gone.
+describe("what the room says", () => {
+  it("draws the room's piles, and leaves out the rocks somebody else took", () => {
+    const { manager, sites } = sweeper(0);
+    const pile = eventAt(5, Date.now() + 1000);
+    const rebuild = vi.fn();
+    Object.assign(manager, { rebuild, taken: new Set<string>() });
+    manager.setRoom([pile], new Set([sites[0].id]));
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    expect(manager.events).toEqual([pile]);
+    expect(manager.taken.has(sites[0].id)).toBe(true);
   });
 });
