@@ -157,6 +157,8 @@ export function createSharedApi(
      * the shared-rock routes answer 404 and the page plays on alone.
      */
     rocks?: import("./rocks.d.mts").RockRegister;
+    /** The country board. Without it the room keeps no score. */
+    nations?: import("./nations.d.mts").NationRegister;
     /**
      * Where personal records are kept. Without it nobody has an id and the
      * room keeps nothing: that is a room from before this, and it still runs.

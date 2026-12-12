@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, areaLimit, areaRadius, holdDuration,
-  AREA_TIERS, HOLD_TIERS, SHARD_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites } from "./mining";
+import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTargets, goneRocks, pruneHarvest,
+  areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
+  SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites } from "./mining";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
@@ -174,5 +175,83 @@ describe("sweep item", () => {
     // Nothing left to take: the shards stay in the purse.
     expect(sweep(used, [sites[0].id])).toBe(used);
     expect(sweep(used, [])).toBe(used);
+  });
+});
+
+// A mined rock is gone for a while, not for good - and it comes back elsewhere.
+describe("rocks growing back", () => {
+  const sites = rockSites("17:0");
+  const plain = sites.filter(site => site.specimen.rarity === "common").map(site => site.id);
+  const prized = sites.find(site => site.specimen.rarity !== "common")!;
+
+  it("keeps a rock out of the ground for its grade's time, then puts it back", () => {
+    const start = 1_000_000;
+    const hold = REGROW_MS.common;
+    const save = harvest(readMiningSave(null), plain[0], start);
+    expect([...goneRocks(save, start)]).toEqual([plain[0]]);
+    expect([...goneRocks(save, start + hold - 1)]).toEqual([plain[0]]);
+    expect([...goneRocks(save, start + hold)]).toEqual([]);
+    // Mining it again before it is back earns nothing.
+    expect(harvest(save, plain[0], start + 10)).toBe(save);
+    // Once it is back it is a rock again, and pays again.
+    const second = harvest(save, plain[0], start + hold);
+    expect(second.rocks).toBe(2);
+    expect(second.lifetime).toBe(2);
+    expect(second.harvested).toEqual([{ id: plain[0], until: start + 2 * hold }]);
+  });
+
+  it("makes the Moon slower to replace the rarer grades", () => {
+    expect(regrowMs("common")).toBe(2 * 60 * 60_000);
+    expect(regrowMs("rare")).toBe(3 * 60 * 60_000);
+    expect(regrowMs("hero")).toBe(5 * 60 * 60_000);
+    expect(regrowMs("legendary")).toBe(12 * 60 * 60_000);
+    const start = 1_000_000;
+    const save = harvest(readMiningSave(null), prized.id, start);
+    const hold = regrowMs(prized.specimen.rarity);
+    expect(hold).toBeGreaterThan(REGROW_MS.common);
+    expect([...goneRocks(save, start + REGROW_MS.common)]).toEqual([prized.id]);
+    expect([...goneRocks(save, start + hold)]).toEqual([]);
+  });
+
+  it("stands a regrown rock somewhere else, never in the hole it left", () => {
+    const start = 1_000_000;
+    const before = rockSites("17:0", start);
+    expect(rockSites("17:0", start + 1000)).toBe(before);
+    const after = rockSites("17:0", start + REGROW_MS.common);
+    // The same rocks, in the same order, of the same grades.
+    expect(after.map(site => site.id)).toEqual(before.map(site => site.id));
+    expect(after.map(site => site.specimen.id)).toEqual(before.map(site => site.specimen.id));
+    // Standing somewhere new: every common rock has moved.
+    const moved = after.filter((site, index) =>
+      site.specimen.rarity === "common" && site.direction.x !== before[index].direction.x);
+    expect(moved).toHaveLength(after.filter(site => site.specimen.rarity === "common").length);
+    // A rarer rock keeps its place until its own clock comes round.
+    const stillThere = after.find(site => site.specimen.rarity === "legendary" || site.specimen.rarity === "hero");
+    if (stillThere) {
+      const was = before.find(site => site.id === stillThere.id)!;
+      expect(stillThere.direction).toEqual(was.direction);
+    }
+    expect(rockCycle(start)).not.toBe(rockCycle(start + REGROW_MS.legendary));
+  });
+
+  it("forgets what has grown back, but never what a region has given", () => {
+    const start = 1_000_000;
+    let save = readMiningSave(null);
+    for (const id of plain.slice(0, 3)) save = harvest(save, id, start);
+    expect(save.regions["17:0"]).toBe(3);
+    expect(pruneHarvest(save, start + 1)).toBe(save);
+    const grown = pruneHarvest(save, start + REGROW_MS.common);
+    expect(grown.harvested).toEqual([]);
+    // The tally that earns a region its name is untouched.
+    expect(grown.regions["17:0"]).toBe(3);
+    expect(grown.lifetime).toBe(3);
+    expect(readMiningSave(JSON.stringify(grown))).toEqual(grown);
+  });
+
+  it("drops what has grown back as it writes the next rock down", () => {
+    const start = 1_000_000;
+    const first = harvest(readMiningSave(null), plain[0], start);
+    const later = harvest(first, plain[1], start + REGROW_MS.common + 1);
+    expect(later.harvested).toEqual([{ id: plain[1], until: start + 2 * REGROW_MS.common + 1 }]);
   });
 });

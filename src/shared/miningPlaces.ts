@@ -26,14 +26,6 @@ export function regionName(key: string): string {
   names.set(key, nearest.place.name);
   return nearest.place.name;
 }
-export function regionCounts(ids: readonly string[]): Map<string, number> {
-  const result = new Map<string, number>();
-  for (const id of new Set(ids)) {
-    const match = /^(\d+:\d+)\/\d+$/.exec(id);
-    if (match) result.set(match[1], (result.get(match[1]) ?? 0) + 1);
-  }
-  return result;
-}
 /** Look north from the south so east-west ground labels read horizontally. */
 export function miningStartPose(radius: number) {
   const up = new THREE.Vector3(APOLLO_DIRECTION.x, APOLLO_DIRECTION.y, APOLLO_DIRECTION.z);

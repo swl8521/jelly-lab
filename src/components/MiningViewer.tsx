@@ -1,13 +1,19 @@
 import { RockCatalog } from "./RockCatalog";
-import { regionCounts, regionName, REGION_NAME_COST } from "../shared/miningPlaces";
+import { MoonMap } from "./MoonMap";
+import { CountryPicker } from "./CountryPicker";
+import { NationBoard } from "./NationBoard";
+import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { SPECIMENS } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
-  buyHold, buyArea, harvestMany, sweep, isShared, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS, MINING_KEY,
-  SWEEP_COST, SWEEP_RADIUS, readMiningSave, type MiningSave
+  buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
+  MINING_KEY, SWEEP_COST, SWEEP_RADIUS, readMiningSave, type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
+import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
+import { countryName } from "../shared/countries";
+import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
@@ -38,11 +44,13 @@ export default function MiningViewer() {
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
-  const regionalCounts = useMemo(() => regionCounts(save.harvested), [save.harvested]);
+  const regionalCounts = useMemo(() => new Map(Object.entries(save.regions)), [save.regions]);
   // The tier a level buys next, or undefined at the top of the ladder.
   const holdNext = HOLD_TIERS[save.hold];
   const areaNext = AREA_TIERS[save.area];
   const [catalog, setCatalog] = useState(false);
+  // What the map is drawn from, taken when it opens: a ref is not for rendering.
+  const [map, setMap] = useState<{ relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3 } | null>(null);
   const [discovery, setDiscovery] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [place, setPlace] = useState({ key: "", count: 0, lat: 0, lon: 0 });
@@ -56,6 +64,17 @@ export default function MiningViewer() {
   const [online, setOnline] = useState(true);
   // When the last claim came back short, so the same notice can play twice.
   const [missed, setMissed] = useState(0);
+  // The country board. `mine` is null until this browser says where it is from.
+  const [nations, setNations] = useState<NationState>(NO_NATIONS);
+  const [nationsOnline, setNationsOnline] = useState(true);
+  // Until the board has answered once, this browser is not asked anything:
+  // a build with no register would otherwise show a picker that leads nowhere.
+  const [nationsHeard, setNationsHeard] = useState(false);
+  const [board, setBoard] = useState(false);
+  // The picker: asked once by itself, and opened again by `국가 변경`.
+  const [picking, setPicking] = useState(false);
+  const [pickFailed, setPickFailed] = useState(false);
+  const nationRoom = useRef<NationRoom | null>(null);
 
   function persist(next: MiningSave) {
     if (next === current.current) return;
@@ -71,6 +90,14 @@ export default function MiningViewer() {
     effects.setVibration(readMiningVibration());
     feedback.current = effects;
     let manager: MiningScene | undefined;
+    // Which country this browser mines for, and how the countries stand.
+    let remembered: string | null;
+    try { remembered = localStorage.getItem(NATION_KEY); } catch { remembered = null; }
+    const countries = new NationRoom((state, reachable) => {
+      setNations(state); setNationsOnline(reachable);
+      if (reachable) setNationsHeard(true);
+    }, remembered);
+    nationRoom.current = countries;
     // What is already mine stays mine: the room is told on the first answer.
     let claimedOwn = false;
     const seen = new Set<number>();
@@ -86,7 +113,7 @@ export default function MiningViewer() {
       }
       if (claimedOwn) return;
       claimedOwn = true;
-      const already = current.current.harvested.filter(isShared);
+      const already = current.current.harvested.map(taken => taken.id).filter(isShared);
       if (already.length) void room.claim(already);
     });
     /** Adds what is now ours, whether it came from a press or from the room. */
@@ -119,17 +146,51 @@ export default function MiningViewer() {
         scene.current = manager;
         manager.setRoom(room.known.events, room.known.taken);
         room.start();
+        countries.start();
       } catch {
         setError("3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.");
       }
     });
     return () => {
-      cancelAnimationFrame(start); room.stop(); manager?.dispose(); scene.current = null;
+      cancelAnimationFrame(start); room.stop(); countries.stop(); nationRoom.current = null;
+      manager?.dispose(); scene.current = null;
       effects.dispose(); feedback.current = null;
     };
   }, []);
 
-  useEffect(() => { scene.current?.setBlocked(catalog); }, [catalog]);
+  const askingCountry = picking || (nationsHeard && nationsOnline && nations.mine === null);
+  useEffect(() => {
+    scene.current?.setBlocked(catalog || map !== null || board || askingCountry);
+  }, [catalog, map, board, askingCountry]);
+  /** Says where this browser is from, and remembers it for the next cookie. */
+  const pickCountry = (code: string) => {
+    setPickFailed(false);
+    void nationRoom.current?.join(code).then(chosen => {
+      if (!chosen) { setPickFailed(true); return; }
+      try { localStorage.setItem(NATION_KEY, chosen); } catch { /* 저장이 안 되면 다음 접속에 다시 묻는다 */ }
+      setPicking(false);
+    });
+  };
+  const toggleMap = () => setMap(open => open ? null : {
+    relief: scene.current?.relief() ?? null,
+    facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
+  });
+  // Rocks grow back on their own, so the page lets go of what has filled in -
+  // and when a grade's clock comes round its rocks stand somewhere new, which
+  // is a rebuild even on a page that has mined nothing.
+  useEffect(() => {
+    let cycle = rockCycle(Date.now());
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const turned = rockCycle(now);
+      const next = pruneHarvest(current.current, now);
+      if (next !== current.current) persist(next);
+      if (next === current.current && turned === cycle) return;
+      cycle = turned;
+      scene.current?.refresh();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
   // One tick a second, and only while a pile is standing, for the countdown.
   useEffect(() => {
     if (!piles.length) return;
@@ -151,7 +212,8 @@ export default function MiningViewer() {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if ((event.code === "KeyI" || event.code === "KeyB") && !event.repeat) { event.preventDefault(); setCatalog(open => !open); }
-      if (event.code === "Escape") setCatalog(false);
+      if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
+      if (event.code === "Escape") { setCatalog(false); setMap(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -204,6 +266,10 @@ export default function MiningViewer() {
             : "화면 가운데를 한 번에 수집"}
         </button>
       </div>
+      <button className="mining-bag" onClick={toggleMap}>달 지도 <span>{Object.keys(save.regions).length.toLocaleString()}구역</span></button>
+      <button className="mining-bag" onClick={() => setBoard(true)}>국가 랭킹 <span>{
+        nations.mine ? `${countryName(nations.mine)} ${rankOf(nations.board, nations.mine) || "-"}위` : "국가 미정"
+      }</span></button>
       <button className="mining-bag" onClick={() => setCatalog(true)}>수집품 <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
       <div className="mining-feedback" aria-label="채집 효과 설정">
         <button aria-pressed={sound} onClick={() => {
@@ -239,6 +305,11 @@ export default function MiningViewer() {
     {event && <div key={event.at} className="mining-event" role="status">
       <span>희귀 돌멩이 무더기 출현</span><strong>{coordsText(event.lat, event.lon)}</strong>
     </div>}
+    {board && <NationBoard mine={nations.mine} board={nations.board} online={nationsOnline}
+      onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
+    {askingCountry && <CountryPicker current={nations.mine} failed={pickFailed} onPick={pickCountry}
+      onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
+    {map && <MoonMap regions={save.regions} relief={map.relief} facing={map.facing} onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;

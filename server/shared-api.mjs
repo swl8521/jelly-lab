@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { worthOf } from "./rockGrade.mjs";
 
 const COOKIE = "jelly_client";
 /** Where a client opens a socket, which carries snapshots as bytes. */
@@ -126,6 +127,13 @@ export function createSharedApi(world, options = {}) {
    * register can honestly promise.
    */
   const rocks = options.rocks ?? null;
+  /**
+   * The country board, if this room keeps score between countries.
+   *
+   * Without one nobody is from anywhere and `/api/shared/nations` says there
+   * is no board, which is what a build with no register can honestly say.
+   */
+  const nations = options.nations ?? null;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -558,9 +566,71 @@ export function createSharedApi(world, options = {}) {
             return;
           }
 
+          const reply = rocks.claim(value.ids, token);
+          // What the room has just granted is also what this client's country
+          // has earned: worked out from the ids, never from a number sent in.
+          if (nations) nations.add(token, worthOf(reply.granted));
+
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(rocks.claim(value.ids, token)));
+            .end(JSON.stringify(reply));
+        });
+
+        return true;
+      }
+
+      /**
+       * Which country this browser mines for, and how the countries stand.
+       *
+       * The board is small - at most one row a country - so it is sent whole
+       * every time. A browser that arrives without a token is given one here,
+       * the same as the rock register does, because the mining page never
+       * opens the jelly room's stream.
+       */
+      if (path === "/api/shared/nations" && request.method === "GET") {
+        if (!nations) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        const token = readToken(request);
+        const headers = { "content-type": "application/json", "cache-control": "no-store" };
+        if (!token) {
+          headers["set-cookie"] =
+            `${COOKIE}=${randomBytes(16).toString("base64url")}; HttpOnly; SameSite=Strict; Path=/api/shared; Max-Age=86400`;
+        }
+
+        response.writeHead(200, headers)
+          .end(JSON.stringify({ mine: nations.mineOf(token), board: nations.board() }));
+        return true;
+      }
+
+      /**
+       * This browser mines for this country from now on.
+       *
+       * Changing is allowed, and the score stays with the country it was
+       * earned for. Anything that is not a country code is refused and the
+       * answer gives back the choice that still stands.
+       */
+      if (path === "/api/shared/nations" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!nations || !token || !sameOrigin(request, "nations")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request).then((value) => {
+          const mine = nations.join(token, value?.code);
+
+          if (!mine) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ mine, board: nations.board() }));
         });
 
         return true;

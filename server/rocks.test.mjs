@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRocks } from "./rocks.mjs";
+import { createRocks, REGROW_MS } from "./rocks.mjs";
 import { rockSites } from "../src/shared/mining";
 
 const sites = rockSites("17:0");
@@ -57,6 +57,22 @@ it("keeps one pile standing, and forgets the rocks of piles that have gone", () 
   rocks.close();
 });
 
+it("keeps the rarer grades out of the ground for longer", () => {
+  let clock = 1_000;
+  const rocks = store({ now: () => clock, life: 1_000_000 });
+  const rare = sites.find(site => site.specimen.rarity === "rare").id;
+  const hero = sites.find(site => site.specimen.rarity === "hero")?.id
+    ?? rockSites("33:0").find(site => site.specimen.rarity === "hero").id;
+  expect(rocks.claim([rare, hero], "ada").granted.sort()).toEqual([rare, hero].sort());
+  clock = 1_000 + REGROW_MS.rare + 1;
+  // The rare rock is back for everyone; the hero one is still Ada's.
+  expect(rocks.claim([rare], "bob").granted).toEqual([rare]);
+  expect(rocks.claim([hero], "bob").denied).toEqual([hero]);
+  clock = 1_000 + REGROW_MS.hero + 1;
+  expect(rocks.claim([hero], "bob").granted).toEqual([hero]);
+  rocks.close();
+});
+
 it("remembers who took what across a restart", () => {
   const rocks = store();
   rocks.claim([prized[0], prized[1]], "ada");
@@ -65,4 +81,21 @@ it("remembers who took what across a restart", () => {
   expect(reopened.since(0).taken.sort()).toEqual([prized[0], prized[1]].sort());
   expect(reopened.claim([prized[0]], "bob").denied).toEqual([prized[0]]);
   reopened.close();
+});
+
+it("lets a rare rock grow back, and hands the register over whole after it", () => {
+  let clock = 1_000;
+  const rocks = store({ now: () => clock, regrow: 10_000, life: 1_000_000 });
+  rocks.claim([prized[0]], "ada");
+  const mark = rocks.since(0).version;
+  clock = 5_000;
+  expect(rocks.since(mark)).toMatchObject({ full: false, taken: [] });
+  expect(rocks.claim([prized[0]], "bob").denied).toEqual([prized[0]]);
+  clock = 11_000;
+  // Grown back: nobody holds it, and a delta would have had no way to say so.
+  const after = rocks.since(mark);
+  expect(after.full).toBe(true);
+  expect(after.taken).toEqual([]);
+  expect(rocks.claim([prized[0]], "bob").granted).toEqual([prized[0]]);
+  rocks.close();
 });

@@ -6,6 +6,7 @@ import { createStaticServer } from "./static-server.mjs";
 import { createSharedApi } from "./shared-api.mjs";
 import { createPlayers } from "./players.mjs";
 import { createRocks } from "./rocks.mjs";
+import { createNations } from "./nations.mjs";
 import { readMoonGround } from "./moon-ground.mjs";
 import { SharedWorld, encodeSnapshot, roundGroundFrom, IDLE_MS } from "../dist-ssr/SharedWorld.js";
 
@@ -22,21 +23,25 @@ const ground = await readMoonGround(root, roundGroundFrom);
 const players = createPlayers({ file: process.env.JELLY_PLAYERS ?? "data/players.json" });
 // 희귀 돌은 모두가 함께 쓰는 자원이라 누가 가져갔는지도 data/에 남긴다.
 const rocks = createRocks({ file: process.env.JELLY_ROCKS ?? "data/rocks.json" });
+// 랭킹은 국가별이다. 나라의 점수는 사람이 떠나도 남아야 하므로 역시 data/에 둔다.
+const nations = createNations({ file: process.env.JELLY_NATIONS ?? "data/nations.json" });
 const api = createSharedApi(
   new SharedWorld({ ground: ground ?? undefined }),
-  { encodeSnapshot, abandonMs: IDLE_MS, players, rocks },
+  { encodeSnapshot, abandonMs: IDLE_MS, players, rocks, nations },
 );
 const server = createStaticServer(root, api);
 server.on("close", () => {
   api.close();
   players.close();
   rocks.close();
+  nations.close();
 });
 // PM2가 멈출 때도 마지막 기록을 남긴다.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     players.close();
     rocks.close();
+    nations.close();
     process.exit(0);
   });
 }

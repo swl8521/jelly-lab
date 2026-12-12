@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import * as THREE from "three";
-import { APOLLO_11, APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, miningStartPose, regionCounts, regionName } from "./miningPlaces";
+import { APOLLO_11, APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, miningStartPose, regionName } from "./miningPlaces";
 import { latLonOf } from "../world/moon";
 import { spherePartition } from "./partition";
+import { harvest, readMiningSave } from "./mining";
 import { basisAt } from "../objects/MoonGlobe";
 
 it("starts at Apollo 11 and projects east-west text horizontally on screen", () => {
@@ -20,10 +21,16 @@ it("starts at Apollo 11 and projects east-west text horizontally on screen", () 
   expect(Math.abs(right.y - left.y)).toBeLessThan(.00001);
 });
 
-it("unlocks the named location only at fifty distinct local collections", () => {
+it("unlocks the named location only once a region has given fifty rocks", () => {
   const key = spherePartition().keyOf(APOLLO_DIRECTION);
   expect(regionName(key)).toBe(APOLLO_PLACE.name);
-  const ids = Array.from({ length: 49 }, (_, i) => `${key}/${i}`);
-  expect(regionCounts([...ids, ids[0], "other/1"]).get(key)).toBe(REGION_NAME_COST - 1);
-  expect(regionCounts([...ids, `${key}/49`, "0:0/1"]).get(key)).toBe(REGION_NAME_COST);
+  // The tally a save keeps: what a region has ever given, which rocks growing
+  // back does not take away. See mining.test.ts for how it is counted.
+  let save = readMiningSave(null);
+  for (let rock = 0; rock < REGION_NAME_COST - 1; rock++) save = harvest(save, `${key}/${rock}`);
+  expect(save.regions[key]).toBe(REGION_NAME_COST - 1);
+  save = harvest(save, `${key}/${REGION_NAME_COST - 1}`);
+  expect(save.regions[key]).toBe(REGION_NAME_COST);
+  // An event pile earns no region its name.
+  expect(harvest(save, "e:7/0").regions[key]).toBe(REGION_NAME_COST);
 });

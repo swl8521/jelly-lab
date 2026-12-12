@@ -1,0 +1,144 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { readCountry } from "./countries.mjs";
+
+/**
+ * The score each country has taken out of the Moon.
+ *
+ * Ranking is between countries, not people: a browser says once which country
+ * it mines for, and from then on every rare rock the room grants it is worth
+ * its grade to that country. Only rare and above counts, and only as the
+ * register already knows it - the page never sends a number, so there is
+ * nothing for it to inflate.
+ *
+ * Changing country is allowed and the score stays where it was earned: the
+ * tally belongs to the country, not to the browser that happened to earn it,
+ * so nobody can walk a lead over to the next flag.
+ */
+
+/** A browser's choice is forgotten this long after its last word. */
+const FORGET_MS = 30 * 24 * 60 * 60_000;
+/** How long the register waits before writing itself out. */
+const SAVE_AFTER_MS = 5_000;
+
+export function createNations(options = {}) {
+  const file = resolve(options.file ?? "data/nations.json");
+  const now = options.now ?? (() => Date.now());
+  const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
+  const forgetMs = options.forgetMs ?? FORGET_MS;
+  /** code -> score, for every country that has ever been given one. */
+  const scores = new Map();
+  /** client token -> { code, at }: who mines for whom, while the cookie lasts. */
+  const mine = new Map();
+  let saveTimer = null;
+  let closed = false;
+
+  try {
+    const read = JSON.parse(readFileSync(file, "utf8"));
+    for (const row of Array.isArray(read?.countries) ? read.countries : []) {
+      const code = readCountry(row?.code);
+      const score = Number(row?.score);
+      if (code && Number.isFinite(score) && score > 0) scores.set(code, Math.floor(score));
+    }
+    const clock = now();
+    for (const row of Array.isArray(read?.clients) ? read.clients : []) {
+      const code = readCountry(row?.code);
+      const at = Number(row?.at) || 0;
+      if (!code || typeof row.id !== "string" || clock - at > forgetMs) continue;
+      mine.set(row.id, { code, at });
+    }
+  } catch {
+    // Nothing written yet: an empty board is the same start.
+  }
+
+  function writeNow() {
+    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+    const body = JSON.stringify({
+      version: 1,
+      saved: now(),
+      countries: [...scores].map(([code, score]) => ({ code, score })),
+      clients: [...mine].map(([id, entry]) => ({ id, code: entry.code, at: entry.at })),
+    });
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      const temp = `${file}.${process.pid}.tmp`;
+      writeFileSync(temp, body, "utf8");
+      renameSync(temp, file);
+    } catch (trouble) {
+      console.error("nations: 기록을 저장하지 못했습니다", trouble);
+    }
+  }
+
+  function later() {
+    if (closed || saveTimer !== null) return;
+    saveTimer = setTimeout(() => { saveTimer = null; writeNow(); }, saveAfterMs);
+    saveTimer.unref?.();
+  }
+
+  /** Forgets browsers that have not been heard from in a month. */
+  function tick() {
+    const clock = now();
+    for (const [id, entry] of mine) {
+      if (clock - entry.at > forgetMs) mine.delete(id);
+    }
+  }
+
+  /** Which country this browser mines for, or null if it has not said. */
+  function mineOf(client) {
+    const entry = typeof client === "string" ? mine.get(client) : undefined;
+    return entry ? entry.code : null;
+  }
+
+  /**
+   * This browser mines for this country from now on.
+   *
+   * Anything that is not a country is refused rather than stored, and the
+   * answer says so by giving back the choice that stands.
+   */
+  function join(client, code) {
+    const chosen = readCountry(code);
+    if (typeof client !== "string" || !client || !chosen) return mineOf(client);
+    mine.set(client, { code: chosen, at: now() });
+    // A country on the board with no score yet is still a country somebody
+    // mines for, so the board can show how many are digging for it.
+    if (!scores.has(chosen)) scores.set(chosen, 0);
+    later();
+    return chosen;
+  }
+
+  /** Puts points on this browser's country. Returns what the country now has. */
+  function add(client, points) {
+    const code = mineOf(client);
+    const worth = Math.floor(Number(points) || 0);
+    if (!code || worth <= 0) return code ? scores.get(code) ?? 0 : 0;
+    const total = (scores.get(code) ?? 0) + worth;
+    scores.set(code, total);
+    mine.set(client, { code, at: now() });
+    later();
+    return total;
+  }
+
+  /** The board: every country anybody mines for, best first. */
+  function board() {
+    tick();
+    const miners = new Map();
+    for (const entry of mine.values()) miners.set(entry.code, (miners.get(entry.code) ?? 0) + 1);
+    return [...scores]
+      .map(([code, score]) => ({ code, score, miners: miners.get(code) ?? 0 }))
+      .sort((a, b) => b.score - a.score || b.miners - a.miners || a.code.localeCompare(b.code));
+  }
+
+  return {
+    mineOf,
+    join,
+    add,
+    board,
+    /** For tests: how many browsers have said where they are from. */
+    size: () => mine.size,
+    close() {
+      if (closed) return;
+      closed = true;
+      writeNow();
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionCounts, regionName, miningStartPose } from "../shared/miningPlaces";
+import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
 import { latLonOf } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { specimenAppearance } from "../shared/rockCatalog";
@@ -8,8 +8,8 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, holdDuration, areaRadius, isShared, siteGap, sweepTargets, AREA_LIMIT_MAX,
-  SWEEP_COST, type MiningSave } from "../shared/mining";
+import { rockSites, harvestTargets, holdDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets,
+  AREA_LIMIT_MAX, SWEEP_COST, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
@@ -144,6 +144,15 @@ export class MiningScene {
     this.rebuild();
   }
 
+  /** Draws the Moon again: the ground fills in as rocks grow back. */
+  refresh() { this.rebuild(); }
+
+  /** The relief the map draws, once it is in. Null until then. */
+  relief() { return this.ground.relief; }
+
+  /** Which way the view is pointing, as a unit direction: where the map says "you". */
+  facing() { return this.controls.target.clone().normalize(); }
+
   /** The room has answered for these: whatever it said, they stop waiting. */
   settle(ids: readonly string[]) {
     let moved = false;
@@ -158,7 +167,7 @@ export class MiningScene {
     const focus = this.controls.target.clone().normalize();
     this.anchor.copy(focus);
     const key = partition.keyOf(focus);
-    const harvested = new Set(this.getSave().harvested);
+    const harvested = goneRocks(this.getSave(), Date.now());
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
       !harvested.has(site.id) && !this.taken.has(site.id) && !this.pending.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
@@ -182,7 +191,7 @@ export class MiningScene {
     this.mesh.count = this.sites.length;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.computeBoundingSphere();
-    const unlocked = [...regionCounts(this.getSave().harvested)].filter(([, count]) => count >= REGION_NAME_COST)
+    const unlocked = Object.entries(this.getSave().regions).filter(([, count]) => count >= REGION_NAME_COST)
       .map(([key]) => regionName(key)).sort();
     const currentName = regionName(key);
     const signature = `${currentName}|${unlocked.join("|")}`;

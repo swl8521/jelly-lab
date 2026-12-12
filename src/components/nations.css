@@ -1,0 +1,21 @@
+.country-picker, .nation-board { width: min(460px, 100%); }
+.country-note { margin: 14px 0 0; font-size: 11px; line-height: 1.7; color: #8e7e88; }
+.country-failed { color: #c0564a; }
+.country-search { width: 100%; margin-top: 12px; padding: 11px 13px; border: 1px solid #eadce3; border-radius: 12px; background: #fff; font: inherit; font-size: 13px; color: #4b3b43; }
+.country-search:focus-visible { outline: 2px solid #e4a0b8; outline-offset: 1px; }
+.country-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: min(46vh, 340px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.country-list button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid #eadce3; border-radius: 10px; background: #fff; font: inherit; font-size: 12px; color: #4b3b43; cursor: pointer; }
+.country-list button:hover { background: #fdf4f7; }
+.country-list button[aria-pressed="true"] { border-color: #e4a0b8; background: #fdf0f4; font-weight: 600; }
+.country-list small { color: #b3a1ab; letter-spacing: 0.06em; }
+.country-empty { padding: 14px 12px; border: 1px dashed #eadce3; border-radius: 10px; text-align: center; font-size: 12px; color: #9b8793; }
+.nation-mine { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: #f4e8ee; font-size: 12px; color: #775765; }
+.nation-list { list-style: none; margin: 14px 0 0; padding: 0; max-height: min(40vh, 300px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.nation-list li { display: grid; grid-template-columns: 28px 1fr auto auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #eadce3; border-radius: 10px; font-size: 12px; }
+.nation-list li.is-mine { border-color: #e4a0b8; background: #fdf0f4; }
+.nation-rank { color: #b3a1ab; text-align: center; font-variant-numeric: tabular-nums; }
+.nation-name { color: #4b3b43; }
+.nation-list small { color: #9b8793; }
+.nation-list strong { font-variant-numeric: tabular-nums; }
+.nation-change { margin-top: 14px; width: 100%; padding: 11px 13px; border: 1px solid #eadce3; border-radius: 12px; background: #fff; font: inherit; font-size: 12px; color: #775765; cursor: pointer; }
+.nation-change:hover { background: #fdf4f7; }

@@ -1,0 +1,144 @@
+import { countryOf } from "./countries";
+
+/**
+ * The page's side of the country board.
+ *
+ * Ranking is between countries: a browser says once which country it mines
+ * for, and from then on the room puts what it grants that browser on that
+ * country's tally. The page never sends a score - it only asks who is
+ * winning - so there is nothing here for anyone to inflate.
+ *
+ * The choice is kept in this browser as well as on the server, because the
+ * server knows a browser only by a cookie that lasts a day. When the cookie
+ * is new and the browser remembers a country, it says so again rather than
+ * asking the player a second time.
+ */
+export const NATION_URL = "/api/shared/nations";
+/** Where this browser remembers the country it picked. */
+export const NATION_KEY = "jelly-lab.nation.v1";
+/** How often the board is brought up to date while somebody is looking. */
+export const BOARD_POLL_MS = 30_000;
+
+export interface NationRow {
+  code: string;
+  score: number;
+  /** How many browsers are mining for this country right now. */
+  miners: number;
+}
+
+export interface NationState {
+  /** The country this browser mines for, as the server has it. */
+  mine: string | null;
+  board: NationRow[];
+}
+
+export const NO_NATIONS: NationState = { mine: null, board: [] };
+
+/** An answer only if it is one, with rows for countries this page can name. */
+export function readBoard(value: unknown): NationState | null {
+  if (!value || typeof value !== "object") return null;
+  const answer = value as { mine?: unknown; board?: unknown };
+  if (!Array.isArray(answer.board)) return null;
+  return {
+    mine: countryOf(answer.mine)?.code ?? null,
+    board: answer.board
+      .filter(row => countryOf(row?.code) && Number.isFinite(row?.score))
+      .map(row => ({
+        code: String(row.code).toUpperCase(),
+        score: Math.max(0, Math.floor(Number(row.score))),
+        miners: Math.max(0, Math.floor(Number(row.miners) || 0)),
+      })),
+  };
+}
+
+/** The country this browser remembers, if it is still a country. */
+export function readChosen(stored: string | null): string | null {
+  return countryOf(stored)?.code ?? null;
+}
+
+/** Where a country stands on the board: 1 is first. Unscored countries too. */
+export function rankOf(board: readonly NationRow[], code: string | null): number {
+  const at = board.findIndex(row => row.code === code);
+  return at < 0 ? 0 : at + 1;
+}
+
+/** Keeps a page in step with the board, and tells the room where it is from. */
+export class NationRoom {
+  private state: NationState = NO_NATIONS;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private reachable = true;
+  private kept: string | null = null;
+  private changed: (state: NationState, online: boolean) => void;
+
+  /** `remembered` is what this browser picked before, if anything. */
+  constructor(changed: (state: NationState, online: boolean) => void, remembered: string | null = null) {
+    this.changed = changed;
+    this.kept = readChosen(remembered);
+  }
+
+  get known(): NationState { return this.state; }
+  get online(): boolean { return this.reachable; }
+
+  start() {
+    void this.poll();
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /**
+   * This browser mines for this country from now on.
+   *
+   * Answers with the choice that stands, so a refused one leaves the picker
+   * open rather than pretending. Changing country is allowed: the score stays
+   * with the country that earned it.
+   */
+  async join(code: string): Promise<string | null> {
+    const wanted = countryOf(code)?.code;
+    if (!wanted) return this.state.mine;
+    try {
+      const response = await fetch(NATION_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-jelly-action": "nations" },
+        body: JSON.stringify({ code: wanted }),
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      const answer = readBoard(await response.json());
+      if (!answer) throw new Error("no answer");
+      this.kept = answer.mine;
+      this.state = answer;
+      this.settle(true);
+      return answer.mine;
+    } catch {
+      this.settle(false);
+      return null;
+    }
+  }
+
+  private async poll() {
+    if (this.stopped) return;
+    try {
+      const response = await fetch(NATION_URL, { headers: { accept: "application/json" } });
+      const answer = response.ok ? readBoard(await response.json()) : null;
+      if (!answer) throw new Error("no answer");
+      this.state = answer;
+      this.settle(true);
+      // A new cookie has forgotten a country this browser still remembers.
+      if (!answer.mine && this.kept) await this.join(this.kept);
+    } catch {
+      this.settle(false);
+    }
+    if (this.stopped) return;
+    this.timer = setTimeout(() => void this.poll(), BOARD_POLL_MS);
+  }
+
+  private settle(reachable: boolean) {
+    const was = this.reachable;
+    this.reachable = reachable;
+    if (reachable || was) this.changed(this.state, reachable);
+  }
+}

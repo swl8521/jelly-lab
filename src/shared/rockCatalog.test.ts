@@ -52,8 +52,11 @@ it("keeps rare specimens out of spendable materials, and records batch finds onc
 
 it("preserves older progress without inventing historical specimen identities", () => {
   const old = { rocks: 30, lifetime: 40, hold: true, area: true, harvested: ["17:0/3"] };
-  // Both flags of an older save read as the first upgrade level, and it holds no shards yet.
-  expect(readMiningSave(JSON.stringify(old))).toEqual({ ...old, hold: 1, area: 1, shards: 0, collection: {} });
+  // Both flags of an older save read as the first upgrade level, and it holds no
+  // shards yet. Its mined rocks have had long enough to grow back, but what they
+  // earned towards a region's name is kept.
+  expect(readMiningSave(JSON.stringify(old)))
+    .toEqual({ ...old, hold: 1, area: 1, shards: 0, collection: {}, harvested: [], regions: { "17:0": 1 } });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });
 });

@@ -11,6 +11,9 @@
 
 /** Rolls below this are rare, hero or legendary; above it, plain material. */
 export const PRIZED_BELOW = 0.0551;
+/** The page's own grade boundaries, in `src/shared/rockCatalog.ts` order. */
+const LEGENDARY_BELOW = 0.0001;
+const HERO_BELOW = 0.0051;
 
 const ORDINARY = /^\d+:\d+\/\d+$/;
 const FROM_EVENT = /^e:(\d+)\/(\d+)$/;
@@ -28,15 +31,40 @@ export function eventSeedOf(id) {
 }
 
 /**
- * Whether a rock id is one the room shares.
+ * What grade a rock id stands for.
  *
- * An event pile is rare throughout, so every rock in one counts. Anything that
- * is not an id at all is not shared, which is also how a client that sends
+ * An event pile is rare throughout, so every rock in one is rare. Anything the
+ * server cannot read as an id is common, which is also how a client that sends
  * nonsense is answered: with a no, not an error.
  */
+export function gradeOf(id) {
+  if (typeof id !== "string" || id.length > 40) return "common";
+  if (eventSeedOf(id) !== null) return "rare";
+  if (!ORDINARY.test(id)) return "common";
+  const roll = hash(`${id}:rarity:v2`) / 4294967296;
+  if (roll < LEGENDARY_BELOW) return "legendary";
+  if (roll < HERO_BELOW) return "hero";
+  return roll < PRIZED_BELOW ? "rare" : "common";
+}
+
+/**
+ * What one rock of each grade is worth, in shards.
+ *
+ * The same table the page pays out (`SHARD_VALUE` in `src/shared/mining.ts`),
+ * because it is also what a country scores for taking the rock. The server
+ * works it out from the id itself rather than believing a number a client
+ * sends, so there is nothing to inflate.
+ */
+export const SHARD_VALUE = { common: 0, rare: 1, hero: 5, legendary: 20 };
+
+/** What these rocks are worth to a country: the grades the room can vouch for. */
+export function worthOf(ids) {
+  let worth = 0;
+  for (const id of Array.isArray(ids) ? ids : []) worth += SHARD_VALUE[gradeOf(id)];
+  return worth;
+}
+
+/** Whether a rock id is one the room shares: rare and above. */
 export function isPrized(id) {
-  if (typeof id !== "string" || id.length > 40) return false;
-  if (eventSeedOf(id) !== null) return true;
-  if (!ORDINARY.test(id)) return false;
-  return hash(`${id}:rarity:v2`) / 4294967296 < PRIZED_BELOW;
+  return gradeOf(id) !== "common";
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isPrized, eventSeedOf, PRIZED_BELOW } from "./rockGrade.mjs";
+import { gradeOf, isPrized, eventSeedOf, PRIZED_BELOW } from "./rockGrade.mjs";
 import { rockSites } from "../src/shared/mining";
 import { rarityAt } from "../src/shared/rockCatalog";
 
@@ -9,6 +9,9 @@ it("agrees with the page about which rocks the room shares", () => {
     for (const site of rockSites(key)) {
       const shared = site.specimen.rarity !== "common";
       expect(isPrized(site.id)).toBe(shared);
+      // The grade itself has to match too: it is what decides how long the
+      // room holds a claim on the rock.
+      expect(gradeOf(site.id)).toBe(site.specimen.rarity);
       if (shared) prized++;
     }
   }
@@ -20,9 +23,11 @@ it("agrees with the page about which rocks the room shares", () => {
 
 it("counts every rock of an event pile, and nothing it cannot read", () => {
   expect(isPrized("e:12345/7")).toBe(true);
+  expect(gradeOf("e:12345/7")).toBe("rare");
   expect(eventSeedOf("e:12345/7")).toBe(12345);
   expect(eventSeedOf("17:0/3")).toBe(null);
   for (const nonsense of ["", "rock", "17:0", "e:x/1", null, 7, "1:1/" + "9".repeat(40)]) {
     expect(isPrized(nonsense)).toBe(false);
+    expect(gradeOf(nonsense)).toBe("common");
   }
 });

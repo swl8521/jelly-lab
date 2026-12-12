@@ -2,6 +2,7 @@ import { specimenAt, readRockCollection, type RockCollection, type RockRarity, t
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
+import { regionOf } from "./miningRegions";
 import { eventSpecimenOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
@@ -36,8 +37,62 @@ export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
 export const SWEEP_COST = 25;
 export const SWEEP_RADIUS = 12;
 export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
+/**
+ * How long a mined rock stays gone before it grows back, by grade.
+ *
+ * The rarer the rock the longer the Moon takes to make another (2026-12-12
+ * 사용자 결정). Plain material is every browser's own and comes back on its
+ * own clock; rare and above is the room's, and `server/rockGrade.mjs` holds
+ * the same numbers so both sides let go of a rock at the same moment.
+ */
+export const REGROW_MS: Record<RockRarity, number> = {
+  common: 2 * 60 * 60_000,
+  rare: 3 * 60 * 60_000,
+  hero: 5 * 60 * 60_000,
+  legendary: 12 * 60 * 60_000,
+};
+export function regrowMs(rarity: RockRarity = "common"): number { return REGROW_MS[rarity]; }
+
+/** A rock taken out of the ground, and when the ground has it again. */
+export interface TakenRock { id: string; until: number }
+
 /** Upgrade levels, not flags: 0 is locked, 1 the first tier bought. */
-export interface MiningSave { rocks: number; lifetime: number; hold: number; area: number; shards: number; collection: RockCollection; harvested: string[] }
+export interface MiningSave {
+  rocks: number; lifetime: number; hold: number; area: number; shards: number;
+  collection: RockCollection;
+  /** What is gone right now. It empties itself as the ground fills in. */
+  harvested: TakenRock[];
+  /**
+   * How many rocks each region has ever given. Region names are earned, so
+   * they cannot ride on `harvested` any more - that list now forgets.
+   */
+  regions: Record<string, number>;
+}
+
+/** The rocks still out of the ground: everything that has not grown back yet. */
+export function goneRocks(save: MiningSave, now: number): Set<string> {
+  const gone = new Set<string>();
+  for (const taken of save.harvested) if (taken.until > now) gone.add(taken.id);
+  return gone;
+}
+
+/** Drops what has grown back. The same save when nothing has. */
+export function pruneHarvest(save: MiningSave, now: number): MiningSave {
+  const standing = save.harvested.filter(taken => taken.until > now);
+  return standing.length === save.harvested.length ? save : { ...save, harvested: standing };
+}
+
+/**
+ * Which turn of each grade's clock it is.
+ *
+ * A rock that grows back stands somewhere else - the Moon does not put it
+ * where the last one was. Each grade keeps its own turn, so the view only
+ * rearranges as often as that grade comes back.
+ */
+export function rockCycle(now: number): string {
+  return `${Math.floor(now / REGROW_MS.common)}.${Math.floor(now / REGROW_MS.rare)}` +
+    `.${Math.floor(now / REGROW_MS.hero)}.${Math.floor(now / REGROW_MS.legendary)}`;
+}
 
 /** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
 export function holdDuration(level: number): number {
@@ -63,7 +118,7 @@ function levelOf(value: unknown, tiers: number, missing: number | null): number 
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {}, harvested: [] };
+  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {}, harvested: [], regions: {} };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -76,8 +131,22 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     // A save from before the sweep item simply starts with no shards.
     const shards = value.shards ?? 0;
     if (!Number.isSafeInteger(shards) || shards < 0) return fresh;
+    // A save from before rocks grew back holds plain ids: its ground has had
+    // long enough to fill in, and what those rocks earned is in `regions`.
+    const legacyIds = value.harvested.filter((id: unknown) => typeof id === "string") as string[];
+    const harvested = (value.harvested as unknown[])
+      .filter((taken): taken is { id: string; until?: number; at?: number } => !!taken && typeof taken === "object"
+        && typeof (taken as TakenRock).id === "string")
+      .map(taken => ({
+        id: taken.id,
+        // A save written before the grades had their own clocks holds the hour it was mined.
+        until: Number.isFinite(taken.until) ? taken.until as number
+          : Number.isFinite(taken.at) ? (taken.at as number) + REGROW_MS.common : 0,
+      }))
+      .filter(taken => Number.isFinite(taken.until));
+    const regions = readRegions(value.regions, legacyIds);
     return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
-      harvested: [...new Set<string>(value.harvested.filter((id: unknown) => typeof id === "string"))] };
+      harvested, regions };
   } catch { return fresh; }
 }
 
@@ -101,11 +170,28 @@ export function isShared(id: string): boolean {
   return !!grade && grade.rarity !== "common";
 }
 
-export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSave {
-  const known = new Set(save.harvested);
+/** The region tally as it is stored, counting an older save's rocks once. */
+function readRegions(value: unknown, legacyIds: readonly string[]): Record<string, number> {
+  const regions: Record<string, number> = {};
+  if (value && typeof value === "object") {
+    for (const [key, count] of Object.entries(value as Record<string, unknown>)) {
+      if (/^\d+:\d+$/.test(key) && Number.isSafeInteger(count) && (count as number) > 0) regions[key] = count as number;
+    }
+  }
+  for (const id of legacyIds) {
+    const region = regionOf(id);
+    if (region) regions[region] = (regions[region] ?? 0) + 1;
+  }
+  return regions;
+}
+
+export function harvestMany(save: MiningSave, ids: readonly string[], now = Date.now()): MiningSave {
+  const grown: TakenRock[] = [];
+  const known = goneRocks(save, now);
   const added = [...new Set(ids)].filter(id => !known.has(id));
   if (!added.length) return save;
   const collection = { ...save.collection };
+  const regions = { ...save.regions };
   let materials = 0, shards = 0;
   for (const id of added) {
     // An event pile's rocks carry their own ids, and keep their grade after a reload.
@@ -113,11 +199,17 @@ export function harvestMany(save: MiningSave, ids: readonly string[]): MiningSav
     if (!specimen || specimen.rarity === "common") materials++;
     else shards += SHARD_VALUE[specimen.rarity];
     if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;
+    const region = regionOf(id);
+    if (region) regions[region] = (regions[region] ?? 0) + 1;
+    grown.push({ id, until: now + regrowMs(specimen?.rarity) });
   }
+  // What grew back is dropped here, so the list stays the size of a few hours' work.
+  const standing = save.harvested.filter(taken => taken.until > now);
   return { ...save, rocks: save.rocks + materials, shards: save.shards + shards,
-    lifetime: save.lifetime + added.length, collection, harvested: [...save.harvested, ...added] };
+    lifetime: save.lifetime + added.length, collection, regions,
+    harvested: [...standing, ...grown] };
 }
-export function harvest(save: MiningSave, id: string): MiningSave { return harvestMany(save, [id]); }
+export function harvest(save: MiningSave, id: string, now = Date.now()): MiningSave { return harvestMany(save, [id], now); }
 export function buyArea(save: MiningSave): MiningSave {
   const next = AREA_TIERS[save.area];
   return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, area: save.area + 1 };
@@ -152,16 +244,51 @@ export function buyHold(save: MiningSave): MiningSave {
   return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, hold: save.hold + 1 };
 }
 
-/** Stable deposits per spherical cell; revisits never reroll mined rocks. */
-export function rockSites(key: string) {
+function fnv(text: string): number {
+  let value = 2166136261;
+  for (const letter of text) value = Math.imul(value ^ letter.charCodeAt(0), 16777619) >>> 0;
+  return value;
+}
+
+/** A cell's rocks, built once per turn of the clocks and kept for a while. */
+const cells = new Map<string, ReturnType<typeof buildSites>>();
+const MOST_CELLS = 400;
+
+function buildSites(key: string, now: number) {
   const cell = sphereCellOf(key);
-  let seed = 2166136261;
-  for (const letter of key) seed = Math.imul(seed ^ letter.charCodeAt(0), 16777619) >>> 0;
+  let seed = fnv(key);
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  // How many rocks a cell holds, and what each one is, never change.
   const count = 110 + Math.floor(random() * 71);
   return Array.from({ length: count }, (_, index) => {
-    const lat = cell.minLat + (cell.maxLat - cell.minLat) * (0.02 + random() * 0.96);
-    const lon = cell.minLon + (cell.maxLon - cell.minLon) * (0.02 + random() * 0.96);
-    return { id: `${key}/${index}`, direction: towards(lat, lon), size: 0.65 + random() * 0.8, turn: random() * Math.PI * 2, specimen: specimenAt(key, index, count) };
+    const specimen = specimenAt(key, index, count);
+    // Where it stands does, every time its grade comes back round.
+    let place = fnv(`${key}/${index}:place:${Math.floor(now / regrowMs(specimen.rarity))}`);
+    const roll = () => { place = (Math.imul(place, 1664525) + 1013904223) >>> 0; return place / 4294967296; };
+    const lat = cell.minLat + (cell.maxLat - cell.minLat) * (0.02 + roll() * 0.96);
+    const lon = cell.minLon + (cell.maxLon - cell.minLon) * (0.02 + roll() * 0.96);
+    return { id: `${key}/${index}`, direction: towards(lat, lon), size: 0.65 + roll() * 0.8, turn: roll() * Math.PI * 2, specimen };
   });
+}
+
+/**
+ * A cell's deposits: the same rocks, standing somewhere new each time they
+ * grow back.
+ *
+ * How many a cell holds and what grade each is are fixed, so a rock's id means
+ * the same thing for ever and the room can keep a register of them. Where each
+ * one stands comes from its grade's turn of the clock, so ground that has been
+ * worked out fills in somewhere else rather than in the same holes. The result
+ * is held for the turn it was built for - a rebuild reads fifty cells.
+ *
+ * Treat the array as read-only: callers share it.
+ */
+export function rockSites(key: string, now = Date.now()) {
+  const stamp = `${key}|${rockCycle(now)}`;
+  const held = cells.get(stamp);
+  if (held) return held;
+  const built = buildSites(key, now);
+  if (cells.size >= MOST_CELLS) cells.clear();
+  cells.set(stamp, built);
+  return built;
 }

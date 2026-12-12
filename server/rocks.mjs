@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { eventSeedOf, isPrized } from "./rockGrade.mjs";
+import { eventSeedOf, gradeOf, isPrized } from "./rockGrade.mjs";
 
 /**
  * Who took which rare rock, for the whole Moon.
@@ -13,7 +13,23 @@ import { eventSeedOf, isPrized } from "./rockGrade.mjs";
  */
 
 /** A pile of rare rocks drops this often and stands exactly as long. */
-export const EVENT_INTERVAL_MS = 600_000;
+export const EVENT_INTERVAL_MS = 30 * 60_000;
+/**
+ * How long a rock stays somebody's before it grows back for everyone.
+ *
+ * The same clocks the page keeps its own mined rocks gone by (`REGROW_MS` in
+ * `src/shared/mining.ts`), so the two sides of a rock disappear and return
+ * together. The rarer the grade the longer the Moon takes to replace it; the
+ * register only ever holds rare and above, but common is here so the two
+ * tables can be read side by side. Without it the Moon's 11,664 rare rocks
+ * would simply run out.
+ */
+export const REGROW_MS = {
+  common: 2 * 60 * 60_000,
+  rare: 3 * 60 * 60_000,
+  hero: 5 * 60 * 60_000,
+  legendary: 12 * 60 * 60_000,
+};
 /** At most this many ids in one claim; a press cannot take more than a few. */
 export const MOST_CLAIMED = 200;
 /** How long the register waits before writing itself out. */
@@ -24,11 +40,17 @@ export function createRocks(options = {}) {
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const life = options.life ?? EVENT_INTERVAL_MS;
+  // A number holds every grade for the same time; tests use it to run fast.
+  const regrow = typeof options.regrow === "number"
+    ? { common: options.regrow, rare: options.regrow, hero: options.regrow, legendary: options.regrow }
+    : { ...REGROW_MS, ...options.regrow };
   const nextSeed = options.seed ?? (() => Math.floor(Math.random() * 1_000_000_000));
   /** id -> { version, at, by }: the version is what makes a delta possible. */
   const held = new Map();
   let events = [];
   let version = 0;
+  /** The version at which something was last let go, so a delta cannot miss it. */
+  let freedAt = 0;
   let saveTimer = null;
   let closed = false;
 
@@ -80,12 +102,21 @@ export function createRocks(options = {}) {
    */
   function tick() {
     const clock = now();
+    // Rare rocks grow back, so a claim is only ever held for a while - and the
+    // rarer the rock, the longer that while is.
+    let freed = false;
+    for (const [id, entry] of held) {
+      if (clock - entry.at < regrow[gradeOf(id)]) continue;
+      held.delete(id);
+      freed = true;
+    }
+    if (freed) { freedAt = ++version; later(); }
     const standing = events.filter(event => event.endsAt > clock);
     if (standing.length !== events.length) {
       const gone = new Set(events.filter(event => event.endsAt <= clock).map(event => event.seed));
       for (const [id] of held) {
         const seed = eventSeedOf(id);
-        if (seed !== null && gone.has(seed)) held.delete(id);
+        if (seed !== null && gone.has(seed)) { held.delete(id); freedAt = version + 1; }
       }
       events = standing;
       version++;
@@ -101,7 +132,9 @@ export function createRocks(options = {}) {
   /** The register as a client needs it: everything, or only what is new to it. */
   function since(mark) {
     tick();
-    const full = !Number.isSafeInteger(mark) || mark <= 0 || mark > version;
+    // A delta can only add, so a client that missed a rock growing back is
+    // handed the register whole rather than left holding one that is there.
+    const full = !Number.isSafeInteger(mark) || mark <= 0 || mark > version || mark < freedAt;
     const taken = full
       ? [...held.keys()]
       : [...held].filter(([, entry]) => entry.version > mark).map(([id]) => id);

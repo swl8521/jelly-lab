@@ -1,0 +1,96 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { globeShell } from "../objects/MoonGlobe";
+import { paintProgress } from "../shared/moonProgress";
+import { MOON_SPHERE_RADIUS } from "../world/moon";
+import type { Heights } from "../world/moonHeight";
+
+/** How finely the map's ball is cut. The Moon holds 1,478 regions to show. */
+const SEGMENTS = 192;
+/** Where the camera sits, as a multiple of the Moon's radius. */
+const BACK = 2.6;
+
+/**
+ * The Moon as a small ball you can turn, coloured by how much of it you have
+ * worked. The same relief and the same shell the ground is drawn from, so the
+ * map is the place rather than a picture of it.
+ */
+export class MoonMapScene {
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(38, 1, 1, MOON_SPHERE_RADIUS * 12);
+  private renderer: THREE.WebGLRenderer;
+  private controls: OrbitControls;
+  private globe: THREE.Mesh;
+  private marker: THREE.Mesh;
+  private observer: ResizeObserver;
+  private frame = 0;
+  private disposed = false;
+
+  constructor(host: HTMLElement, relief: Heights | null, regions: Record<string, number>, facing: THREE.Vector3) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    host.append(this.renderer.domElement);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 2.1));
+    const sun = new THREE.DirectionalLight(0xfff6e8, 2.2);
+    sun.position.set(1, 1, 2).multiplyScalar(MOON_SPHERE_RADIUS * 4);
+    this.scene.add(sun);
+
+    const shell = globeShell(SEGMENTS, relief);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(new THREE.BufferAttribute(shell.indices, 1));
+    geometry.setAttribute("position", new THREE.BufferAttribute(shell.positions, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(paintProgress(shell, regions), 3));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    this.globe = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    this.scene.add(this.globe);
+
+    // Where the player is standing, so the map can be read against the view.
+    this.marker = new THREE.Mesh(
+      new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.022, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff6f91 }),
+    );
+    this.marker.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * 1.01);
+    this.scene.add(this.marker);
+
+    this.camera.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * BACK);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enablePan = false;
+    this.controls.enableDamping = true;
+    this.controls.autoRotate = true;
+    this.controls.autoRotateSpeed = 0.45;
+    this.controls.minDistance = MOON_SPHERE_RADIUS * 1.25;
+    this.controls.maxDistance = MOON_SPHERE_RADIUS * 5;
+    this.controls.update();
+
+    this.observer = new ResizeObserver(() => {
+      const { width, height } = host.getBoundingClientRect();
+      if (!width || !height) return;
+      this.renderer.setSize(width, height);
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+    });
+    this.observer.observe(host);
+    this.animate();
+  }
+
+  private animate = () => {
+    if (this.disposed) return;
+    this.frame = requestAnimationFrame(this.animate);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.observer.disconnect();
+    this.controls.dispose();
+    this.globe.geometry.dispose();
+    (this.globe.material as THREE.Material).dispose();
+    this.marker.geometry.dispose();
+    (this.marker.material as THREE.Material).dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

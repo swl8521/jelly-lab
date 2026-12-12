@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { createSharedApi } from './server/shared-api.mjs'
 import { createPlayers } from './server/players.mjs'
 import { createRocks } from './server/rocks.mjs'
+import { createNations } from './server/nations.mjs'
 import { readMoonGround } from './server/moon-ground.mjs'
 
 // https://vite.dev/config/
@@ -35,9 +36,10 @@ export default defineConfig({
       // 개발 기록은 서비스 파일과 섞지 않는다.
       const players = createPlayers({ file: 'data/players.dev.json' });
       const rocks = createRocks({ file: 'data/rocks.dev.json' });
+      const nations = createNations({ file: 'data/nations.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players, rocks },
+        { encodeSnapshot, players, rocks, nations },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -47,7 +49,7 @@ export default defineConfig({
       server.httpServer?.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer?.once('close', () => { api.close(); players.close(); rocks.close(); });
+      server.httpServer?.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); });
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
@@ -56,9 +58,10 @@ export default defineConfig({
       // 개발 기록은 서비스 파일과 섞지 않는다.
       const players = createPlayers({ file: 'data/players.dev.json' });
       const rocks = createRocks({ file: 'data/rocks.dev.json' });
+      const nations = createNations({ file: 'data/nations.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players, rocks },
+        { encodeSnapshot, players, rocks, nations },
       );
       server.middlewares.use((request, response, next) => {
         if (!api.handle(request, response)) next();
@@ -66,7 +69,7 @@ export default defineConfig({
       server.httpServer.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer.once('close', () => { api.close(); players.close(); rocks.close(); });
+      server.httpServer.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); });
     },
   }],
   test: {

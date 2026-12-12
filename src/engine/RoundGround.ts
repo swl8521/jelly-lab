@@ -118,6 +118,9 @@ export class RoundGround {
   /** Whether the real heights are in rather than a smooth ball. */
   get loaded(): boolean { return this.heights !== null; }
 
+  /** The relief itself, for a second view of the same Moon (the map). */
+  get relief(): Heights | null { return this.heights; }
+
   /**
    * Centres the ground on this place, if the player has walked far enough.
    *
