@@ -1,5 +1,5 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
-import { latLonOf, towards } from "../world/moon";
+import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { specimenAppearance } from "../shared/rockCatalog";
 import * as THREE from "three";
@@ -67,6 +67,22 @@ export class MiningScene {
   private pending = new Set<string>();
   /** Whether the detector item is lit, which makes the rare rocks shout. */
   private detector = false;
+  /**
+   * The flags this browser has planted, as poles on the ground.
+   *
+   * The map has them too, but a flag is meant to be seen from where you are
+   * standing: it marks the region you came back for. Only the ones near the
+   * view are built - a pole on the far side of the Moon is not a landmark.
+   */
+  private flagGroup = new THREE.Group();
+  private flagShape = {
+    pole: new THREE.CylinderGeometry(0.05, 0.05, 3, 6),
+    cloth: new THREE.BoxGeometry(0.9, 0.5, 0.04),
+  };
+  private flagPaint = {
+    pole: new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: .7 }),
+    cloth: new THREE.MeshBasicMaterial({ color: 0x55c8ff }),
+  };
 
   private getSave: () => MiningSave;
   private collect: (ids: string[], pay?: Payment) => void;
@@ -81,7 +97,7 @@ export class MiningScene {
     this.scene.background = new THREE.Color(0x080a10);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.scene.add(this.ground.group, new THREE.AmbientLight(0xffffff, 2));
+    this.scene.add(this.ground.group, this.flagGroup, new THREE.AmbientLight(0xffffff, 2));
     const sun = new THREE.DirectionalLight(0xfff4df, 3);
     sun.position.set(60, 150, 100); this.scene.add(sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -227,6 +243,7 @@ export class MiningScene {
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
       !harvested.has(site.id) && !this.taken.has(site.id) && !this.pending.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
+    this.standFlags(focus, partition);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {
@@ -259,6 +276,28 @@ export class MiningScene {
       this.ground.setNameFilter(place => visible.has(place.name), visible.has(currentName) ? currentName : null);
     }
     this.report(key, this.sites.length, latLonOf(focus.x, focus.y, focus.z));
+  }
+
+  /** Stands a pole on every flagged region near the view, and clears the rest. */
+  private standFlags(focus: THREE.Vector3, partition: ReturnType<typeof spherePartition>) {
+    this.flagGroup.clear();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const key of this.getSave().flags) {
+      let centre;
+      try { centre = partition.centreOf(key); } catch { continue; }
+      const out = new THREE.Vector3(centre.x, centre.y ?? 0, centre.z).normalize();
+      // Far enough away to be out of sight: 60 units is 600 km of ground.
+      if (out.distanceTo(focus) * MOON_SPHERE_RADIUS > 60) continue;
+      const pole = new THREE.Mesh(this.flagShape.pole, this.flagPaint.pole);
+      pole.position.y = 1.5;
+      const cloth = new THREE.Mesh(this.flagShape.cloth, this.flagPaint.cloth);
+      cloth.position.set(0.47, 2.7, 0);
+      const stand = new THREE.Group();
+      stand.add(pole, cloth);
+      stand.position.copy(out).multiplyScalar(this.ground.radiusAt(out.x, out.y, out.z));
+      stand.quaternion.setFromUnitVectors(up, out);
+      this.flagGroup.add(stand);
+    }
   }
 
   private hit(x: number, y: number) {
@@ -463,6 +502,9 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
+    this.flagGroup.clear();
+    this.flagShape.pole.dispose(); this.flagShape.cloth.dispose();
+    this.flagPaint.pole.dispose(); this.flagPaint.cloth.dispose();
     this.hpShape.back.dispose(); this.hpShape.fill.dispose();
     this.hpPaint.back.dispose(); this.hpPaint.fill.dispose();
     this.pops.forEach(pop => (pop.mesh.material as THREE.Material).dispose());

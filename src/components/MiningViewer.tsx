@@ -378,7 +378,7 @@ export default function MiningViewer() {
         }}>{text.refill} · {text.itemCost(ITEMS.refill.cost)}</button>
         <small>{clock - refused < 6_000 ? text.nothingToRefill : text.refillAbout}</small>
         <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
-          onClick={() => persist(plantFlag(current.current, place.key))}>
+          onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
           {text.flag} · {text.itemCost(ITEMS.flag.cost)}
         </button>
         <small>{save.flags.includes(place.key) ? text.flagHere
@@ -457,7 +457,7 @@ export default function MiningViewer() {
         scene.current?.goTo({ x: point.x, y: point.y ?? 0, z: point.z });
         setMap(null);
       }}
-      onPull={key => persist(pullFlag(current.current, key))}
+      onPull={key => { persist(pullFlag(current.current, key)); scene.current?.refresh(); }}
       onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
