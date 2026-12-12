@@ -8,7 +8,7 @@ import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { spherePartition } from "../shared/partition";
-import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets, ITEMS,
+import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, sweepTargets, setReach, ITEMS,
   AREA_LIMIT_MAX, SWEEP_COST, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
@@ -267,7 +267,7 @@ export class MiningScene {
       if (press.anchor && siteGap(press.anchor, site.direction) > areaRadius(save.area)) return false;
       press.anchor ??= site.direction;
     }
-    const targets = harvestTargets(save.area, site, this.sites);
+    const targets = harvestTargets(save.area, site, this.sites, setReach(save));
     const now = performance.now();
     const depleted: typeof targets = [];
     for (const target of targets) {

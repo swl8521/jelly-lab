@@ -104,6 +104,12 @@ export interface MiningTexts {
   mapNote(cost: number): string;
   mapEmpty: string;
   mapNearest(percent: number): string;
+  setsTitle: string;
+  setsNote: string;
+  setReward(rarity: string): string;
+  setWhole: string;
+  setLeft(missing: number): string;
+  detectorAlways: string;
   mapFlags(count: number, most: number): string;
   mapFlagsNote(cost: number): string;
   mapTravel: string;
@@ -270,6 +276,17 @@ const KO: MiningTexts = {
   mapNote: cost => `구역마다 돌 ${cost}개를 캐면 이름이 열려요. 많이 캔 자리일수록 밝게 빛납니다.`,
   mapEmpty: "아직 이름을 연 구역이 없어요.",
   mapNearest: percent => `가장 가까운 구역이 ${percent}% 왔어요.`,
+  setsTitle: "등급 완성 보상",
+  setsNote: "한 등급의 네 종류를 모두 발견하면 영구 보상이 열립니다. 조각으로 바꿔도 발견 기록은 남습니다.",
+  setReward: rarity => ({
+    일반: "한 번에 캐는 돌 +1개",
+    희귀: "희귀 이상 1개당 조각 +1",
+    영웅: "누르는 시간 10% 단축",
+    전설: "탐지기 상시 적용",
+  } as Record<string, string>)[rarity] ?? "",
+  setWhole: "열림",
+  setLeft: missing => `${ko(missing)}종 남음`,
+  detectorAlways: "도감 전설 완성 보상으로 상시 켜져 있어요.",
   mapFlags: (count, most) => `세운 깃발 ${count} / ${most}`,
   mapFlagsNote: cost => `깃발을 누르거나 아래 목록에서 이동하면 그 구역으로 갑니다. 한 번에 돌 ${cost}개가 듭니다.`,
   mapTravel: "이동",
@@ -436,6 +453,17 @@ const EN: MiningTexts = {
   mapNote: cost => `Mine ${cost} rocks in a region to open its name. The more you take, the brighter it glows.`,
   mapEmpty: "No region has opened its name yet.",
   mapNearest: percent => `The nearest region is ${percent}% of the way there.`,
+  setsTitle: "Grade set rewards",
+  setsNote: "Find all four kinds of a grade to open a reward for good. Turning a specimen into shards keeps the record.",
+  setReward: rarity => ({
+    Common: "+1 rock to a press",
+    Rare: "+1 shard from every prized rock",
+    Hero: "Presses 10% shorter",
+    Legendary: "Detector always lit",
+  } as Record<string, string>)[rarity] ?? "",
+  setWhole: "Open",
+  setLeft: missing => `${en(missing)} to go`,
+  detectorAlways: "Always lit, from the whole legendary row.",
   mapFlags: (count, most) => `Flags planted ${count} / ${most}`,
   mapFlagsNote: cost => `Tap a flag, or travel from the list below, to stand there again. Each jump costs ${cost} rocks.`,
   mapTravel: "Travel",

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { SPECIMENS, specimenAt, readRockCollection, rarityAt } from "./rockCatalog";
+import { ROCK_KINDS, SPECIMENS, specimenAt, readRockCollection, rarityAt, wholeGrades } from "./rockCatalog";
 import { buyArea, buyHold, harvestMany, readMiningSave, rockSites } from "./mining";
 import { bandCount, columnCount } from "./sphereCells";
 
@@ -73,4 +73,13 @@ it("uses mutually exclusive 0.01% legendary, 0.5% hero and 5% rare intervals", (
   expect(rarityAt(0.0550999)).toBe("rare");
   expect(rarityAt(0.0551)).toBe("common");
   expect(rarityAt(0.99999)).toBe("common");
+});
+
+it("counts a grade's row as whole only when all four kinds are in it", () => {
+  const three = Object.fromEntries(ROCK_KINDS.slice(0, 3).map(kind => [`${kind.id}:rare`, 1]));
+  expect(wholeGrades(three)).toEqual([]);
+  const four = { ...three, [`${ROCK_KINDS[3].id}:rare`]: 1 };
+  expect(wholeGrades(four)).toEqual(["rare"]);
+  // A record is what counts, so a specimen spent on shards still holds the row.
+  expect(wholeGrades({ ...four, [`${ROCK_KINDS[0].id}:rare`]: 7 })).toEqual(["rare"]);
 });

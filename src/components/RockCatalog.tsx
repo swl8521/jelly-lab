@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { ROCK_RARITIES, SPECIMENS, kindAbout, kindName, rarityName, type RockCollection } from "../shared/rockCatalog";
+import { ROCK_KINDS, ROCK_RARITIES, SPECIMENS, kindAbout, kindName, rarityName, wholeGrades,
+  type RockCollection } from "../shared/rockCatalog";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { miningTexts } from "../shared/miningTexts";
@@ -14,6 +15,8 @@ export function RockCatalog({ collection, materials, shards, lifetime, lang, onC
   const scroll = useDragScroll<HTMLElement>();
   const text = miningTexts(lang);
   const found = SPECIMENS.filter(specimen => collection[specimen.id]).length;
+  // What each grade row pays, and how far off it is.
+  const whole = wholeGrades(collection);
   useEffect(() => {
     const previous = document.activeElement;
     close.current?.focus();
@@ -53,6 +56,21 @@ export function RockCatalog({ collection, materials, shards, lifetime, lang, onC
           </li>;
         })}
       </ul>
+      <div className="catalog-sets">
+        <h3>{text.setsTitle}</h3>
+        <p className="catalog-note">{text.setsNote}</p>
+        <ul>
+          {ROCK_RARITIES.map(rarity => {
+            const left = ROCK_KINDS.filter(kind => !collection[`${kind.id}:${rarity.id}`]).length;
+            const name = rarityName(rarity.id, lang);
+            return <li key={rarity.id} className={left ? "" : "is-whole"}>
+              <span style={{ color: rarity.color }}>{name}</span>
+              <small>{text.setReward(name)}</small>
+              <strong>{whole.includes(rarity.id) ? text.setWhole : text.setLeft(left)}</strong>
+            </li>;
+          })}
+        </ul>
+      </div>
       <p className="catalog-note">{text.catalogFooter}</p>
     </section>
   </div>;

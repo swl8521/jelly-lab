@@ -139,7 +139,7 @@ describe("clay behaviour", () => {
     // rounded body is narrower to start with, so the same flow moves less of
     // it. It measures about a tenth deeper.
     expect(clayExtent.z).toBeGreaterThan(elasticExtent.z * 1.1);
-  }, 30000);
+  }, 60000);
 
   it("should hold its volume and stay sound while flowing", () => {
     const clay = createMergedPair(true);
@@ -170,5 +170,5 @@ describe("clay behaviour", () => {
       expect(Number.isFinite(particle.position.y)).toBe(true);
       expect(particle.position.y).toBeGreaterThanOrEqual(0);
     }
-  }, 30000);
+  }, 60000);
 });

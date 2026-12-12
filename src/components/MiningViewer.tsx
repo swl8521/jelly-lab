@@ -9,7 +9,8 @@ import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, travelTo, type MiningSave
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, refillRegion, travelTo, setReach, wholeGrade,
+  type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
@@ -285,11 +286,11 @@ export default function MiningViewer() {
       </div>
       <div className="mining-upgrade mining-area-upgrade">
         <span className="mining-tag">{save.area
-          ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area))
+          ? text.areaLevel(save.area, AREA_TIERS.length, areaLimit(save.area) + setReach(save))
           : text.areaFirst}</span>
         <h2>{text.areaTitle}</h2>
         <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
-          {!areaNext ? text.areaTop(areaLimit(save.area))
+          {!areaNext ? text.areaTop(areaLimit(save.area) + setReach(save))
             : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
               : text.areaBuy(areaNext.cost)}
         </button>
@@ -306,11 +307,13 @@ export default function MiningViewer() {
       <div className="mining-upgrade mining-items">
         <span className="mining-tag">{text.itemsTitle}</span>
         <p className="mining-item-note">{text.itemsNote}</p>
-        <button disabled={save.rocks < ITEMS.detector.cost} onClick={() => persist(buyTimed(current.current, "detector"))}>
+        <button disabled={save.rocks < ITEMS.detector.cost || wholeGrade(save, "legendary")}
+          onClick={() => persist(buyTimed(current.current, "detector"))}>
           {text.detector} · {text.itemCost(ITEMS.detector.cost)}
         </button>
-        <small>{detecting(save, clock)
-          ? text.itemLeft(remainingText(save.detectorUntil, clock)) : text.detectorAbout}</small>
+        <small>{wholeGrade(save, "legendary") ? text.detectorAlways
+          : save.detectorUntil > clock ? text.itemLeft(remainingText(save.detectorUntil, clock))
+            : text.detectorAbout}</small>
         <button disabled={save.rocks < ITEMS.ticket.cost} onClick={() => scene.current?.useSweep("rocks")}>
           {text.ticket} · {text.itemCost(ITEMS.ticket.cost)}
         </button>

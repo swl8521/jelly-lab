@@ -3,7 +3,8 @@ import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTar
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
-  travelTo } from "./mining";
+  travelTo, setReach, setShard, wholeGrade } from "./mining";
+import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
@@ -359,5 +360,45 @@ describe("travelling to a planted flag", () => {
   it("does nothing at all when the rocks are short", () => {
     const planted = plantFlag(rich(ITEMS.flag.cost + TRAVEL_COST - 1), "17:0");
     expect(travelTo(planted, "17:0")).toBe(planted);
+  });
+});
+
+describe("what a whole catalog row pays", () => {
+  const rowOf = (rarity: string) =>
+    Object.fromEntries(ROCK_KINDS.map(kind => [`${kind.id}:${rarity}`, 1]));
+  const withRow = (rarity: string) => ({ ...readMiningSave(null), collection: rowOf(rarity) });
+
+  it("pays nothing while no row is whole", () => {
+    const empty = readMiningSave(null);
+    expect(wholeGrade(empty, "common")).toBe(false);
+    expect(setReach(empty)).toBe(0);
+    expect(setShard(empty)).toBe(0);
+    expect(detecting(empty, 0)).toBe(false);
+  });
+
+  it("adds a rock to a press for the common row, and a shard for the rare one", () => {
+    expect(setReach(withRow("common"))).toBe(1);
+    expect(setShard(withRow("common"))).toBe(0);
+    expect(setShard(withRow("rare"))).toBe(1);
+  });
+
+  it("takes a tenth off the press for the hero row", () => {
+    const plain = { ...readMiningSave(null), hold: 1 };
+    const hero = { ...plain, collection: rowOf("hero") };
+    expect(pressDuration(hero, 0)).toBe(Math.round(pressDuration(plain, 0) * 0.9));
+  });
+
+  it("keeps the detector lit for the legendary row, with nothing bought", () => {
+    const legend = withRow("legendary");
+    expect(legend.detectorUntil).toBe(0);
+    expect(detecting(legend, Date.now())).toBe(true);
+  });
+
+  it("pays the rare row's extra shard on every prized rock it takes", () => {
+    const sites = rockSites("17:0");
+    const rare = sites.find(site => site.specimen.rarity === "rare")!;
+    const plain = harvestMany(readMiningSave(null), [rare.id]);
+    const paid = harvestMany(withRow("rare"), [rare.id]);
+    expect(paid.shards).toBe(plain.shards + 1);
   });
 });

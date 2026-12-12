@@ -18,3 +18,12 @@
 @media (prefers-reduced-motion: reduce) { .mining-discovery { animation-duration: 1s; } }
 
 .collection-balance { margin-top: 18px; padding: 14px; border-radius: 12px; background: #f4e8ee; display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 12px; color: #775765; }
+/* The four grade rows and what finishing one pays. */
+.catalog-sets { margin-top: 20px; padding-top: 16px; border-top: 1px solid #eadce3; }
+.catalog-sets h3 { margin: 0; font-size: 14px; }
+.catalog-sets ul { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.catalog-sets li { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #eadce3; border-radius: 10px; font-size: 12px; }
+.catalog-sets li.is-whole { border-color: #c9a86a; background: #fdf6e7; }
+.catalog-sets small { color: #8e7e88; }
+.catalog-sets strong { font-size: 11px; color: #9b8793; }
+.catalog-sets li.is-whole strong { color: #b2863a; }

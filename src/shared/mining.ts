@@ -1,4 +1,5 @@
-import { specimenAt, readRockCollection, type RockCollection, type RockRarity, type RockSpecimen } from "./rockCatalog";
+import { specimenAt, readRockCollection, wholeGrades,
+  type RockCollection, type RockRarity, type RockSpecimen } from "./rockCatalog";
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
@@ -126,6 +127,8 @@ export interface MiningSave {
 
 /** Whether the detector is lit right now. */
 export function detecting(save: MiningSave, now = Date.now()): boolean {
+  // A whole legendary row never needs the item again.
+  if (wholeGrade(save, "legendary")) return true;
   return save.detectorUntil > now;
 }
 
@@ -136,7 +139,8 @@ export function boosting(save: MiningSave, now = Date.now()): boolean {
 
 /** How long a press takes, boost and all. Never quicker than a quarter second. */
 export function pressDuration(save: MiningSave, now = Date.now()): number {
-  const plain = holdDuration(save.hold);
+  // A whole hero row takes a tenth off the press, before the boost halves it.
+  const plain = wholeGrade(save, "hero") ? Math.round(holdDuration(save.hold) * 0.9) : holdDuration(save.hold);
   return boosting(save, now) ? Math.max(250, Math.round(plain / 2)) : plain;
 }
 
@@ -168,7 +172,6 @@ export function refillRegion(save: MiningSave, key: string, now = Date.now()): M
   return { ...save, rocks: save.rocks - ITEMS.refill.cost, harvested: kept };
 }
 
-/** Plants a flag on a region, once. */
 /**
  * Pays for a jump to one of the planted flags.
  *
@@ -181,6 +184,7 @@ export function travelTo(save: MiningSave, key: string): MiningSave {
   return { ...save, rocks: save.rocks - TRAVEL_COST };
 }
 
+/** Plants a flag on a region, once. */
 export function plantFlag(save: MiningSave, key: string): MiningSave {
   if (save.rocks < ITEMS.flag.cost || !/^\d+:\d+$/.test(key)) return save;
   if (save.flags.includes(key) || save.flags.length >= MOST_FLAGS) return save;
@@ -210,6 +214,33 @@ export function pruneHarvest(save: MiningSave, now: number): MiningSave {
 export function rockCycle(now: number): string {
   return `${Math.floor(now / REGROW_MS.common)}.${Math.floor(now / REGROW_MS.rare)}` +
     `.${Math.floor(now / REGROW_MS.hero)}.${Math.floor(now / REGROW_MS.legendary)}`;
+}
+
+/**
+ * What a finished row of the catalog pays, for good.
+ *
+ * Four kinds of one grade found is the only way to earn these, and a found
+ * specimen stays found, so they are never lost. One per grade, each paying in
+ * a different coin so no single one decides the game:
+ *
+ * - common: one more rock to a press, on top of the area upgrade
+ * - rare: one more shard from every prized rock
+ * - hero: presses are a tenth shorter
+ * - legendary: the detector is always lit, with nothing to pay
+ *
+ * The legendary row is a dream rather than a plan - the whole Moon holds
+ * seventeen legendary rocks, of four kinds between them.
+ */
+export function wholeGrade(save: MiningSave, rarity: RockRarity): boolean {
+  return wholeGrades(save.collection).includes(rarity);
+}
+/** How many rocks the catalog adds to a press: one, once the common row is whole. */
+export function setReach(save: MiningSave): number {
+  return wholeGrade(save, "common") ? 1 : 0;
+}
+/** The extra shard a prized rock pays once the rare row is whole. */
+export function setShard(save: MiningSave): number {
+  return wholeGrade(save, "rare") ? 1 : 0;
 }
 
 /** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
@@ -317,11 +348,13 @@ export function harvestMany(save: MiningSave, ids: readonly string[], now = Date
   const collection = { ...save.collection };
   const regions = { ...save.regions };
   let materials = 0, shards = 0;
+  // Read before the collection grows: the row that was whole is what pays.
+  const bonus = setShard(save);
   for (const id of added) {
     // An event pile's rocks carry their own ids, and keep their grade after a reload.
     const specimen = specimenOf(id);
     if (!specimen || specimen.rarity === "common") materials++;
-    else shards += SHARD_VALUE[specimen.rarity];
+    else shards += SHARD_VALUE[specimen.rarity] + bonus;
     if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;
     const region = regionOf(id);
     if (region) regions[region] = (regions[region] ?? 0) + 1;
@@ -345,8 +378,9 @@ export function siteGap(a: { x: number; y: number; z: number }, b: { x: number; 
 }
 
 /** The rocks one press drains at this level: the clicked one, then its nearest neighbours. */
-export function harvestTargets(level: number, centre: ReturnType<typeof rockSites>[number], sites: ReturnType<typeof rockSites>) {
-  const limit = areaLimit(level);
+export function harvestTargets(level: number, centre: ReturnType<typeof rockSites>[number],
+  sites: ReturnType<typeof rockSites>, extra = 0) {
+  const limit = areaLimit(level) + extra;
   if (limit <= 1) return [centre];
   const reach = areaRadius(level);
   const distance = (site: typeof centre) => siteGap(site.direction, centre.direction);

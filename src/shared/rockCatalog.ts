@@ -55,6 +55,18 @@ export function specimenAt(key: string, index: number, count: number): RockSpeci
   const rarity = rarityAt(roll);
   return { kind, rarity, id: `${kind}:${rarity}` };
 }
+/**
+ * The grades whose four kinds have all been found.
+ *
+ * A record, not a holding: a specimen turned into shards is still discovered,
+ * so a finished row stays finished. That is what makes the reward a reason to
+ * look for the fourth kind rather than a reason to hoard.
+ */
+export function wholeGrades(collection: RockCollection): RockRarity[] {
+  return ROCK_RARITIES.filter(rarity =>
+    ROCK_KINDS.every(kind => (collection[`${kind.id}:${rarity.id}`] ?? 0) > 0)).map(rarity => rarity.id);
+}
+
 export function readRockCollection(value: unknown): RockCollection {
   if (!value || typeof value !== "object") return {};
   const result: RockCollection = {};
