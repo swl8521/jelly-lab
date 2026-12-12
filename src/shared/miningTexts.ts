@@ -149,14 +149,8 @@ export interface MiningTexts {
 
   itemCost(cost: number): string;
   boost: string;
-  boostAbout: string;
   refill: string;
-  refillAbout: string;
   flag: string;
-  flagAbout: string;
-  itemLeft(text: string): string;
-  flagHere: string;
-  flagCount(count: number, most: number): string;
   nothingToRefill: string;
 
   legendaryFound(what: string): string;
@@ -317,14 +311,8 @@ const KO: MiningTexts = {
 
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
   boost: "채집 가속",
-  boostAbout: "5분 동안 누르는 시간이 절반이 돼요.",
-  refill: "지역 재생",
-  refillAbout: "이 구역에서 캔 일반 돌이 지금 다시 서요(희귀 이상은 그대로).",
-  flag: "구역 깃발",
-  flagAbout: "이 구역에 깃발을 세워 달 지도에 남겨요.",
-  itemLeft: text => `${text} 남음`,
-  flagHere: "이미 깃발이 있어요",
-  flagCount: (count, most) => `깃발 ${ko(count)} / ${ko(most)}`,
+  refill: "재생성",
+  flag: "깃발 설치",
   nothingToRefill: "다시 세울 돌이 없어요",
 
   legendaryFound: what => `전설 발견 · ${what}`,
@@ -483,14 +471,8 @@ const EN: MiningTexts = {
 
   itemCost: cost => `${many(cost, "rock")}`,
   boost: "Mining boost",
-  boostAbout: "A press takes half as long, for five minutes.",
-  refill: "Region refill",
-  refillAbout: "The plain rocks you took here stand up again (rare ones stay gone).",
-  flag: "Region flag",
-  flagAbout: "Plant a flag here and it stays on the moon map.",
-  itemLeft: text => `${text} left`,
-  flagHere: "Already flagged",
-  flagCount: (count, most) => `Flags ${en(count)} / ${en(most)}`,
+  refill: "Refill",
+  flag: "Plant flag",
   nothingToRefill: "Nothing to stand up",
 
   legendaryFound: what => `Legendary find · ${what}`,

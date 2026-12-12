@@ -18,16 +18,13 @@
 .mining-panel button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; cursor: default; }
 .mining-panel button:focus-visible { outline: 3px solid #cb8ba7; outline-offset: 3px; }
 .mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
-/* The consumables: one line of hint under each button, tighter than an
-   upgrade. The column holds one gap between the items, and a hint is pulled
-   back against its own button, so spacing lives in two numbers. The grey rule
-   of an upgrade stays, with room on both sides of it, and the buttons tell the
-   two apart as well: filled for an upgrade, outlined for an item. */
+/* The consumables: one button each, with what they cost and how they stand
+   written in the button itself. The grey rule of an upgrade stays, with room
+   on both sides of it, and the buttons tell the two apart as well: filled for
+   an upgrade, outlined for an item. */
 .mining-items { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .mining-panel .mining-items button { background: #fff6fa; border-color: #e3c3d1; color: #a85173; }
 .mining-panel .mining-items button:disabled { background: #f4eff1; border-color: #ece3e7; color: #b3a5ac; }
-.mining-items > small { margin: -4px 0 0; }
-.mining-items > small + small { margin-top: -6px; }
 /* Three panels to open, one block: a 20px gap each turned the foot of the
    panel into scrolling on a phone. */
 .mining-bags { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }

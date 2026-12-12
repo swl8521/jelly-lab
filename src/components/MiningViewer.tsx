@@ -375,21 +375,19 @@ export default function MiningViewer() {
         <div ref={itemsBox} className="mining-upgrade mining-items">
           <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
             {text.boost} · {text.itemCost(ITEMS.boost.cost)}
+            {boosting(save, clock) && ` (${remainingText(save.boostUntil, clock)})`}
           </button>
-          <small>{boosting(save, clock)
-            ? text.itemLeft(remainingText(save.boostUntil, clock)) : text.boostAbout}</small>
           <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
             const next = refillRegion(current.current, place.key);
             if (next === current.current) setRefused(Date.now());
             persist(next); scene.current?.refresh();
-          }}>{text.refill} · {text.itemCost(ITEMS.refill.cost)}</button>
-          <small>{clock - refused < 6_000 ? text.nothingToRefill : text.refillAbout}</small>
+          }}>{/* A refill that found nothing says so in the button, since the hints are gone. */}
+            {clock - refused < 6_000 ? text.nothingToRefill
+              : `${text.refill} · ${text.itemCost(ITEMS.refill.cost)}`}</button>
           <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
             onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
-            {text.flag} · {text.itemCost(ITEMS.flag.cost)}
+            {text.flag} · {text.itemCost(ITEMS.flag.cost)} ({save.flags.length} / {MOST_FLAGS})
           </button>
-          <small>{save.flags.includes(place.key) ? text.flagHere
-            : save.flags.length ? text.flagCount(save.flags.length, MOST_FLAGS) : text.flagAbout}</small>
         </div>
       </>}
       {tab === "more" && <>
