@@ -9,7 +9,8 @@ import { MiningScene, type Payment } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, plantFlag, pullFlag, refillRegion, stand, travelTo, setReach, wholeGrade,
+  ITEMS, MOST_FLAGS, boosting, buyTimed, detecting, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
+  setReach, wholeGrade,
   type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
@@ -134,6 +135,16 @@ export default function MiningViewer() {
 
   function persist(next: MiningSave) {
     if (next === current.current) return;
+    // Another tab may have mined while this one sat: its save is further on,
+    // and writing this one over it would undo that work. Take theirs instead.
+    try {
+      const stored = localStorage.getItem(MINING_KEY);
+      if (overtaken(stored, next)) {
+        const latest = readMiningSave(stored);
+        current.current = latest; setSave(latest); scene.current?.refresh();
+        return;
+      }
+    } catch { /* 저장을 읽을 수 없으면 평소대로 쓴다 */ }
     current.current = next; setSave(next);
     try { localStorage.setItem(MINING_KEY, JSON.stringify(next)); }
     catch { setError("storage"); }

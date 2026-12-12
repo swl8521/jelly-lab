@@ -292,6 +292,22 @@ function levelOf(value: unknown, tiers: number, missing: number | null): number 
   return Math.min(value, tiers);
 }
 
+/**
+ * Whether what is already stored is further on than what is about to be
+ * written - another tab of the same page having mined while this one sat.
+ *
+ * `lifetime` is the one number that only ever grows: rocks are spent and
+ * shards are spent, but the count of everything ever mined is not. So a
+ * stored save with a higher one is newer, whatever else it says, and writing
+ * over it would throw that work away. Read from the raw text rather than a
+ * parsed save, because this runs on every write.
+ */
+export function overtaken(raw: string | null, next: MiningSave): boolean {
+  if (!raw) return false;
+  const found = /"lifetime"\s*:\s*(\d+)/.exec(raw);
+  return !!found && Number(found[1]) > next.lifetime;
+}
+
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},

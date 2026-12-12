@@ -3,7 +3,7 @@ import { buyHold, buyArea, harvest, harvestMany, harvestTargets, sweep, sweepTar
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   SWEEP_COST, SWEEP_RADIUS, readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, detecting, plantFlag, pressDuration, refillRegion,
-  travelTo, pullFlag, setReach, setShard, stand, wholeGrade } from "./mining";
+  travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
@@ -432,5 +432,24 @@ describe("remembering where the view stands", () => {
     expect(readMiningSave(JSON.stringify(save)).stood).toEqual({ lat: 12.5, lon: -40.25 });
     expect(readMiningSave(JSON.stringify({ ...save, stood: { lat: 91, lon: 0 } })).stood).toBe(null);
     expect(readMiningSave(JSON.stringify({ ...save, stood: "home" })).stood).toBe(null);
+  });
+});
+
+describe("a second tab writing over the first", () => {
+  const atLifetime = (lifetime: number) => ({ ...readMiningSave(null), rocks: lifetime, lifetime });
+
+  it("knows a stored save that has mined more", () => {
+    const mine = atLifetime(40);
+    expect(overtaken(JSON.stringify(atLifetime(90)), mine)).toBe(true);
+    // The same or behind is this tab's own work, or news it already has.
+    expect(overtaken(JSON.stringify(atLifetime(40)), mine)).toBe(false);
+    expect(overtaken(JSON.stringify(atLifetime(3)), mine)).toBe(false);
+  });
+
+  it("lets the first write through, and is not fooled by junk", () => {
+    expect(overtaken(null, atLifetime(0))).toBe(false);
+    expect(overtaken("not json at all", atLifetime(0))).toBe(false);
+    // Spending rocks lowers the balance but never the count ever mined.
+    expect(overtaken(JSON.stringify({ rocks: 0, lifetime: 40 }), atLifetime(40))).toBe(false);
   });
 });

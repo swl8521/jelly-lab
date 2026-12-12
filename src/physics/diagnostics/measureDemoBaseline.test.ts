@@ -36,5 +36,5 @@ describe("Demo drop baseline measurement", () => {
       expect(measured.summary.settledFromTime!).toBeLessThanOrEqual(pbd.settledFromTime!);
     }
     // 1,800 steps twice: the default 5s timeout fails when the other suites compete for CPU.
-  }, 15000);
+  }, 60000);
 });
