@@ -55,30 +55,40 @@ export class MoonMapScene {
 
     // Where the player is standing, so the map can be read against the view.
     this.marker = new THREE.Mesh(
-      new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.022, 16, 12),
+      new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.018, 16, 12),
       new THREE.MeshBasicMaterial({ color: 0xff6f91 }),
     );
     this.marker.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * 1.01);
     this.scene.add(this.marker);
 
     // The regions the player has staked, so a flag can be found again.
+    //
+    // A flag is usually planted where the player stands, and that is where
+    // the marker above sits: a short spike would be swallowed by it. So the
+    // spike stands on the ground and reaches well clear of the marker, and
+    // it is drawn after the ball rather than inside it.
     if (flags.length) {
       const partition = spherePartition();
+      const tall = MOON_SPHERE_RADIUS * 0.12;
       const mesh = new THREE.InstancedMesh(
-        new THREE.ConeGeometry(MOON_SPHERE_RADIUS * 0.012, MOON_SPHERE_RADIUS * 0.05, 10),
-        new THREE.MeshBasicMaterial({ color: 0x7ad7ff }),
+        new THREE.ConeGeometry(MOON_SPHERE_RADIUS * 0.016, tall, 10),
+        new THREE.MeshBasicMaterial({ color: 0x55c8ff }),
         flags.length,
       );
+      mesh.renderOrder = 2;
       const spot = new THREE.Object3D();
       const up = new THREE.Vector3(0, 1, 0);
       flags.forEach((key, index) => {
         const centre = partition.centreOf(key);
         const out = new THREE.Vector3(centre.x, centre.y, centre.z).normalize();
-        spot.position.copy(out).multiplyScalar(MOON_SPHERE_RADIUS * 1.02);
+        // Base on the ground, point outwards: the cone is measured from its middle.
+        spot.position.copy(out).multiplyScalar(MOON_SPHERE_RADIUS * 1.02 + tall / 2);
         spot.quaternion.setFromUnitVectors(up, out);
         spot.updateMatrix();
         mesh.setMatrixAt(index, spot.matrix);
       });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
       this.flags = mesh;
       this.flagKeys = [...flags];
       this.scene.add(mesh);
