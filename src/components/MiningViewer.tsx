@@ -245,6 +245,17 @@ export default function MiningViewer() {
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [piles.length, board, save, clock]);
+  // The same for the two that a press raises: the gain and a first find.
+  useEffect(() => {
+    if (!gained) return;
+    const timer = setTimeout(() => setGained(0), 1000);
+    return () => clearTimeout(timer);
+  }, [gained]);
+  useEffect(() => {
+    if (!discovery.length) return;
+    const timer = setTimeout(() => setDiscovery([]), 3000);
+    return () => clearTimeout(timer);
+  }, [discovery]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
   useEffect(() => {
     if (!event) return;
@@ -376,12 +387,20 @@ export default function MiningViewer() {
         }}>{text.vibration(vibration)}</button>
       </div>
     </section>
+    <div className="mining-corner">
     <div className="mining-location">
       <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
       <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
         : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
-      <span>{text.nearbyRocks(place.count)}</span>
+      <span className="mining-nearby">{text.nearbyRocks(place.count)}</span>
       {save.flags.includes(place.key) && <span className="mining-flag-here">{text.flagMark}</span>}
+    </div>
+    {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
+      {piles.map(pile => <li key={pile.endsAt}>
+        <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
+        <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
+      </li>)}
+    </ul>}
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
       <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
@@ -391,20 +410,15 @@ export default function MiningViewer() {
       {text.claimFailed}
     </div>}
     {!online && <p className="mining-offline" role="status">{text.offline}</p>}
-    {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
-      {piles.map(pile => <li key={pile.endsAt}>
-        <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
-        <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
-      </li>)}
-    </ul>}
     <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
-    <div className="mining-help mining-help-mobile">{text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>
+    {save.lifetime < 20 && <div className="mining-help mining-help-mobile">
+      {text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>}
     {!ready && !error && <p className="mining-message">{text.preparing}</p>}
     {error && <p className="mining-message" role="alert">{
       error === "storage" ? text.storageError : error === "relief" ? text.reliefError : text.sceneError
     }</p>}
-    {gained > 0 && <span key={gained} className="mining-gain" aria-hidden="true">{text.gain(gainAmount)}</span>}
-    {discovery.length > 0 && <div key={gained} className="mining-discovery" role="status">{
+    {gained > 0 && <span key={`gain-${gained}`} className="mining-gain" aria-hidden="true">{text.gain(gainAmount)}</span>}
+    {discovery.length > 0 && <div key={`find-${gained}`} className="mining-discovery" role="status">{
       text.firstFind(discovery.map(id => {
         const specimen = SPECIMENS.find(one => one.id === id);
         return specimen ? `${rarityName(specimen.rarity.id, lang)} ${kindName(specimen.kind.id, lang)}` : id;
