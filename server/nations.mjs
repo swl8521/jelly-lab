@@ -32,6 +32,14 @@ const FORGET_MS = 30 * 24 * 60 * 60_000;
  * ever chose the country is counted separately, as players.
  */
 const ACTIVE_MS = 10 * 60_000;
+/**
+ * How many legendary finds the room remembers.
+ *
+ * Only legendary: there are seventeen on the whole Moon and they grow back
+ * every twelve hours, so a find is news. Rare and hero happen by the thousand
+ * and would be noise, not a story.
+ */
+const MOST_FINDS = 20;
 /** How long the register waits before writing itself out. */
 const SAVE_AFTER_MS = 5_000;
 
@@ -45,6 +53,8 @@ export function createNations(options = {}) {
   const scores = new Map();
   /** code -> how many weeks this country has won. A reset never clears it. */
   const trophies = new Map();
+  /** The newest legendary finds first: `{ code, at }`. */
+  const finds = [];
   /** The week that has ended, kept whole: `{ season, rows }`. */
   let last = { season: 0, rows: [] };
   /** Which week the scores belong to. */
@@ -66,6 +76,11 @@ export function createNations(options = {}) {
       const code = readCountry(row?.code);
       const wins = Number(row?.wins);
       if (code && Number.isFinite(wins) && wins > 0) trophies.set(code, Math.floor(wins));
+    }
+    for (const row of Array.isArray(read?.finds) ? read.finds : []) {
+      const code = readCountry(row?.code);
+      const at = Number(row?.at);
+      if (code && Number.isFinite(at) && finds.length < MOST_FINDS) finds.push({ code, at });
     }
     if (Number.isSafeInteger(read?.last?.season)) {
       last = {
@@ -94,6 +109,7 @@ export function createNations(options = {}) {
       season,
       countries: [...scores].map(([code, score]) => ({ code, score })),
       trophies: [...trophies].map(([code, wins]) => ({ code, wins })),
+      finds,
       last,
       clients: [...mine].map(([id, entry]) => ({ id, code: entry.code, at: entry.at })),
     });
@@ -199,6 +215,26 @@ export function createNations(options = {}) {
     return total;
   }
 
+  /**
+   * A legendary rock has just gone to this browser's country.
+   *
+   * Kept apart from the score: the points are counted by grade like any
+   * other rock, and this is only the story of where the rare ones went. A
+   * browser with no country has nothing to tell.
+   */
+  function found(client) {
+    const code = mineOf(client);
+    if (!code) return;
+    finds.unshift({ code, at: now() });
+    finds.length = Math.min(finds.length, MOST_FINDS);
+    later();
+  }
+
+  /** The newest legendary finds, newest first. */
+  function told() {
+    return finds.map(find => ({ ...find }));
+  }
+
   /** The board: every country anybody mines for this week, best first. */
   function board() {
     tick();
@@ -244,6 +280,8 @@ export function createNations(options = {}) {
     board,
     current,
     previous,
+    found,
+    told,
     /** For tests: how many browsers have said where they are from. */
     size: () => mine.size,
     close() {

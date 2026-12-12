@@ -9,9 +9,10 @@ const board = [
 const week = 1_800_000_000_000;
 const season = seasonOf(week);
 const last = { season: season - 1, rows: [{ code: "JP", score: 12 }] };
+const finds = [{ code: "KR", at: week - 60_000 }];
 /** The whole of one answer, as the server sends it and as the page keeps it. */
 const whole = (mine: string | null, rows = board) =>
-  ({ mine, board: rows, season, endsAt: seasonEnd(season), last });
+  ({ mine, board: rows, season, endsAt: seasonEnd(season), last, finds });
 
 describe("reading the board", () => {
   it("takes an answer the page can name, and nothing else", () => {
@@ -35,6 +36,10 @@ describe("reading the board", () => {
     expect(read.season).toBe(season);
     expect(read.endsAt).toBe(seasonEnd(season));
     expect(read.last).toEqual({ season: 0, rows: [] });
+    expect(read.finds).toEqual([]);
+    // A find of a country the page cannot name is left out.
+    expect(readBoard({ ...whole("KR"), finds: [{ code: "ZZ", at: 1 }, ...finds] }, week)!.finds)
+      .toEqual(finds);
     // Last week's rows are read the same way, countries the page knows only.
     const told = readBoard({ ...whole("KR"), last: { season: 7, rows: [{ code: "ZZ", score: 5 }, { code: "KR", score: 3 }] } }, week)!;
     expect(told.last).toEqual({ season: 7, rows: [{ code: "KR", score: 3 }] });

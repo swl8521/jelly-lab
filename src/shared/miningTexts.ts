@@ -138,6 +138,12 @@ export interface MiningTexts {
   lastSeason(date: string): string;
   lastSeasonEmpty: string;
   seasonWinner(country: string, score: number): string;
+
+  legendaryFound(what: string): string;
+  legendaryScore(points: number): string;
+  recentFinds: string;
+  noFinds: string;
+  ago(minutes: number): string;
 }
 
 const ko = (value: number) => value.toLocaleString("ko-KR");
@@ -276,6 +282,15 @@ const KO: MiningTexts = {
   lastSeason: date => `지난 시즌 · ${date} 주`,
   lastSeasonEmpty: "아직 끝난 시즌이 없어요.",
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
+
+  legendaryFound: what => `전설 발견 · ${what}`,
+  legendaryScore: points => `국가에 ${ko(points)}점`,
+  recentFinds: "최근 전설 발견",
+  noFinds: "아직 전설이 나온 적 없어요.",
+  ago: minutes => minutes < 1 ? "방금"
+    : minutes < 60 ? `${ko(minutes)}분 전`
+    : minutes < 24 * 60 ? `${ko(Math.floor(minutes / 60))}시간 전`
+    : `${ko(Math.floor(minutes / (24 * 60)))}일 전`,
 };
 
 const EN: MiningTexts = {
@@ -409,6 +424,15 @@ const EN: MiningTexts = {
   lastSeason: date => `Last season · week of ${date}`,
   lastSeasonEmpty: "No season has finished yet.",
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
+
+  legendaryFound: what => `Legendary find · ${what}`,
+  legendaryScore: points => `${en(points)} points to your country`,
+  recentFinds: "Recent legendary finds",
+  noFinds: "No legendary rock has been found yet.",
+  ago: minutes => minutes < 1 ? "just now"
+    : minutes < 60 ? `${en(minutes)}m ago`
+    : minutes < 24 * 60 ? `${en(Math.floor(minutes / 60))}h ago`
+    : `${en(Math.floor(minutes / (24 * 60)))}d ago`,
 };
 
 /** What the page says, in the language it is speaking. */

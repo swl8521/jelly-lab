@@ -32,7 +32,7 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const list = useDragScroll<HTMLOListElement>();
-  const { mine, board, last } = nations;
+  const { mine, board, last, finds } = nations;
   const rank = rankOf(board, mine);
   const text = miningTexts(lang);
   const left = seasonLeft(nations.endsAt, now);
@@ -70,6 +70,13 @@ export function NationBoard({ nations, online, lang, now, onChange, onClose }: {
           <strong>{text.points(row.score)}</strong>
         </li>)}
       </ol>
+      <div className="nation-finds">
+        <span>{text.recentFinds}</span>
+        {finds.length === 0 && <small>{text.noFinds}</small>}
+        {finds.slice(0, 5).map(find => <small key={`${find.code}-${find.at}`}>
+          ★ {countryName(find.code, lang)} · {text.ago(Math.max(0, Math.floor((now - find.at) / 60_000)))}
+        </small>)}
+      </div>
       <div className="nation-last">
         <span>{last.rows.length ? text.lastSeason(seasonDate(last.season)) : text.lastSeasonEmpty}</span>
         {last.rows.slice(0, 3).map((row, index) => <small key={row.code}>

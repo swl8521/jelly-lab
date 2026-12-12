@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { WebSocketServer } from "ws";
-import { worthOf } from "./rockGrade.mjs";
+import { gradeOf, worthOf } from "./rockGrade.mjs";
 
 const COOKIE = "jelly_client";
 /** Where a client opens a socket, which carries snapshots as bytes. */
@@ -569,7 +569,11 @@ export function createSharedApi(world, options = {}) {
           const reply = rocks.claim(value.ids, token);
           // What the room has just granted is also what this client's country
           // has earned: worked out from the ids, never from a number sent in.
-          if (nations) nations.add(token, worthOf(reply.granted));
+          if (nations) {
+            nations.add(token, worthOf(reply.granted));
+            // A legendary rock is one in twelve thousand: the room tells everyone.
+            for (const id of reply.granted) if (gradeOf(id) === "legendary") nations.found(token);
+          }
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
@@ -604,7 +608,10 @@ export function createSharedApi(world, options = {}) {
         // Asking is being here: it is what the miner count on the board means.
         nations.seen(token);
         response.writeHead(200, headers)
-          .end(JSON.stringify({ mine: nations.mineOf(token), board: nations.board(), ...nations.current(), last: nations.previous() }));
+          .end(JSON.stringify({
+            mine: nations.mineOf(token), board: nations.board(),
+            ...nations.current(), last: nations.previous(), finds: nations.told(),
+          }));
         return true;
       }
 
@@ -633,7 +640,10 @@ export function createSharedApi(world, options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({ mine, board: nations.board(), ...nations.current(), last: nations.previous() }));
+            .end(JSON.stringify({
+              mine, board: nations.board(),
+              ...nations.current(), last: nations.previous(), finds: nations.told(),
+            }));
         });
 
         return true;

@@ -19,6 +19,40 @@ it("plays a quiet tap and a short vibration for each collection", () => {
   expect(clicks.dispose).toHaveBeenCalledOnce();
 });
 
+it("beats three times for a legendary find, and stops if the page goes", () => {
+  vi.useFakeTimers();
+  const clicks = { play: vi.fn(), setEnabled: vi.fn(), dispose: vi.fn() };
+  const vibrate = vi.fn();
+  const feedback = new MiningFeedback(clicks, vibrate);
+  feedback.celebrate();
+  expect(clicks.play).toHaveBeenCalledTimes(1);
+  expect(vibrate.mock.calls).toEqual([[15], [90]]);
+  vi.advanceTimersByTime(250);
+  expect(clicks.play).toHaveBeenCalledTimes(3);
+
+  // Disposing mid-celebration leaves no beat to arrive on a dead page.
+  feedback.celebrate();
+  feedback.dispose();
+  clicks.play.mockClear();
+  vi.advanceTimersByTime(250);
+  expect(clicks.play).not.toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
+it("celebrates silently when the page is muted", () => {
+  vi.useFakeTimers();
+  const clicks = { play: vi.fn(), setEnabled: vi.fn(), dispose: vi.fn() };
+  const vibrate = vi.fn();
+  const feedback = new MiningFeedback(clicks, vibrate);
+  feedback.setVibration(false); vibrate.mockClear();
+  feedback.celebrate();
+  vi.advanceTimersByTime(250);
+  expect(vibrate).not.toHaveBeenCalled();
+  expect(clicks.play).toHaveBeenCalledTimes(3);
+  feedback.dispose();
+  vi.useRealTimers();
+});
+
 it("keeps collection working when sound and vibration are unavailable", () => {
   const clicks = { play: () => { throw new Error("unsupported"); }, setEnabled: vi.fn(), dispose: vi.fn() };
   const feedback = new MiningFeedback(clicks, () => { throw new Error("unsupported"); });

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, sweep, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
-  MINING_KEY, SWEEP_COST, SWEEP_RADIUS, readMiningSave, type MiningSave
+  MINING_KEY, SCORE_VALUE, SWEEP_COST, SWEEP_RADIUS, readMiningSave, specimenOf, type MiningSave
 } from "../shared/mining";
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
@@ -72,6 +72,8 @@ export default function MiningViewer() {
   const [online, setOnline] = useState(true);
   // When the last claim came back short, so the same notice can play twice.
   const [missed, setMissed] = useState(0);
+  // A legendary rock is one in twelve thousand: its own notice, its own sound.
+  const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
   // The country board. `mine` is null until this browser says where it is from.
   const [nations, setNations] = useState<NationState>(NO_NATIONS);
   const [nationsOnline, setNationsOnline] = useState(true);
@@ -136,7 +138,11 @@ export default function MiningViewer() {
       // The names are read now, in the language the page is speaking.
       setDiscovery(discovered.map(specimen => specimen.id));
       persist(next); setGained(value => value + 1);
-      effects.play();
+      // Seventeen of these exist on the whole Moon, so finding one is not an
+      // ordinary click: it gets its own notice and its own sound.
+      const prize = ids.map(specimenOf).find(specimen => specimen?.rarity === "legendary");
+      if (prize) { setLegendary({ id: prize.id, at: Date.now() }); effects.celebrate(); }
+      else effects.play();
     };
     const start = requestAnimationFrame(() => {
       try {
@@ -312,6 +318,10 @@ export default function MiningViewer() {
         : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
       <span>{text.nearbyRocks(place.count)}</span>
     </div>
+    {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
+      <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
+      <span>{text.legendaryScore(SCORE_VALUE.legendary)}</span>
+    </div>}
     {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
       {text.claimFailed}
     </div>}

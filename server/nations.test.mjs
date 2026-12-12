@@ -150,6 +150,32 @@ it("counts as mining now only a browser that has spoken lately", () => {
   nations.close();
 });
 
+it("tells where the legendary rocks went, newest first and bounded", () => {
+  let clock = 1_800_000_000_000;
+  const nations = store({ now: () => clock });
+  nations.join("ada", "KR");
+  nations.join("bob", "JP");
+  nations.found("ada");
+  clock += 60_000;
+  nations.found("bob");
+  expect(nations.told()).toEqual([
+    { code: "JP", at: clock },
+    { code: "KR", at: clock - 60_000 },
+  ]);
+  // A browser with no country has nothing to tell.
+  nations.found("zoe");
+  expect(nations.told()).toHaveLength(2);
+  // The log does not grow without end.
+  for (let more = 0; more < 40; more++) nations.found("ada");
+  expect(nations.told()).toHaveLength(20);
+  expect(nations.told()[0].code).toBe("KR");
+  nations.close();
+
+  const reopened = store({ now: () => clock });
+  expect(reopened.told()).toHaveLength(20);
+  reopened.close();
+});
+
 it("shows a country somebody mines for even before it has scored", () => {
   const nations = store();
   nations.join("ada", "TV");

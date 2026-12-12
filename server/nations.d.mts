@@ -24,6 +24,10 @@ export interface NationRegister {
   current(): { season: number; endsAt: number };
   /** The week that has ended, as it finished. */
   previous(): { season: number; rows: { code: string; score: number }[] };
+  /** A legendary rock has just gone to this browser's country. */
+  found(client: unknown): void;
+  /** The newest legendary finds, newest first. */
+  told(): { code: string; at: number }[];
   size(): number;
   close(): void;
 }

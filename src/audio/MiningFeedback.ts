@@ -17,6 +17,8 @@ export class MiningFeedback {
   private clicks: Pick<ButtonClicks, "play" | "setEnabled" | "dispose">;
   private vibrate: (duration: number) => void;
   private vibration = true;
+  /** The beats of a celebration still to come, so disposing stops them. */
+  private beats = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(
     clicks: Pick<ButtonClicks, "play" | "setEnabled" | "dispose"> = new ButtonClicks(),
@@ -39,7 +41,28 @@ export class MiningFeedback {
     if (this.vibration) { try { this.vibrate(15); } catch { /* Optional device feature. */ } }
   }
 
+  /**
+   * A find worth stopping for: three beats instead of one.
+   *
+   * Only the legendary grade uses this - seventeen rocks on the whole Moon -
+   * so it can afford to be louder than a click. Sound and vibration follow
+   * the same switches as everything else: a silenced page stays silent.
+   */
+  celebrate(): void {
+    this.play();
+    for (const wait of [110, 220]) {
+      const timer = setTimeout(() => {
+        this.beats.delete(timer);
+        try { this.clicks.play(); } catch { /* Collection must not depend on audio support. */ }
+      }, wait);
+      this.beats.add(timer);
+    }
+    if (this.vibration) { try { this.vibrate(90); } catch { /* Optional device feature. */ } }
+  }
+
   dispose(): void {
+    for (const timer of this.beats) clearTimeout(timer);
+    this.beats.clear();
     this.setVibration(false);
     this.clicks.dispose();
   }

@@ -46,13 +46,13 @@ it("hands a visitor a token and an empty board, then takes their country", async
   const cookie = first.headers.get("set-cookie").split(";")[0];
   const season = seasonOf(Date.now());
   expect(await first.json()).toEqual({
-    mine: null, board: [], season, endsAt: seasonEnd(season), last: { season: 0, rows: [] },
+    mine: null, board: [], season, endsAt: seasonEnd(season), last: { season: 0, rows: [] }, finds: [],
   });
 
   const joined = await pick(base, "kr", cookie);
   expect(await joined.json()).toEqual({
     mine: "KR", board: [{ code: "KR", score: 0, miners: 1, players: 1, wins: 0 }],
-    season, endsAt: seasonEnd(season), last: { season: 0, rows: [] },
+    season, endsAt: seasonEnd(season), last: { season: 0, rows: [] }, finds: [],
   });
   // The choice is remembered for this browser, cookie and all.
   const again = await fetch(`${base}/api/shared/nations`, { headers: { cookie } });

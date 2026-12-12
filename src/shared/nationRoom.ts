@@ -40,10 +40,12 @@ export interface NationState {
   endsAt: number;
   /** The week before, as it finished. */
   last: { season: number; rows: { code: string; score: number }[] };
+  /** The newest legendary finds anywhere on the Moon, newest first. */
+  finds: { code: string; at: number }[];
 }
 
 export const NO_NATIONS: NationState = {
-  mine: null, board: [], season: 0, endsAt: 0, last: { season: 0, rows: [] },
+  mine: null, board: [], season: 0, endsAt: 0, last: { season: 0, rows: [] }, finds: [],
 };
 
 /** A country and a score, however the answer spelled them. */
@@ -66,6 +68,9 @@ export function readBoard(value: unknown, now = Date.now()): NationState | null 
   if (!Array.isArray(answer.board)) return null;
   const season = Number.isSafeInteger(answer.season) ? Number(answer.season) : seasonOf(now);
   const told = answer.last as { season?: unknown; rows?: unknown } | undefined;
+  const finds = Array.isArray((answer as { finds?: unknown }).finds)
+    ? (answer as { finds: { code?: unknown; at?: unknown }[] }).finds
+    : [];
   return {
     mine: countryOf(answer.mine)?.code ?? null,
     board: answer.board
@@ -84,6 +89,9 @@ export function readBoard(value: unknown, now = Date.now()): NationState | null 
         .filter((row: { code?: unknown; score?: unknown }) => countryOf(row?.code) && Number.isFinite(row?.score))
         .map(readRow),
     },
+    finds: finds
+      .filter(find => countryOf(find?.code) && Number.isFinite(find?.at))
+      .map(find => ({ code: countryOf(find.code)!.code, at: Number(find.at) })),
   };
 }
 

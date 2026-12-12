@@ -24,3 +24,5 @@
 .nation-last small { color: #775765; }
 .nation-name { display: flex; align-items: baseline; gap: 6px; }
 .nation-wins { font-style: normal; font-size: 10px; color: #c9922f; }
+.nation-finds { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; padding: 11px 14px; border-radius: 12px; border: 1px solid #f0e2c6; background: #fdf8ee; font-size: 11px; color: #8e7e88; }
+.nation-finds small { color: #a2812f; }
