@@ -24,6 +24,7 @@ import { remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
 import { spherePartition } from "../shared/partition";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
+import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
 import { readSoundPreference, writeSoundPreference } from "../audio/soundPreference";
 import "./mining.css";
@@ -46,9 +47,11 @@ export default function MiningViewer() {
   const panel = useDragScroll<HTMLElement>();
   const scene = useRef<MiningScene | null>(null);
   const feedback = useRef<MiningFeedback | null>(null);
+  const music = useRef<MiningMusic | null>(null);
   const [lang, setLang] = useState<Lang>(startLang);
   const text = miningTexts(lang);
   const [sound, setSound] = useState(readSoundPreference);
+  const [tune, setTune] = useState(readMiningMusic);
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
@@ -154,6 +157,15 @@ export default function MiningViewer() {
     effects.setSound(readSoundPreference());
     effects.setVibration(readMiningVibration());
     feedback.current = effects;
+    // The loop under everything. A browser will not play it before the page
+    // has been touched, so the first press on the Moon is what starts it.
+    const loop = new MiningMusic();
+    music.current = loop;
+    const wake = () => loop.start();
+    const doze = () => loop.setAwake(document.visibilityState === "visible");
+    const board = host.current;
+    board.addEventListener("pointerdown", wake);
+    document.addEventListener("visibilitychange", doze);
     let manager: MiningScene | undefined;
     // Which country this browser mines for, and how the countries stand.
     let remembered: string | null;
@@ -234,6 +246,9 @@ export default function MiningViewer() {
       cancelAnimationFrame(start); room.stop(); countries.stop(); nationRoom.current = null;
       manager?.dispose(); scene.current = null;
       effects.dispose(); feedback.current = null;
+      board.removeEventListener("pointerdown", wake);
+      document.removeEventListener("visibilitychange", doze);
+      loop.dispose(); music.current = null;
     };
   }, []);
 
@@ -418,6 +433,9 @@ export default function MiningViewer() {
           <button aria-pressed={vibration} onClick={() => {
             const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
           }}>{text.vibration(vibration)}</button>
+          <button aria-pressed={tune} onClick={() => {
+            const next = !tune; setTune(next); writeMiningMusic(next); music.current?.setEnabled(next);
+          }}>{text.music(tune)}</button>
         </div>
       </>}
     </section>

@@ -50,6 +50,7 @@ export interface MiningTexts {
   effects: string;
   sound(on: boolean): string;
   vibration(on: boolean): string;
+  music(on: boolean): string;
   language: string;
 
   locating: string;
@@ -206,6 +207,7 @@ const KO: MiningTexts = {
   effects: "채집 효과 설정",
   sound: on => `소리 ${on ? "켜짐" : "꺼짐"}`,
   vibration: on => `진동 ${on ? "켜짐" : "꺼짐"}`,
+  music: on => `음악 ${on ? "켜짐" : "꺼짐"}`,
   language: "언어",
 
   locating: "위치 확인 중",
@@ -367,6 +369,7 @@ const EN: MiningTexts = {
   effects: "Mining feedback",
   sound: on => `Sound ${on ? "on" : "off"}`,
   vibration: on => `Vibration ${on ? "on" : "off"}`,
+  music: on => `Music ${on ? "on" : "off"}`,
   language: "Language",
 
   locating: "Finding you…",
