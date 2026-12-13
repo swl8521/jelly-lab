@@ -7,7 +7,7 @@
 
 | 공개 주소 | 로컬 프로세스 | 역할 |
 |---|---|---|
-| `https://jelly.yeoul.dev` | `127.0.0.1:3200` | 정적 파일 + 공유 월드 API (로컬 코드 기준) |
+| `https://moon.yeoul.dev` | `127.0.0.1:3200` | 정적 파일 + 공유 월드 API (로컬 코드 기준) |
 
 프로세스는 로컬 주소에만 바인딩한다. 방화벽으로 포트를 공개하지 않고
 Cloudflare Tunnel이 TLS와 외부 연결을 담당한다.
@@ -76,13 +76,13 @@ curl -I http://127.0.0.1:3200/
 
 이 서버의 터널은 대시보드 관리형(`tunnel run --token-file`)이므로 공개 호스트명이
 서버 파일이 아니라 Cloudflare Zero Trust 대시보드에 있다. 서버에서는 바꿀 수 없다.
-`jelly.yeoul.dev`는 아직 DNS에 없다(이름 해석 실패). 등록하면 대시보드가 레코드를 만든다.
+`moon.yeoul.dev`는 아직 DNS에 없다(이름 해석 실패). 등록하면 대시보드가 레코드를 만든다.
 
 Zero Trust → Networks → Tunnels → 해당 터널 → Public Hostname 에서 추가한다.
 
 | Subdomain | Domain | Service |
 |---|---|---|
-| `jelly` | `yeoul.dev` | `HTTP` → `127.0.0.1:3200` |
+| `moon` | `yeoul.dev` | `HTTP` → `127.0.0.1:3200` |
 
 DNS 레코드는 대시보드가 알아서 만든다.
 

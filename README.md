@@ -28,7 +28,7 @@ React와 Three.js로 만드는 젤리 물리 실험실입니다. 자체 XPBD 솔
 
 ## 배포
 
-공개 주소는 `https://jelly.yeoul.dev`입니다. 자체 서버에서 PM2로 정적 서버를
+공개 주소는 `https://moon.yeoul.dev`입니다. 자체 서버에서 PM2로 정적 서버를
 로컬에만 띄우고 Cloudflare Tunnel이 외부 연결을 담당합니다.
 절차와 점검 목록은 [`server/SELF_HOSTING.md`](server/SELF_HOSTING.md)를 참고하세요.
 

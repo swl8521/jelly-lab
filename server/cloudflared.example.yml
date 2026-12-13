@@ -5,6 +5,6 @@ tunnel: YOUR_TUNNEL_ID
 credentials-file: /etc/cloudflared/YOUR_TUNNEL_ID.json
 
 ingress:
-  - hostname: jelly.yeoul.dev
+  - hostname: moon.yeoul.dev
     service: http://127.0.0.1:3200
   - service: http_status:404

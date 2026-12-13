@@ -192,7 +192,7 @@ API는 남겨 두되 `JELLY_ADMIN_TOKEN` 환경변수와 같은 `x-jelly-admin` 
 **환경변수를 설정하지 않으면 아무도 초기화할 수 없다.** 개발 서버가 그 상태다.
 
 ```sh
-curl -X POST -H "x-jelly-admin: $JELLY_ADMIN_TOKEN" https://jelly.yeoul.dev/api/shared/reset
+curl -X POST -H "x-jelly-admin: $JELLY_ADMIN_TOKEN" https://moon.yeoul.dev/api/shared/reset
 ```
 - 임시 접속 상한 32는 자원 보호용이며 성능 검증으로 정한 인원 상한이 아니다.
   느린 연결은 큐를 무한히 쌓지 않고 끊어 재연결한다.

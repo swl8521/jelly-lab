@@ -203,7 +203,7 @@ Spectral.js 3.0.0(MIT)을 사용한다. RGB 총합 보존은 더 이상 혼합�
 아래는 **공개 주소를 내주기 전에 정해야 하는 것**이다.
 
 - [x] 호스팅 결정: **`seonghyeon`과 같은 자체 서버 + PM2 + Cloudflare Tunnel**,
-  공개 주소 `https://jelly.yeoul.dev` → `127.0.0.1:3200`. 사이트 루트라 `base` 설정은 불필요하다.
+  공개 주소 `https://moon.yeoul.dev` → `127.0.0.1:3200`. 사이트 루트라 `base` 설정은 불필요하다.
 - [x] 정적 서버·PM2·배포 스크립트·터널 예시·운영 문서 추가
 - [x] WebGL 생성 실패 시 안내 문구 (빈 화면 방지)
 - [x] 링크 미리보기용 `meta description`·OG·theme-color
