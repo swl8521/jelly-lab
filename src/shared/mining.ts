@@ -69,6 +69,31 @@ export const ITEMS = {
   flag: { cost: 2_000 },
 } as const;
 export type ItemName = keyof typeof ITEMS;
+
+/**
+ * Turning shards back into plain rocks (2026-12-13 사용자 결정).
+ *
+ * Rare and above pay in shards, and since the sweep was taken out the shards
+ * bought nothing at all. This is where they go: a grade's worth of shards -
+ * the same numbers `SHARD_VALUE` pays - for a handful of rocks.
+ */
+export const TRADES = {
+  rare: { shards: SHARD_VALUE.rare, rocks: 10 },
+  hero: { shards: SHARD_VALUE.hero, rocks: 50 },
+  legendary: { shards: SHARD_VALUE.legendary, rocks: 100 },
+} as const;
+export type TradeName = keyof typeof TRADES;
+/**
+ * Spends one grade's worth of shards for rocks.
+ *
+ * `lifetime` is not touched: it counts what the Moon gave, and this gives
+ * nothing new - it moves what is already counted from one pocket to another.
+ */
+export function tradeShards(save: MiningSave, name: TradeName): MiningSave {
+  const trade = TRADES[name];
+  if (save.shards < trade.shards) return save;
+  return { ...save, shards: save.shards - trade.shards, rocks: save.rocks + trade.rocks };
+}
 /** As many flags as a save keeps. A map of five hundred dots says nothing. */
 export const MOST_FLAGS = 50;
 

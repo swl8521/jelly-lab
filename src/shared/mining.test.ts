@@ -3,7 +3,7 @@ import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, prun
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
-  travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade } from "./mining";
+  travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade, TRADES, tradeShards } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
@@ -158,6 +158,24 @@ describe("shards", () => {
     expect(SHARD_VALUE.legendary).toBeGreaterThan(SHARD_VALUE.hero);
   });
 
+  it("trades a grade's worth of shards for rocks, and refuses when they are short", () => {
+    const saved = { ...readMiningSave(null), shards: TRADES.legendary.shards, rocks: 7, lifetime: 7 };
+    const traded = tradeShards(saved, "legendary");
+    expect(traded.shards).toBe(0);
+    expect(traded.rocks).toBe(7 + TRADES.legendary.rocks);
+    // The trade moves what is already counted: nothing new came out of the ground.
+    expect(traded.lifetime).toBe(saved.lifetime);
+    expect(tradeShards(traded, "rare")).toEqual(traded);
+    const few = { ...saved, shards: TRADES.hero.shards - 1 };
+    expect(tradeShards(few, "hero")).toEqual(few);
+  });
+
+  it("prices every grade's trade off its own shard value", () => {
+    for (const name of ["rare", "hero", "legendary"] as const) {
+      expect(TRADES[name].shards).toBe(SHARD_VALUE[name]);
+      expect(TRADES[name].rocks).toBeGreaterThan(0);
+    }
+  });
 });
 
 // A mined rock is gone for a while, not for good - and it comes back elsewhere.

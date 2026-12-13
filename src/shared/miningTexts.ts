@@ -153,6 +153,8 @@ export interface MiningTexts {
   auto: string;
   refill: string;
   flag: string;
+  tradeTitle: string;
+  trade(rarity: string, shards: number, rocks: number): string;
   nothingToRefill: string;
 
   legendaryFound(what: string): string;
@@ -317,6 +319,8 @@ const KO: MiningTexts = {
   auto: "자동 채집",
   refill: "재생성",
   flag: "깃발 설치",
+  tradeTitle: "돌멩이 교환",
+  trade: (rarity, shards, rocks) => `${rarity} 조각 ${ko(shards)}개 → 돌멩이 ${ko(rocks)}개`,
   nothingToRefill: "다시 세울 돌이 없어요",
 
   legendaryFound: what => `전설 발견 · ${what}`,
@@ -479,6 +483,8 @@ const EN: MiningTexts = {
   auto: "Auto press",
   refill: "Refill",
   flag: "Plant flag",
+  tradeTitle: "Trade for rocks",
+  trade: (rarity, shards, rocks) => `${rarity} · ${many(shards, "shard")} → ${many(rocks, "rock")}`,
   nothingToRefill: "Nothing to stand up",
 
   legendaryFound: what => `Legendary find · ${what}`,

@@ -10,9 +10,12 @@ import {
   buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
   ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
-  setReach,
+  setReach, TRADES, tradeShards,
   type MiningSave
 } from "../shared/mining";
+
+/** The trade rows, in the order the panel shows them. */
+const TRADE_NAMES = ["rare", "hero", "legendary"] as const;
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
@@ -417,6 +420,13 @@ export default function MiningViewer() {
             onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
             {text.flag} · {text.itemCost(ITEMS.flag.cost)} ({save.flags.length} / {MOST_FLAGS})
           </button>
+        </div>
+        <div className="mining-upgrade mining-trades">
+          <h2>{text.tradeTitle}</h2>
+          {TRADE_NAMES.map(name => <button key={name} disabled={save.shards < TRADES[name].shards}
+            onClick={() => persist(tradeShards(current.current, name))}>
+            {text.trade(rarityName(name, lang), TRADES[name].shards, TRADES[name].rocks)}
+          </button>)}
         </div>
       </>}
       {tab === "more" && <>
