@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
   readMiningSave, rockSites,
-  ITEMS, MOST_FLAGS, TRAVEL_COST, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
+  ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
   travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
@@ -257,6 +257,20 @@ describe("the items", () => {
     expect(buyTimed(rich(10), "boost", start)).toEqual(rich(10));
   });
 
+  it("keeps a click pressed for the five minutes the auto item lasts", () => {
+    const start = 2_000_000;
+    const save = buyTimed(rich(1_200), "auto", start);
+    expect(save.rocks).toBe(1_200 - ITEMS.auto.cost);
+    expect(autoPressing(save, start)).toBe(true);
+    expect(autoPressing(save, start + ITEMS.auto.lasts - 1)).toBe(true);
+    expect(autoPressing(save, start + ITEMS.auto.lasts)).toBe(false);
+    // It is its own clock: buying one does not light the other.
+    expect(boosting(save, start)).toBe(false);
+    expect(autoPressing(buyTimed(rich(1_200), "boost", start), start)).toBe(false);
+    // Too few rocks buys nothing at all.
+    expect(buyTimed(rich(10), "auto", start)).toEqual(rich(10));
+  });
+
   it("halves a press while the boost runs, and never goes below a quarter second", () => {
     const start = 1_000_000;
     const top = { ...rich(5_000), hold: HOLD_TIERS.length };
@@ -300,6 +314,7 @@ describe("the items", () => {
   it("reads the items out of an older save as nothing bought", () => {
     const old = readMiningSave(JSON.stringify({ rocks: 80, lifetime: 120, hold: 1, area: 0, harvested: [] }));
     expect(old.boostUntil).toBe(0);
+    expect(old.autoUntil).toBe(0);
     expect(old.flags).toEqual([]);
     // And a save with nonsense in those fields reads the same way.
     const odd = readMiningSave(JSON.stringify({ rocks: 1, lifetime: 1, hold: 0, area: 0, harvested: [],

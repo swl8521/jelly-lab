@@ -56,12 +56,15 @@ export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, her
  * the Moon gives has nowhere to go. These are where it goes.
  *
  * - boost: a press takes half as long, past the top of the hold ladder.
+ * - auto: a click goes on pressing by itself, so a long sitting at one patch
+ *   is not a finger held down. It carries the hold, so it needs one bought.
  * - refill: this region's plain rocks stand up again now. Rare and above are
  *   the room's business and are not touched.
  * - flag: a mark on the moon map. It buys nothing at all.
  */
 export const ITEMS = {
   boost: { cost: 1_000, lasts: 5 * 60_000 },
+  auto: { cost: 1_000, lasts: 5 * 60_000 },
   refill: { cost: 1_500 },
   flag: { cost: 2_000 },
 } as const;
@@ -108,8 +111,9 @@ export interface MiningSave {
    * they cannot ride on `harvested` any more - that list now forgets.
    */
   regions: Record<string, number>;
-  /** When the boost runs out. In the past means off. */
+  /** When the boost and the auto press run out. In the past means off. */
   boostUntil: number;
+  autoUntil: number;
   /** The regions this browser has planted a flag on, newest last. */
   flags: string[];
   /**
@@ -139,6 +143,11 @@ export function glowing(save: MiningSave): boolean {
   return wholeGrade(save, "legendary");
 }
 
+/** Whether a click goes on pressing by itself right now. */
+export function autoPressing(save: MiningSave, now = Date.now()): boolean {
+  return save.autoUntil > now;
+}
+
 /** Whether a press is running at double speed right now. */
 export function boosting(save: MiningSave, now = Date.now()): boolean {
   return save.boostUntil > now;
@@ -157,11 +166,12 @@ export function pressDuration(save: MiningSave, now = Date.now()): number {
  * Buying again while it is lit adds to the end rather than throwing the rest
  * away, so somebody who buys two in a row gets what they paid for.
  */
-export function buyTimed(save: MiningSave, name: "boost", now = Date.now()): MiningSave {
+export function buyTimed(save: MiningSave, name: "boost" | "auto", now = Date.now()): MiningSave {
   const item = ITEMS[name];
   if (save.rocks < item.cost) return save;
-  const from = Math.max(now, save.boostUntil);
-  return { ...save, rocks: save.rocks - item.cost, boostUntil: from + item.lasts };
+  const field = name === "boost" ? "boostUntil" : "autoUntil";
+  const from = Math.max(now, save[field]);
+  return { ...save, rocks: save.rocks - item.cost, [field]: from + item.lasts };
 }
 
 /**
@@ -302,7 +312,7 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},
-    harvested: [], regions: {}, boostUntil: 0, flags: [], stood: null };
+    harvested: [], regions: {}, boostUntil: 0, autoUntil: 0, flags: [], stood: null };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -339,7 +349,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
       ? { lat: spot.lat as number, lon: spot.lon as number } : null;
     return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
-      harvested, regions, boostUntil: when(value.boostUntil), flags, stood };
+      harvested, regions, boostUntil: when(value.boostUntil), autoUntil: when(value.autoUntil), flags, stood };
   } catch { return fresh; }
 }
 

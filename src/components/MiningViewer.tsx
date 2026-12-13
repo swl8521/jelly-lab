@@ -9,7 +9,7 @@ import { MiningScene } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
+  ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
   setReach,
   type MiningSave
 } from "../shared/mining";
@@ -254,6 +254,7 @@ export default function MiningViewer() {
   // would do nothing here: a flag where one stands, or the fiftieth one.
   const affordable = (Object.keys(ITEMS) as (keyof typeof ITEMS)[]).filter(name => {
     if (save.rocks < ITEMS[name].cost) return false;
+    if (name === "auto" && !save.hold) return false;
     if (name === "flag" && (save.flags.includes(place.key) || save.flags.length >= MOST_FLAGS)) return false;
     return true;
   }).length;
@@ -279,12 +280,14 @@ export default function MiningViewer() {
   }, []);
   // The poles fly the country this browser mines for.
   useEffect(() => { scene.current?.setCountry(nations.mine); }, [nations.mine]);
+  // The auto item keeps a click pressed; the scene needs to know while it lasts.
+  useEffect(() => { scene.current?.setAutoHold(autoPressing(save, clock)); }, [save, clock]);
   // A whole legendary row makes the prized rocks glow, for good.
   useEffect(() => { scene.current?.setGlow(glowing(save)); }, [save, place.key]);
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
   useEffect(() => {
-    const running = save.boostUntil > clock;
+    const running = save.boostUntil > clock || save.autoUntil > clock;
     if (!piles.length && !board && !running) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -376,6 +379,12 @@ export default function MiningViewer() {
           <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
             {text.boost} · {text.itemCost(ITEMS.boost.cost)}
             {boosting(save, clock) && ` (${remainingText(save.boostUntil, clock)})`}
+          </button>
+          {/* The auto press carries the hold, so it is locked until one is bought. */}
+          <button disabled={save.rocks < ITEMS.auto.cost || !save.hold}
+            onClick={() => persist(buyTimed(current.current, "auto"))}>
+            {text.auto} · {text.itemCost(ITEMS.auto.cost)}
+            {autoPressing(save, clock) && ` (${remainingText(save.autoUntil, clock)})`}
           </button>
           <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
             const next = refillRegion(current.current, place.key);

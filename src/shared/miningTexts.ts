@@ -149,6 +149,7 @@ export interface MiningTexts {
 
   itemCost(cost: number): string;
   boost: string;
+  auto: string;
   refill: string;
   flag: string;
   nothingToRefill: string;
@@ -311,6 +312,7 @@ const KO: MiningTexts = {
 
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
   boost: "채집 가속",
+  auto: "자동 채집",
   refill: "재생성",
   flag: "깃발 설치",
   nothingToRefill: "다시 세울 돌이 없어요",
@@ -471,6 +473,7 @@ const EN: MiningTexts = {
 
   itemCost: cost => `${many(cost, "rock")}`,
   boost: "Mining boost",
+  auto: "Auto press",
   refill: "Refill",
   flag: "Plant flag",
   nothingToRefill: "Nothing to stand up",

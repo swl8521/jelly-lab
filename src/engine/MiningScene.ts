@@ -89,7 +89,16 @@ export class MiningScene {
   private lastCoords = "";
   /** anchor: where a held press started, so it keeps to that patch of ground. */
   private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
-    target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
+    target: string | null; anchor: { x: number; y: number; z: number } | null; auto?: boolean } | null = null;
+  /**
+   * Whether a click goes on pressing after the finger leaves.
+   *
+   * The auto item: a click on a rock stays pressed until the next click. It
+   * carries the hold rather than replacing it, so a press still takes what
+   * the hold ladder says, and a save with no hold bought gets nothing from
+   * it - which is why the panel locks the button until the ladder is open.
+   */
+  private autoHold = false;
   private health = new MiningHealth();
   /**
    * The bar over a rock being mined: two rounded strips, the lower one a
@@ -252,6 +261,13 @@ export class MiningScene {
 
   /** Draws the Moon again: the ground fills in as rocks grow back. */
   refresh() { this.rebuild(); }
+
+  /** Turns the auto press on or off; turning it off drops any press it holds. */
+  setAutoHold(on: boolean) {
+    if (on === this.autoHold) return;
+    this.autoHold = on;
+    if (!on && this.press?.auto) this.cancel();
+  }
 
   /**
    * While this is on, the rare rocks and above glow hard.
@@ -504,6 +520,9 @@ export class MiningScene {
       return;
     }
     if (press.id !== event.pointerId) return;
+    // An auto press stays on the rock it was left on. Without this it would
+    // follow the bare cursor and mine the whole field on a mouse that moves.
+    if (press.auto) return;
     const dx = event.clientX - press.x, dy = event.clientY - press.y;
     // Aiming somewhere else takes the hold with it: the next rock hit becomes the anchor.
     if (press.mining && Math.hypot(dx, dy) > 4) press.anchor = null;
@@ -527,6 +546,13 @@ export class MiningScene {
     if (press?.id !== event.pointerId) return;
     if (!this.blocked && press.mining && !press.held && this.hit(event.clientX, event.clientY)?.id === press.target) {
       this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
+    }
+    // The auto item: a press on a rock stays down after the finger leaves, and
+    // the next click - on another rock, or on bare ground to stop - replaces
+    // it. A press that is going nowhere (no hold bought) is not kept.
+    if (this.autoHold && press.mining && !this.blocked && pressDuration(this.getSave(), Date.now())) {
+      press.held = true; press.auto = true; press.tickAt = performance.now();
+      return;
     }
     this.cancel();
   }

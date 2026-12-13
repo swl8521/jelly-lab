@@ -22,6 +22,7 @@ function input(start = 1000) {
     down: (event: Partial<PointerEvent>) => void;
     up: (event: Partial<PointerEvent>) => void;
     cancel: () => void; tickHarvest: (now: number) => void;
+    setAutoHold: (on: boolean) => void; autoHold: boolean;
   };
   Object.assign(scene, { blocked: false, press: null,
     renderer: { domElement: { setPointerCapture: vi.fn() } },
@@ -89,6 +90,32 @@ describe("mining input", () => {
     scene.up(click);
     scene.tickHarvest(start + 800);
     expect(scene.damageAt).toHaveBeenCalledTimes(held);
+  });
+
+  it("goes on pressing after the release while the auto item is lit", () => {
+    const { scene, save, start } = input();
+    save.hold = 1;
+    scene.setAutoHold(true);
+    scene.down(click); scene.up(click);
+    // The press is still down: it keeps draining without a finger on it.
+    scene.tickHarvest(start + 400);
+    scene.tickHarvest(start + 800);
+    expect(damage(scene)).toBeGreaterThan(0);
+    // Turning it off drops the press, and nothing is drained after that.
+    scene.setAutoHold(false);
+    const sofar = damage(scene);
+    scene.tickHarvest(start + 1_200);
+    expect(damage(scene)).toBe(sofar);
+  });
+
+  it("keeps the auto press off a save with no hold bought", () => {
+    const { scene, start } = input();
+    scene.setAutoHold(true);
+    scene.down(click); scene.up(click);
+    // The click itself still counts; what does not happen is the holding.
+    const click_damage = damage(scene);
+    scene.tickHarvest(start + 1_000);
+    expect(damage(scene)).toBe(click_damage);
   });
 
   it("blocks collection under the inventory and cancels for rotation or a second finger", () => {
