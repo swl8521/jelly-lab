@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
-  areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, SHARD_VALUE,
+  areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, PRIZE_ROCKS,
   readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
-  travelTo, pullFlag, overtaken, setReach, setShard, stand, wholeGrade, TRADES, tradeShards } from "./mining";
+  travelTo, pullFlag, overtaken, setReach, setPrize, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
@@ -140,43 +140,38 @@ it("places over a hundred stable rocks inside every cell, including poles and se
 });
 
 // Shards: what the rarer finds pay, since they are no use as material.
-describe("shards", () => {
+describe("what a prized rock pays", () => {
   const sites = rockSites("17:0");
   const pick = (rarity: string, skip = 0) =>
     sites.filter(site => site.specimen.rarity === rarity)[skip];
 
-  it("earns shards from rare finds only, and never from plain material", () => {
+  it("pays a plain rock for material and its grade's own count for a prized find", () => {
     const common = sites.filter(site => site.specimen.rarity === "common").slice(0, 3);
     const earned = harvestMany(readMiningSave(null), common.map(site => site.id));
-    expect(earned).toMatchObject({ rocks: 3, shards: 0 });
+    expect(earned.rocks).toBe(3);
     const prized = pick("rare");
     const richer = harvestMany(earned, [prized.id]);
-    expect(richer.shards).toBe(SHARD_VALUE.rare);
-    expect(richer.rocks).toBe(3);
+    expect(richer.rocks).toBe(3 + PRIZE_ROCKS.rare);
+    // `lifetime` counts what the Moon paid, prizes included: it can never sit
+    // below `rocks`, or the save is read as broken and thrown away.
+    expect(richer.lifetime).toBe(richer.rocks);
     expect(readMiningSave(JSON.stringify(richer))).toEqual(richer);
-    expect(SHARD_VALUE.hero).toBeGreaterThan(SHARD_VALUE.rare);
-    expect(SHARD_VALUE.legendary).toBeGreaterThan(SHARD_VALUE.hero);
+    expect(PRIZE_ROCKS.hero).toBeGreaterThan(PRIZE_ROCKS.rare);
+    expect(PRIZE_ROCKS.legendary).toBeGreaterThan(PRIZE_ROCKS.hero);
   });
 
-  it("trades a grade's worth of shards for rocks, and refuses when they are short", () => {
-    const saved = { ...readMiningSave(null), shards: TRADES.legendary.shards, rocks: 7, lifetime: 7 };
-    const traded = tradeShards(saved, "legendary");
-    expect(traded.shards).toBe(0);
-    expect(traded.rocks).toBe(7 + TRADES.legendary.rocks);
-    // The trade moves what is already counted: nothing new came out of the ground.
-    expect(traded.lifetime).toBe(saved.lifetime);
-    expect(tradeShards(traded, "rare")).toEqual(traded);
-    const few = { ...saved, shards: TRADES.hero.shards - 1 };
-    expect(tradeShards(few, "hero")).toEqual(few);
+  it("drops the shards a save was keeping, since nothing is paid in them now", () => {
+    const old = { ...readMiningSave(null), rocks: 20, lifetime: 20, shards: 12 };
+    const read = readMiningSave(JSON.stringify(old));
+    expect(read.rocks).toBe(20);
+    expect("shards" in read).toBe(false);
   });
 
-  it("never pays less for a shard of a rarer grade", () => {
-    const rate = (name: "rare" | "hero" | "legendary") => TRADES[name].rocks / TRADES[name].shards;
-    for (const name of ["rare", "hero", "legendary"] as const) {
-      expect(TRADES[name].shards).toBe(SHARD_VALUE[name]);
-    }
-    expect(rate("hero")).toBeGreaterThanOrEqual(rate("rare"));
-    expect(rate("legendary")).toBeGreaterThanOrEqual(rate("hero"));
+  it("lifts a save's gathered count to its rocks instead of throwing it away", () => {
+    const broken = { ...readMiningSave(null), rocks: 900, lifetime: 500 };
+    const read = readMiningSave(JSON.stringify(broken));
+    expect(read.rocks).toBe(900);
+    expect(read.lifetime).toBe(900);
   });
 });
 
@@ -371,14 +366,14 @@ describe("what a whole catalog row pays", () => {
     const empty = readMiningSave(null);
     expect(wholeGrade(empty, "common")).toBe(false);
     expect(setReach(empty)).toBe(0);
-    expect(setShard(empty)).toBe(0);
+    expect(setPrize(empty)).toBe(0);
     expect(glowing(empty)).toBe(false);
   });
 
-  it("adds a rock to a press for the common row, and a shard for the rare one", () => {
+  it("adds a rock to a press for the common row, and a tenth of a prize for the rare one", () => {
     expect(setReach(withRow("common"))).toBe(1);
-    expect(setShard(withRow("common"))).toBe(0);
-    expect(setShard(withRow("rare"))).toBe(1);
+    expect(setPrize(withRow("common"))).toBe(0);
+    expect(setPrize(withRow("rare"))).toBeCloseTo(0.1);
   });
 
   it("takes a tenth off the press for the hero row", () => {
@@ -391,12 +386,13 @@ describe("what a whole catalog row pays", () => {
     expect(glowing(withRow("legendary"))).toBe(true);
   });
 
-  it("pays the rare row's extra shard on every prized rock it takes", () => {
+  it("pays the rare row's tenth on every prized rock it takes", () => {
     const sites = rockSites("17:0");
     const rare = sites.find(site => site.specimen.rarity === "rare")!;
     const plain = harvestMany(readMiningSave(null), [rare.id]);
     const paid = harvestMany(withRow("rare"), [rare.id]);
-    expect(paid.shards).toBe(plain.shards + 1);
+    expect(paid.rocks).toBe(Math.round(PRIZE_ROCKS.rare * 1.1));
+    expect(paid.rocks).toBeGreaterThan(plain.rocks);
   });
 });
 

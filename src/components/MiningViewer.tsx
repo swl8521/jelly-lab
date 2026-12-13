@@ -10,12 +10,10 @@ import {
   buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
   ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
-  setReach, TRADES, tradeShards,
+  setReach,
   type MiningSave
 } from "../shared/mining";
 
-/** The trade rows, in the order the panel shows them. */
-const TRADE_NAMES = ["rare", "hero", "legendary"] as const;
 import { MiningRoom } from "../shared/miningRoom";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
@@ -371,8 +369,6 @@ export default function MiningViewer() {
       {tab === "mine" && <>
         <div className="mining-balance"><span>{text.plainRocks}</span>
           <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
-        <div className="mining-balance mining-shards"><span>{text.shards}</span>
-          <strong>{save.shards.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
         <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
         {affordable > 0 && <button className="mining-items-hint"
           onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
@@ -420,13 +416,6 @@ export default function MiningViewer() {
             onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
             {text.flag} · {text.itemCost(ITEMS.flag.cost)} ({save.flags.length} / {MOST_FLAGS})
           </button>
-        </div>
-        <div className="mining-upgrade mining-trades">
-          <h2>{text.tradeTitle}</h2>
-          {TRADE_NAMES.map(name => <button key={name} disabled={save.shards < TRADES[name].shards}
-            onClick={() => persist(tradeShards(current.current, name))}>
-            {text.trade(rarityName(name, lang), TRADES[name].shards, TRADES[name].rocks)}
-          </button>)}
         </div>
       </>}
       {tab === "more" && <>
@@ -509,7 +498,7 @@ export default function MiningViewer() {
       }}
       onPull={key => { persist(pullFlag(current.current, key)); scene.current?.refresh(); }}
       onClose={() => setMap(null)} />}
-    {catalog && <RockCatalog materials={save.rocks} shards={save.shards} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
+    {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
   </main>;
 }

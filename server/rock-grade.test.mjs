@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { gradeOf, isPrized, eventSeedOf, worthOf, SCORE_VALUE, PRIZED_BELOW } from "./rockGrade.mjs";
 import { rockSites } from "../src/shared/mining";
 import { rarityAt } from "../src/shared/rockCatalog";
-import { SCORE_VALUE as PAGE_SCORE, SHARD_VALUE } from "../src/shared/mining";
+import { SCORE_VALUE as PAGE_SCORE, PRIZE_ROCKS } from "../src/shared/mining";
 
 it("agrees with the page about which rocks the room shares", () => {
   let prized = 0;
@@ -35,10 +35,11 @@ it("counts every rock of an event pile, and nothing it cannot read", () => {
 
 it("scores a claim the way the page says it will", () => {
   expect(SCORE_VALUE).toEqual(PAGE_SCORE);
-  // The board and the shards are different tables on purpose: a legendary
-  // rock is a hundred to its country and twenty shards to the player.
+  // The board and what the player is paid are different tables on purpose: a
+  // legendary rock is a hundred points to its country and 400 rocks to the
+  // player who took it.
   expect(SCORE_VALUE.legendary).toBe(100);
-  expect(SHARD_VALUE.legendary).toBe(20);
+  expect(PRIZE_ROCKS.legendary).toBe(400);
   const sites = rockSites("17:0");
   const rare = sites.find(site => site.specimen.rarity === "rare").id;
   const hero = sites.find(site => site.specimen.rarity === "hero")?.id

@@ -29,11 +29,22 @@ export const AREA_TIERS = [
   { cost: 1200, limit: 20, radius: 4.4 },
 ] as const;
 export const AREA_RADIUS = AREA_TIERS[0].radius;
+/** The grades above material. A common rock is one rock; these pay more. */
+export const PRIZED = ["rare", "hero", "legendary"] as const;
+export type Prized = typeof PRIZED[number];
+export function isPrized(rarity: RockRarity): rarity is Prized {
+  return rarity !== "common";
+}
 /**
- * What a specimen is worth in shards: common rocks are material, and the rarer
- * finds, which are no use as material, are counted here instead.
+ * What one prized find pays, in plain rocks (2026-12-13 사용자 결정).
+ *
+ * There used to be a second currency in between: rare and above paid
+ * **shards**, and shards bought one item. That item was taken out, the
+ * shards had nothing to buy, and trading them back into rocks only made the
+ * detour visible - a legendary was 20 shards was 400 rocks. The shards are
+ * gone; a prized rock simply pays, and the catalog keeps the record.
  */
-export const SHARD_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 20 };
+export const PRIZE_ROCKS: Record<Prized, number> = { rare: 10, hero: 50, legendary: 400 };
 /**
  * What a rock is worth to its country on the ranking board.
  *
@@ -70,32 +81,6 @@ export const ITEMS = {
 } as const;
 export type ItemName = keyof typeof ITEMS;
 
-/**
- * Turning shards back into plain rocks (2026-12-13 사용자 결정).
- *
- * Rare and above pay in shards, and since the sweep was taken out the shards
- * bought nothing at all. This is where they go: a grade's worth of shards -
- * the same numbers `SHARD_VALUE` pays - for rocks. Rare and hero pay ten
- * rocks the shard; legendary pays twenty (2026-12-13 사용자 결정), so the
- * rarest grade is the best one to bring and not the worst.
- */
-export const TRADES = {
-  rare: { shards: SHARD_VALUE.rare, rocks: 10 },
-  hero: { shards: SHARD_VALUE.hero, rocks: 50 },
-  legendary: { shards: SHARD_VALUE.legendary, rocks: 400 },
-} as const;
-export type TradeName = keyof typeof TRADES;
-/**
- * Spends one grade's worth of shards for rocks.
- *
- * `lifetime` is not touched: it counts what the Moon gave, and this gives
- * nothing new - it moves what is already counted from one pocket to another.
- */
-export function tradeShards(save: MiningSave, name: TradeName): MiningSave {
-  const trade = TRADES[name];
-  if (save.shards < trade.shards) return save;
-  return { ...save, shards: save.shards - trade.shards, rocks: save.rocks + trade.rocks };
-}
 /** As many flags as a save keeps. A map of five hundred dots says nothing. */
 export const MOST_FLAGS = 50;
 
@@ -129,7 +114,7 @@ export interface TakenRock { id: string; until: number }
 
 /** Upgrade levels, not flags: 0 is locked, 1 the first tier bought. */
 export interface MiningSave {
-  rocks: number; lifetime: number; hold: number; area: number; shards: number;
+  rocks: number; lifetime: number; hold: number; area: number;
   collection: RockCollection;
   /** What is gone right now. It empties itself as the ground fills in. */
   harvested: TakenRock[];
@@ -293,9 +278,9 @@ export function wholeGrade(save: MiningSave, rarity: RockRarity): boolean {
 export function setReach(save: MiningSave): number {
   return wholeGrade(save, "common") ? 1 : 0;
 }
-/** The extra shard a prized rock pays once the rare row is whole. */
-export function setShard(save: MiningSave): number {
-  return wholeGrade(save, "rare") ? 1 : 0;
+/** What a prized rock pays over its grade once the rare row is whole: a tenth. */
+export function setPrize(save: MiningSave): number {
+  return wholeGrade(save, "rare") ? 0.1 : 0;
 }
 
 /** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
@@ -338,20 +323,21 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, shards: 0, collection: {},
+  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, collection: {},
     harvested: [], regions: {}, boostUntil: 0, autoUntil: 0, flags: [], stood: null };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
     if (!value || !Number.isSafeInteger(value.rocks) || value.rocks < 0
-      || !Number.isSafeInteger(value.lifetime) || value.lifetime < value.rocks
+      || !Number.isSafeInteger(value.lifetime) || value.lifetime < 0
       || !Array.isArray(value.harvested)) return fresh;
+    // A save holding more rocks than it ever gathered used to be thrown away
+    // whole, and one trade's worth of rocks was enough to do it. Nothing a
+    // player did is worth that: the count is lifted to meet the rocks.
+    const lifetime = Math.max(value.lifetime, value.rocks);
     const hold = levelOf(value.hold, HOLD_TIERS.length, null);
     const area = levelOf(value.area, AREA_TIERS.length, 0);
     if (hold === null || area === null) return fresh;
-    // A save from before shards were counted simply starts with none.
-    const shards = value.shards ?? 0;
-    if (!Number.isSafeInteger(shards) || shards < 0) return fresh;
     // A save from before rocks grew back holds plain ids: its ground has had
     // long enough to fill in, and what those rocks earned is in `regions`.
     const legacyIds = value.harvested.filter((id: unknown) => typeof id === "string") as string[];
@@ -375,7 +361,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     const stood = spot && Number.isFinite(spot.lat) && Number.isFinite(spot.lon)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
       ? { lat: spot.lat as number, lon: spot.lon as number } : null;
-    return { rocks: value.rocks, lifetime: value.lifetime, hold, area, shards, collection: readRockCollection(value.collection),
+    return { rocks: value.rocks, lifetime, hold, area, collection: readRockCollection(value.collection),
       harvested, regions, boostUntil: when(value.boostUntil), autoUntil: when(value.autoUntil), flags, stood };
   } catch { return fresh; }
 }
@@ -422,14 +408,14 @@ export function harvestMany(save: MiningSave, ids: readonly string[], now = Date
   if (!added.length) return save;
   const collection = { ...save.collection };
   const regions = { ...save.regions };
-  let materials = 0, shards = 0;
+  let paid = 0;
   // Read before the collection grows: the row that was whole is what pays.
-  const bonus = setShard(save);
+  const bonus = setPrize(save);
   for (const id of added) {
     // An event pile's rocks carry their own ids, and keep their grade after a reload.
     const specimen = specimenOf(id);
-    if (!specimen || specimen.rarity === "common") materials++;
-    else shards += SHARD_VALUE[specimen.rarity] + bonus;
+    if (!specimen || !isPrized(specimen.rarity)) paid++;
+    else paid += Math.round(PRIZE_ROCKS[specimen.rarity] * (1 + bonus));
     if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;
     const region = regionOf(id);
     if (region) regions[region] = (regions[region] ?? 0) + 1;
@@ -437,8 +423,11 @@ export function harvestMany(save: MiningSave, ids: readonly string[], now = Date
   }
   // What grew back is dropped here, so the list stays the size of a few hours' work.
   const standing = save.harvested.filter(taken => taken.until > now);
-  return { ...save, rocks: save.rocks + materials, shards: save.shards + shards,
-    lifetime: save.lifetime + added.length, collection, regions,
+  // `lifetime` counts every rock the Moon has paid, prizes included. It has
+  // to be at least `rocks`, or the save reads as broken, and it is what tells
+  // a newer save from an older one.
+  return { ...save, rocks: save.rocks + paid,
+    lifetime: save.lifetime + paid, collection, regions,
     harvested: [...standing, ...grown] };
 }
 export function harvest(save: MiningSave, id: string, now = Date.now()): MiningSave { return harvestMany(save, [id], now); }

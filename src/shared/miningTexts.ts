@@ -16,7 +16,6 @@ export interface MiningTexts {
   title: string;
   intro: [string, string];
   plainRocks: string;
-  shards: string;
   /** What follows a bare number in the balance, where the language wants one. */
   pieces: string;
   gatheredSoFar(count: number): string;
@@ -77,7 +76,6 @@ export interface MiningTexts {
   catalogTitle: string;
   catalogClose: string;
   catalogMaterials(count: number): string;
-  catalogShards(count: number): string;
   catalogLifetime(count: number): string;
   catalogFound(found: number, all: number): string;
   catalogProgressLabel: string;
@@ -153,8 +151,6 @@ export interface MiningTexts {
   auto: string;
   refill: string;
   flag: string;
-  tradeTitle: string;
-  trade(rarity: string, shards: number, rocks: number): string;
   nothingToRefill: string;
 
   legendaryFound(what: string): string;
@@ -177,7 +173,6 @@ const KO: MiningTexts = {
   title: "달의 작은 수집가",
   intro: ["마음 가는 곳을 둘러보고,", "발견한 돌멩이를 모아 보세요."],
   plainRocks: "일반",
-  shards: "특별",
   pieces: "개",
   gatheredSoFar: count => `지금까지 ${ko(count)}개 수집`,
 
@@ -236,12 +231,11 @@ const KO: MiningTexts = {
   catalogTitle: "수집품",
   catalogClose: "수집품 닫기",
   catalogMaterials: count => `사용 가능한 일반 돌멩이 ${ko(count)}개`,
-  catalogShards: count => `특별 ${ko(count)}개`,
   catalogLifetime: count => `총 채집 ${ko(count)}개`,
   catalogFound: (found, all) => `발견한 표본 ${found} / ${all}`,
   catalogProgressLabel: "도감 완성도",
   catalogNote: "재료와 표본을 한곳에서 확인해요. 아래 개수는 누적 발견 기록이며, 재료를 사용해도 유지돼요.",
-  catalogFooter: "일반 표본은 업그레이드 재료가 되고, 희귀 이상 표본은 조각으로 쌓여요. 외형과 배치는 실제 분포를 재현한 것이 아닌 게임 표현입니다.",
+  catalogFooter: "희귀 이상 표본은 등급만큼 돌멩이를 더 줍니다(희귀 10 · 영웅 50 · 전설 400개). 외형과 배치는 실제 분포를 재현한 것이 아닌 게임 표현입니다.",
   undiscovered: "미발견 표본",
   heldCount: count => `누적 ${ko(count)}개`,
   notFoundYet: "아직 발견하지 못했어요",
@@ -258,10 +252,10 @@ const KO: MiningTexts = {
   mapEmpty: "아직 이름을 연 구역이 없어요.",
   mapNearest: percent => `가장 가까운 구역이 ${percent}% 왔어요.`,
   setsTitle: "등급 완성 보상",
-  setsNote: "한 등급의 네 종류를 모두 발견하면 영구 보상이 열립니다. 조각으로 바꿔도 발견 기록은 남습니다.",
+  setsNote: "한 등급의 네 종류를 모두 발견하면 영구 보상이 열립니다.",
   setReward: rarity => ({
     일반: "한 번에 캐는 돌 +1개",
-    희귀: "희귀 이상 1개당 조각 +1",
+    희귀: "희귀 이상 돌멩이 보상 +10%",
     영웅: "누르는 시간 10% 단축",
     전설: "희귀 이상 돌이 항상 빛남",
   } as Record<string, string>)[rarity] ?? "",
@@ -319,8 +313,6 @@ const KO: MiningTexts = {
   auto: "자동 채집",
   refill: "재생성",
   flag: "깃발 설치",
-  tradeTitle: "돌멩이 교환",
-  trade: (rarity, shards, rocks) => `${rarity} 조각 ${ko(shards)}개 → 돌멩이 ${ko(rocks)}개`,
   nothingToRefill: "다시 세울 돌이 없어요",
 
   legendaryFound: what => `전설 발견 · ${what}`,
@@ -341,7 +333,6 @@ const EN: MiningTexts = {
   title: "The Moon's Little Collector",
   intro: ["Wander wherever you please,", "and gather the rocks you find."],
   plainRocks: "Plain",
-  shards: "Special",
   pieces: "",
   gatheredSoFar: count => `${en(count)} gathered so far`,
 
@@ -400,12 +391,11 @@ const EN: MiningTexts = {
   catalogTitle: "Collection",
   catalogClose: "Close the collection",
   catalogMaterials: count => `${many(count, "plain rock")} to spend`,
-  catalogShards: count => `${many(count, "shard")}`,
   catalogLifetime: count => `${en(count)} gathered in all`,
   catalogFound: (found, all) => `Specimens found ${found} / ${all}`,
   catalogProgressLabel: "Collection progress",
   catalogNote: "Materials and specimens in one place. The counts below are what you have ever found, and spending materials does not lower them.",
-  catalogFooter: "Common specimens are upgrade material; rare and above are counted as shards. The shapes and the scattering are play, not a reproduction of the real distribution.",
+  catalogFooter: "A prized specimen pays extra rocks for its grade: 10 for rare, 50 for hero, 400 for legendary. The shapes and the scattering are play, not a reproduction of the real distribution.",
   undiscovered: "Not yet found",
   heldCount: count => `${en(count)} in all`,
   notFoundYet: "You have not found this one yet",
@@ -422,10 +412,10 @@ const EN: MiningTexts = {
   mapEmpty: "No region has opened its name yet.",
   mapNearest: percent => `The nearest region is ${percent}% of the way there.`,
   setsTitle: "Grade set rewards",
-  setsNote: "Find all four kinds of a grade to open a reward for good. Turning a specimen into shards keeps the record.",
+  setsNote: "Find all four kinds of a grade to open a reward for good.",
   setReward: rarity => ({
     Common: "+1 rock to a press",
-    Rare: "+1 shard from every prized rock",
+    Rare: "+10% rocks from every prized find",
     Hero: "Presses 10% shorter",
     Legendary: "Rare rocks and above always glow",
   } as Record<string, string>)[rarity] ?? "",
@@ -483,8 +473,6 @@ const EN: MiningTexts = {
   auto: "Auto press",
   refill: "Refill",
   flag: "Plant flag",
-  tradeTitle: "Trade for rocks",
-  trade: (rarity, shards, rocks) => `${rarity} · ${many(shards, "shard")} → ${many(rocks, "rock")}`,
   nothingToRefill: "Nothing to stand up",
 
   legendaryFound: what => `Legendary find · ${what}`,

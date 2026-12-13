@@ -51,9 +51,9 @@ export function gradeOf(id) {
  * What one rock of each grade is worth on the ranking board.
  *
  * The same table the page shows (`SCORE_VALUE` in `src/shared/mining.ts`),
- * and not the same as the shards it pays out: a legendary rock is one in
- * twelve thousand, so it is worth a hundred to its country while still being
- * worth twenty shards to the player. The server works the grade out from the
+ * and not the same as what it pays the player: a legendary rock is one in
+ * twelve thousand, so it is worth a hundred to its country while paying the
+ * player four hundred rocks. The server works the grade out from the
  * id itself rather than believing a number a client sends, so there is
  * nothing to inflate.
  */

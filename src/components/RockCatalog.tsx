@@ -8,8 +8,8 @@ import type { Lang } from "../shared/language";
 import "./inventory.css";
 import "./rockCatalog.css";
 
-export function RockCatalog({ collection, materials, shards, lifetime, lang, onClose }: {
-  collection: RockCollection; materials: number; shards: number; lifetime: number; lang: Lang; onClose: () => void;
+export function RockCatalog({ collection, materials, lifetime, lang, onClose }: {
+  collection: RockCollection; materials: number; lifetime: number; lang: Lang; onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
   const scroll = useDragScroll<HTMLElement>();
@@ -31,7 +31,6 @@ export function RockCatalog({ collection, materials, shards, lifetime, lang, onC
       </header>
       <div className="collection-balance">
         <span>{text.catalogMaterials(materials)}</span>
-        <span>{text.catalogShards(shards)}</span>
         <span>{text.catalogLifetime(lifetime)}</span>
       </div>
       <p className="catalog-progress" aria-live="polite">{text.catalogFound(found, SPECIMENS.length)}</p>

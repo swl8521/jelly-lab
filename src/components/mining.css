@@ -25,11 +25,6 @@
 .mining-items { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
 .mining-panel .mining-items button { background: #fff6fa; border-color: #e3c3d1; color: #a85173; }
 .mining-panel .mining-items button:disabled { background: #f4eff1; border-color: #ece3e7; color: #b3a5ac; }
-/* The shard trade wears the shard colour, as the balance above it does. */
-.mining-trades { display: flex; flex-direction: column; gap: 10px; }
-.mining-trades h2 { margin-bottom: 10px; }
-.mining-panel .mining-trades button { background: #f7f3fd; border-color: #ddd0ef; color: #7a51b0; }
-.mining-panel .mining-trades button:disabled { background: #f4f1f6; border-color: #e8e3ee; color: #aea5b8; }
 /* Three panels to open, one block: a 20px gap each turned the foot of the
    panel into scrolling on a phone. */
 .mining-bags { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }
@@ -75,8 +70,6 @@
 }
 
 /* The shard balance sits under the material one, so it reads as the second purse. */
-.mining-shards { margin-top: 2px; }
-.mining-shards strong { font-size: 22px; color: #8d5ec6; }
 
 /* The event notice sits in the middle of the view, where the eye already is. */
 .mining-event { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 28px; border: 1px solid #ac80e680; border-radius: 16px; background: #221d2ae6; color: #e9dcff; font-size: 13px; text-align: center; pointer-events: none; animation: mining-event 6s both; }

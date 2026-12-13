@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eventAt, eventRockId, eventSpecimenOf, remainingText, EVENT_SIZE, EVENT_SPREAD } from "./miningEvents";
-import { harvestMany, readMiningSave, siteGap, SHARD_VALUE } from "./mining";
+import { harvestMany, readMiningSave, siteGap, PRIZE_ROCKS } from "./mining";
 import { towards } from "../world/moon";
 
 describe("rare pile events", () => {
@@ -28,9 +28,8 @@ describe("rare pile events", () => {
     expect(eventSpecimenOf(eventRockId(777, EVENT_SIZE))).toBeUndefined();
     expect(eventSpecimenOf("17:0/3")).toBeUndefined();
     const save = harvestMany(readMiningSave(null), pile.sites.map(site => site.id));
-    expect(save.rocks).toBe(0);
-    expect(save.shards).toBe(EVENT_SIZE * SHARD_VALUE.rare);
-    expect(save.lifetime).toBe(EVENT_SIZE);
+    expect(save.rocks).toBe(EVENT_SIZE * PRIZE_ROCKS.rare);
+    expect(save.lifetime).toBe(EVENT_SIZE * PRIZE_ROCKS.rare);
     expect(harvestMany(save, [pile.sites[0].id])).toBe(save);
     expect(readMiningSave(JSON.stringify(save))).toEqual(save);
   });
