@@ -301,12 +301,17 @@ export default function MiningViewer() {
   useEffect(() => { scene.current?.setGlow(glowing(save)); }, [save, place.key]);
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
+  //
+  // The dependency is the plain yes-or-no, not the save it is read from. With
+  // the save in it the timer was thrown away and started again on every rock
+  // picked up, so a player who kept mining never saw the second change.
+  const counting = piles.length > 0 || board
+    || save.boostUntil > clock || save.autoUntil > clock;
   useEffect(() => {
-    const running = save.boostUntil > clock || save.autoUntil > clock;
-    if (!piles.length && !board && !running) return;
+    if (!counting) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [piles.length, board, save, clock]);
+  }, [counting]);
   // The same for the two that a press raises: the gain and a first find.
   useEffect(() => {
     if (!gained) return;
