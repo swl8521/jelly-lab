@@ -508,8 +508,12 @@ export class MiningScene {
     if (!event.isPrimary) { this.cancel(); return; }
     const target = this.hit(event.clientX, event.clientY);
     const now = performance.now();
+    // With the auto item lit a press on a rock is a hold from the first
+    // moment: no quarter second of waiting to tell a click from a hold, so
+    // moving to another rock does not stop the mining for a breath.
+    const auto = this.autoHold && target !== null && !!pressDuration(this.getSave(), Date.now());
     this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
-      at: now, tickAt: now, held: false, target: target?.id ?? null, anchor: target?.direction ?? null };
+      at: now, tickAt: now, held: auto, target: target?.id ?? null, anchor: target?.direction ?? null, auto };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
@@ -547,13 +551,9 @@ export class MiningScene {
     if (!this.blocked && press.mining && !press.held && this.hit(event.clientX, event.clientY)?.id === press.target) {
       this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
     }
-    // The auto item: a press on a rock stays down after the finger leaves, and
-    // the next click - on another rock, or on bare ground to stop - replaces
-    // it. A press that is going nowhere (no hold bought) is not kept.
-    if (this.autoHold && press.mining && !this.blocked && pressDuration(this.getSave(), Date.now())) {
-      press.held = true; press.auto = true; press.tickAt = performance.now();
-      return;
-    }
+    // The auto item: the press stays down after the finger leaves, and the
+    // next click - on another rock, or on bare ground to stop - replaces it.
+    if (press.auto && !this.blocked) { press.tickAt = performance.now(); return; }
     this.cancel();
   }
   private cancel() { this.press = null; }
@@ -562,7 +562,9 @@ export class MiningScene {
     const press = this.press;
     const duration = pressDuration(this.getSave(), Date.now());
     if (this.blocked || !press?.mining || !duration) return;
-    if (now - press.at < 250) return;
+    // A plain press waits long enough to know it is not a click. An auto one
+    // is a hold already, and waiting would be the gap between two rocks.
+    if (!press.auto && now - press.at < 250) return;
     const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);
     press.held = true; press.tickAt = now;
     this.damageAt(press.x, press.y, elapsed / duration);

@@ -108,6 +108,22 @@ describe("mining input", () => {
     expect(damage(scene)).toBe(sofar);
   });
 
+  it("moves to another rock without a gap between them", () => {
+    const { scene, save, start } = input();
+    save.hold = 1;
+    scene.setAutoHold(true);
+    scene.down(click); scene.up(click);
+    scene.tickHarvest(start + 300);
+    const first = damage(scene);
+    expect(first).toBeGreaterThan(0);
+    // A click on the next rock drains from the first frame: no quarter second
+    // of nothing, which is what the gap between two rocks sounded like.
+    scene.down({ ...click, clientX: 120 });
+    scene.tickHarvest(start + 316);
+    expect(damage(scene)).toBeGreaterThan(first);
+    expect(scene.damageAt).toHaveBeenLastCalledWith(120, click.clientY, expect.any(Number));
+  });
+
   it("keeps the auto press off a save with no hold bought", () => {
     const { scene, start } = input();
     scene.setAutoHold(true);
