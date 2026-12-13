@@ -21,7 +21,7 @@
 
 ## 현재 목표와 상태
 
-**로컬 커밋·미배포 — 주소를 `moon.yeoul.dev`로:** 사용자 결정(2026-12-13). 저장소의
+**배포됨 — 주소를 `moon.yeoul.dev`로:** 사용자 결정(2026-12-13). 저장소의
 주소 표기를 모두 바꿨다 — `index.html`의 `og:url`, `server/cloudflared.example.yml`,
 `server/SELF_HOSTING.md`(공개 호스트명 표의 서브도메인도 `moon`), `docs/SHARED_WORLD.md`의
 관리자 호출 예시, `docs/ROADMAP.md`, `README.md`, 이 문서. 날짜가 붙은 과거 기록은
@@ -29,7 +29,10 @@
 **실제 전환은 Cloudflare Zero Trust 대시보드에서 해야 한다** — 터널이 대시보드
 관리형이라 서버 파일로는 바꿀 수 없다. Public Hostname에 `moon` / `yeoul.dev` →
 `HTTP 127.0.0.1:3200`을 추가하면 열린다. 옛 `jelly` 호스트명을 남길지 지울지는
-사용자 결정이다.
+사용자 결정이다. 2026-12-13 사용자가 대시보드에 `moon`을 추가했다.
+**저장은 출처별이라 새 주소에서는 빈 저장으로 시작한다**(`localStorage`와 `jelly_client`
+쿠키 모두). 옛 주소의 저장은 그대로 남아 있다. 2026-12-13 사용자 결정: **초기화돼도
+괜찮다** — 이전 장치는 만들지 않는다.
 - 파비콘을 **달 구체**로 바꿨다(`public/favicon.svg`). 왼쪽 위에서 빛을 받는 공에
   분화구 여섯 개, 16px에서도 보이게 큼직하다. 예전 보라색 번개는 젤리 랩 시절 것이다.
 
