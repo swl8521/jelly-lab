@@ -170,11 +170,13 @@ describe("shards", () => {
     expect(tradeShards(few, "hero")).toEqual(few);
   });
 
-  it("prices every grade's trade off its own shard value", () => {
+  it("never pays less for a shard of a rarer grade", () => {
+    const rate = (name: "rare" | "hero" | "legendary") => TRADES[name].rocks / TRADES[name].shards;
     for (const name of ["rare", "hero", "legendary"] as const) {
       expect(TRADES[name].shards).toBe(SHARD_VALUE[name]);
-      expect(TRADES[name].rocks).toBeGreaterThan(0);
     }
+    expect(rate("hero")).toBeGreaterThanOrEqual(rate("rare"));
+    expect(rate("legendary")).toBeGreaterThanOrEqual(rate("hero"));
   });
 });
 

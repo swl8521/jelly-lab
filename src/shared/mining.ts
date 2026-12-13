@@ -75,12 +75,14 @@ export type ItemName = keyof typeof ITEMS;
  *
  * Rare and above pay in shards, and since the sweep was taken out the shards
  * bought nothing at all. This is where they go: a grade's worth of shards -
- * the same numbers `SHARD_VALUE` pays - for a handful of rocks.
+ * the same numbers `SHARD_VALUE` pays - for rocks. Rare and hero pay ten
+ * rocks the shard; legendary pays twenty (2026-12-13 사용자 결정), so the
+ * rarest grade is the best one to bring and not the worst.
  */
 export const TRADES = {
   rare: { shards: SHARD_VALUE.rare, rocks: 10 },
   hero: { shards: SHARD_VALUE.hero, rocks: 50 },
-  legendary: { shards: SHARD_VALUE.legendary, rocks: 100 },
+  legendary: { shards: SHARD_VALUE.legendary, rocks: 400 },
 } as const;
 export type TradeName = keyof typeof TRADES;
 /**

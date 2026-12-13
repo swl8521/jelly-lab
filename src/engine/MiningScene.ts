@@ -16,6 +16,17 @@ import { type RockEvent } from "../shared/miningEvents";
 
 /** A rock does not vanish: it bursts into this many chips. */
 const CHIPS_PER_ROCK = 7;
+/** How many fly off a rock that is only being chipped at, and how hard. */
+const CHIPS_PER_HIT = 2;
+const HIT_FORCE = 0.55;
+/**
+ * The least time between two sprays off one rock.
+ *
+ * A held press damages a rock every frame, and a spray a frame would be a
+ * fountain. This is slow enough to read as blows and fast enough that a hold
+ * never looks still.
+ */
+const CHIP_GAP = 110;
 /** How many chips can be in the air at once, over every rock breaking. */
 const CHIP_POOL = 420;
 /** How long one chip lives, in milliseconds. */
@@ -107,6 +118,8 @@ export class MiningScene {
    */
   private auto: { site: ReturnType<typeof rockSites>[number]; tickAt: number } | null = null;
   private health = new MiningHealth();
+  /** When each rock last threw chips, so a held press sprays at a steady rate. */
+  private chipAt = new Map<string, number>();
   /**
    * The bar over a rock being mined: two rounded strips, the lower one a
    * shadow of the upper. Slim and translucent, because it sits on top of the
@@ -448,6 +461,9 @@ export class MiningScene {
       const before = this.health.hp(target.id);
       const hp = this.health.damage(target.id, amount);
       if (hp === 0) depleted.push(target);
+      // Stone gives way with every blow, not only on the last one: a rock
+      // that survives throws a couple of pieces off (2026-12-13 사용자 요청).
+      else if (amount > 0) this.chipHit(target, now);
       // Hold the empty bar only briefly; a partly mined rock keeps its bar up between clicks.
       const shown = this.hpShown.get(target.id)?.shown ?? before;
       this.hpShown.delete(target.id);
@@ -456,6 +472,7 @@ export class MiningScene {
     if (!depleted.length) return true;
     for (const target of depleted) this.popRock(target);
     const ids = depleted.map(target => target.id);
+    for (const id of ids) this.chipAt.delete(id);
     this.health.forget(ids);
     this.hold(ids);
     this.collect(ids);
@@ -468,7 +485,19 @@ export class MiningScene {
     for (const id of ids) if (isShared(id)) this.pending.add(id);
   }
 
+  /** A small spray off a rock still standing, held back to a few a second. */
+  private chipHit(target: ReturnType<typeof rockSites>[number], now: number) {
+    if (now - (this.chipAt.get(target.id) ?? 0) < CHIP_GAP) return;
+    this.chipAt.set(target.id, now);
+    this.spray(target, CHIPS_PER_HIT, HIT_FORCE);
+  }
+
   private popRock(target: ReturnType<typeof rockSites>[number]) {
+    this.spray(target, CHIPS_PER_ROCK, 1);
+  }
+
+  /** Throws pieces of a rock out from the ground, by count and by force. */
+  private spray(target: ReturnType<typeof rockSites>[number], count: number, force: number) {
     const appearance = specimenAppearance(target.specimen);
     const colour = new THREE.Color(appearance.color);
     const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z).normalize();
@@ -479,16 +508,16 @@ export class MiningScene {
     east.normalize();
     const north = up.clone().cross(east).normalize();
     const born = performance.now();
-    if (this.pops.length + CHIPS_PER_ROCK > CHIP_POOL) this.pops.splice(0, CHIPS_PER_ROCK);
-    for (let chip = 0; chip < CHIPS_PER_ROCK; chip++) {
-      const round = (chip / CHIPS_PER_ROCK) * Math.PI * 2 + Math.random();
-      const out = 0.9 + Math.random() * 1.5;
+    if (this.pops.length + count > CHIP_POOL) this.pops.splice(0, count);
+    for (let chip = 0; chip < count; chip++) {
+      const round = (chip / count) * Math.PI * 2 + Math.random();
+      const out = (0.9 + Math.random() * 1.5) * force;
       this.pops.push({
         born, origin,
-        fly: up.clone().multiplyScalar(1.5 + Math.random() * 1.8)
+        fly: up.clone().multiplyScalar((1.5 + Math.random() * 1.8) * force)
           .addScaledVector(east, Math.cos(round) * out).addScaledVector(north, Math.sin(round) * out),
         up,
-        size: target.size * (0.5 + Math.random() * 0.8),
+        size: target.size * (0.5 + Math.random() * 0.8) * (force < 1 ? 0.7 : 1),
         turn: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(14),
         // Pieces of the same rock, a shade apart so the burst is not one blob.
         colour: colour.clone().multiplyScalar(0.8 + Math.random() * 0.4),

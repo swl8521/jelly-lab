@@ -220,6 +220,8 @@ function bars(area: number) {
     }),
     camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
     lastFrame: 0, hit: () => sites[0], press: null, pending: new Set<string>(), taken: new Set<string>(),
+    // The chips need a mesh and a pool to fly in; the bars are what is under test.
+    chipAt: new Map<string, number>(), spray: () => {},
   });
   return { scene, sites };
 }
