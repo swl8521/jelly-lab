@@ -489,15 +489,22 @@ export class MiningScene {
   private chipHit(target: ReturnType<typeof rockSites>[number], now: number) {
     if (now - (this.chipAt.get(target.id) ?? 0) < CHIP_GAP) return;
     this.chipAt.set(target.id, now);
-    this.spray(target, CHIPS_PER_HIT, HIT_FORCE);
+    this.spray(target, CHIPS_PER_HIT, HIT_FORCE, true);
   }
 
   private popRock(target: ReturnType<typeof rockSites>[number]) {
     this.spray(target, CHIPS_PER_ROCK, 1);
   }
 
-  /** Throws pieces of a rock out from the ground, by count and by force. */
-  private spray(target: ReturnType<typeof rockSites>[number], count: number, force: number) {
+  /**
+   * Throws pieces of a rock out, by count and by force.
+   *
+   * `face` puts them on the side of the rock the camera is on. A rock that
+   * breaks is gone, so its burst may come from the ground it stood on; one
+   * that is only being chipped is still standing there, and chips born at
+   * its foot came out behind it, hidden (2026-12-13 사용자 보고).
+   */
+  private spray(target: ReturnType<typeof rockSites>[number], count: number, force: number, face = false) {
     const appearance = specimenAppearance(target.specimen);
     const colour = new THREE.Color(appearance.color);
     const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z).normalize();
@@ -507,6 +514,11 @@ export class MiningScene {
     if (east.lengthSq() < 1e-6) east.set(1, 0, 0);
     east.normalize();
     const north = up.clone().cross(east).normalize();
+    // Along the ground, towards the camera: where the rock's near face is.
+    const near = this.camera.position.clone().sub(origin);
+    near.addScaledVector(up, -near.dot(up));
+    if (near.lengthSq() < 1e-6) near.copy(east); else near.normalize();
+    if (face) origin.addScaledVector(up, target.size * 0.5).addScaledVector(near, target.size * 0.55);
     const born = performance.now();
     if (this.pops.length + count > CHIP_POOL) this.pops.splice(0, count);
     for (let chip = 0; chip < count; chip++) {
@@ -515,7 +527,9 @@ export class MiningScene {
       this.pops.push({
         born, origin,
         fly: up.clone().multiplyScalar((1.5 + Math.random() * 1.8) * force)
-          .addScaledVector(east, Math.cos(round) * out).addScaledVector(north, Math.sin(round) * out),
+          .addScaledVector(east, Math.cos(round) * out).addScaledVector(north, Math.sin(round) * out)
+          // Chips off the face come at the viewer, so they read as struck off.
+          .addScaledVector(near, face ? 1.1 * force : 0),
         up,
         size: target.size * (0.5 + Math.random() * 0.8) * (force < 1 ? 0.7 : 1),
         turn: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(14),
