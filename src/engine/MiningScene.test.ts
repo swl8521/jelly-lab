@@ -19,20 +19,26 @@ function input(start = 1000) {
     renderer: { domElement: { setPointerCapture: ReturnType<typeof vi.fn> } };
     getSave: () => typeof save;
     hit: ReturnType<typeof vi.fn>; damageAt: ReturnType<typeof vi.fn>;
+    damageSite: ReturnType<typeof vi.fn>; sites: { id: string }[];
+    auto: { site: { id: string } } | null;
     down: (event: Partial<PointerEvent>) => void;
     up: (event: Partial<PointerEvent>) => void;
     cancel: () => void; tickHarvest: (now: number) => void;
+    move: (event: Partial<PointerEvent>) => void;
     setAutoHold: (on: boolean) => void; autoHold: boolean;
   };
   Object.assign(scene, { blocked: false, press: null,
     renderer: { domElement: { setPointerCapture: vi.fn() } },
     getSave: () => save,
-    hit: vi.fn(() => ({ id: "0:0/0" })), damageAt: vi.fn(() => true) });
+    hit: vi.fn(() => ({ id: "0:0/0" })), damageAt: vi.fn(() => true),
+    damageSite: vi.fn(() => true), auto: null,
+    sites: [{ id: "0:0/0" }, { id: "0:0/1" }] });
   return { scene, save, start };
 }
 const click = { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 60 };
-const damage = (scene: { damageAt: ReturnType<typeof vi.fn> }) =>
-  scene.damageAt.mock.calls.reduce((sum, call) => sum + (call[2] as number), 0);
+const damage = (scene: { damageAt: ReturnType<typeof vi.fn>; damageSite: ReturnType<typeof vi.fn> }) =>
+  [...scene.damageAt.mock.calls, ...scene.damageSite.mock.calls]
+    .reduce((sum, call) => sum + (call[call.length - 1] as number), 0);
 
 describe("mining input", () => {
   it("takes a fifth of a rock per click, on release, and nothing while merely held", () => {
@@ -118,10 +124,43 @@ describe("mining input", () => {
     expect(first).toBeGreaterThan(0);
     // A click on the next rock drains from the first frame: no quarter second
     // of nothing, which is what the gap between two rocks sounded like.
+    scene.hit.mockReturnValue({ id: "0:0/1" });
     scene.down({ ...click, clientX: 120 });
     scene.tickHarvest(start + 316);
     expect(damage(scene)).toBeGreaterThan(first);
-    expect(scene.damageAt).toHaveBeenLastCalledWith(120, click.clientY, expect.any(Number));
+    expect(scene.damageSite).toHaveBeenLastCalledWith({ id: "0:0/1" }, expect.any(Number), true);
+  });
+
+  it("keeps mining its own rock while the empty ground is dragged to turn the view", () => {
+    const { scene, save, start } = input();
+    save.hold = 1;
+    scene.setAutoHold(true);
+    scene.down(click); scene.up(click);
+    // A drag on bare ground is a press of its own; it must not take the
+    // mining with it, which is what "it stops while I turn the view" was.
+    scene.hit.mockReturnValue(null);
+    scene.down({ ...click, clientX: 300 });
+    const sofar = damage(scene);
+    scene.tickHarvest(start + 300);
+    scene.tickHarvest(start + 400);
+    scene.up({ ...click, clientX: 300 });
+    scene.tickHarvest(start + 500);
+    expect(damage(scene)).toBeGreaterThan(sofar);
+    expect(scene.damageSite).toHaveBeenLastCalledWith({ id: "0:0/0" }, expect.any(Number), true);
+  });
+
+  it("stops when the rock it was set on breaks, instead of taking the next one", () => {
+    const { scene, save, start } = input();
+    save.hold = 1;
+    scene.setAutoHold(true);
+    scene.down(click); scene.up(click);
+    scene.tickHarvest(start + 300);
+    const sofar = damage(scene);
+    scene.sites = [{ id: "0:0/1" }];
+    scene.tickHarvest(start + 400);
+    scene.tickHarvest(start + 500);
+    expect(damage(scene)).toBe(sofar);
+    expect(scene.auto).toBe(null);
   });
 
   it("keeps the auto press off a save with no hold bought", () => {

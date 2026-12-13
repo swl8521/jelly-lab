@@ -89,7 +89,7 @@ export class MiningScene {
   private lastCoords = "";
   /** anchor: where a held press started, so it keeps to that patch of ground. */
   private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
-    target: string | null; anchor: { x: number; y: number; z: number } | null; auto?: boolean } | null = null;
+    target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
   /**
    * Whether a click goes on pressing after the finger leaves.
    *
@@ -99,6 +99,13 @@ export class MiningScene {
    * it - which is why the panel locks the button until the ladder is open.
    */
   private autoHold = false;
+  /**
+   * The rock the auto item is working on, kept apart from any press.
+   *
+   * It has to be its own thing: turning the view is a press on bare ground,
+   * and if the mining lived in `press` that drag would stop it.
+   */
+  private auto: { site: ReturnType<typeof rockSites>[number]; tickAt: number } | null = null;
   private health = new MiningHealth();
   /**
    * The bar over a rock being mined: two rounded strips, the lower one a
@@ -262,11 +269,11 @@ export class MiningScene {
   /** Draws the Moon again: the ground fills in as rocks grow back. */
   refresh() { this.rebuild(); }
 
-  /** Turns the auto press on or off; turning it off drops any press it holds. */
+  /** Turns the auto press on or off; turning it off drops the rock it holds. */
   setAutoHold(on: boolean) {
     if (on === this.autoHold) return;
     this.autoHold = on;
-    if (!on && this.press?.auto) this.cancel();
+    if (!on) this.auto = null;
   }
 
   /**
@@ -416,12 +423,21 @@ export class MiningScene {
 
   private damageAt(x: number, y: number, amount: number) {
     const site = this.hit(x, y);
-    if (!site) return false;
+    return site ? this.damageSite(site, amount) : false;
+  }
+
+  /**
+   * Drains a rock, and its neighbours when range mining reaches them.
+   *
+   * Taking the rock rather than a place on the screen is what lets the auto
+   * press hold on to it while the view turns under it.
+   */
+  private damageSite(site: ReturnType<typeof rockSites>[number], amount: number, auto = false) {
     const save = this.getSave();
     const press = this.press;
     // A held press keeps to the patch it started on. Once those rocks are gone the ray
     // falls through to whatever stands behind them, which can be a cluster far away.
-    if (press?.held) {
+    if (press?.held && !auto) {
       if (press.anchor && siteGap(press.anchor, site.direction) > areaRadius(save.area)) return false;
       press.anchor ??= site.direction;
     }
@@ -512,8 +528,9 @@ export class MiningScene {
     // moment: no quarter second of waiting to tell a click from a hold, so
     // moving to another rock does not stop the mining for a breath.
     const auto = this.autoHold && target !== null && !!pressDuration(this.getSave(), Date.now());
+    if (auto && target) this.auto = { site: target, tickAt: now };
     this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
-      at: now, tickAt: now, held: auto, target: target?.id ?? null, anchor: target?.direction ?? null, auto };
+      at: now, tickAt: now, held: auto, target: target?.id ?? null, anchor: target?.direction ?? null };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
@@ -524,9 +541,6 @@ export class MiningScene {
       return;
     }
     if (press.id !== event.pointerId) return;
-    // An auto press stays on the rock it was left on. Without this it would
-    // follow the bare cursor and mine the whole field on a mouse that moves.
-    if (press.auto) return;
     const dx = event.clientX - press.x, dy = event.clientY - press.y;
     // Aiming somewhere else takes the hold with it: the next rock hit becomes the anchor.
     if (press.mining && Math.hypot(dx, dy) > 4) press.anchor = null;
@@ -551,20 +565,32 @@ export class MiningScene {
     if (!this.blocked && press.mining && !press.held && this.hit(event.clientX, event.clientY)?.id === press.target) {
       this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
     }
-    // The auto item: the press stays down after the finger leaves, and the
-    // next click - on another rock, or on bare ground to stop - replaces it.
-    if (press.auto && !this.blocked) { press.tickAt = performance.now(); return; }
+    // Letting go ends the press, never the auto item's own mining: that one
+    // goes on until its clock runs out, the switch turns it off, or the rock
+    // it was set on breaks.
     this.cancel();
   }
   private cancel() { this.press = null; }
 
   private tickHarvest(now: number) {
-    const press = this.press;
     const duration = pressDuration(this.getSave(), Date.now());
-    if (this.blocked || !press?.mining || !duration) return;
-    // A plain press waits long enough to know it is not a click. An auto one
-    // is a hold already, and waiting would be the gap between two rocks.
-    if (!press.auto && now - press.at < 250) return;
+    if (this.blocked || !duration) return;
+    const auto = this.auto;
+    if (auto) {
+      // The item works the rock itself, not a point on the screen, so the
+      // cursor may move and the view may turn without taking it off the rock.
+      // It does not wander to another one: when this rock breaks, it stops.
+      const standing = this.sites.find(site => site.id === auto.site.id);
+      if (!standing) { this.auto = null; return; }
+      const elapsed = Math.min(100, Math.max(0, now - auto.tickAt));
+      auto.site = standing; auto.tickAt = now;
+      this.damageSite(standing, elapsed / duration, true);
+      return;
+    }
+    const press = this.press;
+    if (!press?.mining) return;
+    // A press waits long enough to know it is not a click.
+    if (now - press.at < 250) return;
     const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);
     press.held = true; press.tickAt = now;
     this.damageAt(press.x, press.y, elapsed / duration);
