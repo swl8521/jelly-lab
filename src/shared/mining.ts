@@ -5,7 +5,6 @@ import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
 import { regionOf } from "./miningRegions";
 import type { LabRecord } from "./labRoom";
-import { eventKindOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
 
@@ -293,8 +292,6 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
  * turned out to be, in the language the page is speaking.
  */
 export function kindOf(id: string): RockKind | undefined {
-  const fromEvent = eventKindOf(id);
-  if (fromEvent) return fromEvent;
   const match = /^(\d+:\d+)\/(\d+)$/.exec(id);
   if (!match) return undefined;
   try { return rockSites(match[1])[Number(match[2])]?.kind; } catch { return undefined; }

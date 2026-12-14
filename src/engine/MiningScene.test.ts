@@ -3,7 +3,6 @@ import { MiningScene } from "./MiningScene";
 import { readMiningSave } from "../shared/mining";
 import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { towards } from "../world/moon";
-import { eventAt } from "../shared/miningEvents";
 import { rockSites } from "../shared/mining";
 import * as THREE from "three";
 
@@ -132,7 +131,7 @@ describe("mining health bars", () => {
   });
 });
 
-// A scene with two rocks standing, for the piles and the holes.
+// A scene with two rocks standing, for the holes the lab turns away.
 function roomScene() {
   const save = readMiningSave(null);
   const specimen = { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const };
@@ -143,13 +142,11 @@ function roomScene() {
   const collect = vi.fn();
   const manager = Object.create(MiningScene.prototype) as {
     pops: unknown[];
-    setPiles: (events: unknown[]) => void;
     settle: (ids: readonly string[]) => void;
-    events: unknown[]; sites: typeof sites;
+    sites: typeof sites;
   };
   Object.assign(manager, {
     blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
-    events: [],
     controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
     health: new MiningHealth(), hpShown: new Map(), pops: [], scene: new THREE.Scene(),
     mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
@@ -158,18 +155,8 @@ function roomScene() {
   return { manager, collect, sites };
 }
 
-// The clock says where the pile is, and the lab says what it would not take.
+// What the lab would not take stands in the ground again.
 describe("what the scene is told", () => {
-  it("draws the pile it is given", () => {
-    const { manager } = roomScene();
-    const pile = eventAt(5, Date.now() + 1000);
-    const rebuild = vi.fn();
-    Object.assign(manager, { rebuild });
-    manager.setPiles([pile]);
-    expect(rebuild).toHaveBeenCalledTimes(1);
-    expect(manager.events).toEqual([pile]);
-  });
-
   it("draws the ground again for a rock the lab would not take", () => {
     const { manager, collect } = roomScene();
     const rebuild = vi.fn();

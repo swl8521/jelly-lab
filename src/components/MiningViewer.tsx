@@ -21,7 +21,6 @@ import { miningTexts } from "../shared/miningTexts";
 import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
-import { pileAt, pileSeedAt, remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
@@ -78,17 +77,12 @@ export default function MiningViewer() {
   const [gained, setGained] = useState(0);
   const [gainAmount, setGainAmount] = useState(1);
   const [ready, setReady] = useState(false);
-  const [event, setEvent] = useState<{ lat: number; lon: number; at: number } | null>(null);
-  const [piles, setPiles] = useState<RockEvent[]>([]);
-  const [clock, setClock] = useState(() => Date.now());
   const [online, setOnline] = useState(true);
   // Out of reach for long enough to be worth saying: a server restart or a
   // moment without signal should not raise the notice.
   const [lost, setLost] = useState(false);
   // A legendary rock is one in twelve thousand: its own notice, its own sound.
   const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
-  /** The pile standing now, as the scene is holding it. */
-  const standing = useRef<RockEvent[]>([]);
   // What is living on the Moon, and which one is being read. The room is kept
   // in a ref as well as in state: the scene asks it for the server's clock on
   // every frame, and a frame is no place for a re-render.
@@ -313,7 +307,6 @@ export default function MiningViewer() {
           () => setError("relief"));
         scene.current = manager;
         manager.setCompass(compass.current);
-        manager.setPiles(standing.current);
         manager.setCreatures(living.known.creatures, () => living.now());
         manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
         lab.start();
@@ -337,31 +330,6 @@ export default function MiningViewer() {
   useEffect(() => {
     scene.current?.setBlocked(catalog || map !== null || met !== null);
   }, [catalog, map, met]);
-  /**
-   * The pile of the moment, worked out from the server's clock.
-   *
-   * Nobody is told where a pile is any more (2026-12-14, 5단계): the seed is
-   * the half hour itself, so every browser reads the same pile out of the
-   * same clock - the lab's, which is the server's, because two browsers'
-   * own clocks do not agree and the ground has to.
-   */
-  useEffect(() => {
-    let shown = 0;
-    const read = () => {
-      const now = labRoom.current?.now() ?? creatureRoom.current?.now() ?? Date.now();
-      const seed = pileSeedAt(now);
-      if (seed === shown) return;
-      shown = seed;
-      const pile = pileAt(now);
-      standing.current = [pile];
-      setPiles([pile]);
-      scene.current?.setPiles([pile]);
-      setEvent({ lat: pile.lat, lon: pile.lon, at: Date.now() });
-    };
-    read();
-    const timer = setInterval(read, 5_000);
-    return () => clearInterval(timer);
-  }, []);
   const toggleMap = () => {
     // Read here rather than while drawing: the map is a picture of the moment
     // it was opened, and the creature dots are worked out from this.
@@ -394,17 +362,6 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-  // One tick a second, for the pile's countdown.
-  //
-  // The dependency is the plain yes-or-no, not the save it is read from. With
-  // the save in it the timer was thrown away and started again on every rock
-  // picked up, so a player who kept mining never saw the second change.
-  const counting = piles.length > 0;
-  useEffect(() => {
-    if (!counting) return;
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [counting]);
   // The same for the two that a press raises: the gain and a first find.
   useEffect(() => {
     if (!gained) return;
@@ -422,11 +379,6 @@ export default function MiningViewer() {
     return () => clearTimeout(timer);
   }, [online]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
-  useEffect(() => {
-    if (!event) return;
-    const timer = setTimeout(() => setEvent(null), 6000);
-    return () => clearTimeout(timer);
-  }, [event]);
   useEffect(() => {
     if (!hatched) return;
     const timer = setTimeout(() => setHatched(null), 6000);
@@ -526,12 +478,6 @@ export default function MiningViewer() {
         <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
           : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
       </div>
-      {piles.length > 0 && <ul className="mining-piles" aria-label={text.pilesLabel}>
-        {piles.map(pile => <li key={pile.endsAt}>
-          <span>{text.pile}</span><strong>{coordsText(pile.lat, pile.lon)}</strong>
-          <span>{text.remaining(remainingText(pile.endsAt, clock))}</span>
-        </li>)}
-      </ul>}
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
       <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
@@ -550,9 +496,6 @@ export default function MiningViewer() {
         return specimen ? `${rarityName(specimen.rarity.id, lang)} ${kindName(specimen.kind.id, lang)}` : id;
       }).join(" · "))
     }</div>}
-    {event && <div key={event.at} className="mining-event" role="status">
-      <span>{text.pileAppeared}</span><strong>{coordsText(event.lat, event.lon)}</strong>
-    </div>}
     {hatched && <div key={`born-${hatched.at}`} className="mining-event is-creature" role="status">
       <span>{text.creature.hatched(text.creature.names[hatched.kind])}</span>
       <strong>{coordsText(hatched.lat, hatched.lon)}</strong>

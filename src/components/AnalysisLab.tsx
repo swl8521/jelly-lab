@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
-import { analysedBy, type LabResult, type LabState } from "../shared/labRoom";
+import { analysedBy, remainingText, type LabResult, type LabState } from "../shared/labRoom";
 import {
   labSlots, labSpeed, kindOf, LAB_SLOT_TIERS, LAB_SPEED_TIERS, type MiningSave,
 } from "../shared/mining";
 import { kindName, rarityName } from "../shared/rockCatalog";
-import { remainingText } from "../shared/miningEvents";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
 import "./inventory.css";

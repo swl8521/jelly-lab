@@ -63,10 +63,10 @@ it("tells nobody what a rock is: the roll is not in the id", () => {
   expect(Math.abs(judge.rollOf("17:0/1") - judge.rollOf("17:0/2"))).toBeGreaterThan(0.01);
 });
 
-it("calls a pile rare throughout, and anything it cannot read common", () => {
-  expect(judge.gradeOf("e:12345/7")).toBe("rare");
-  expect(judge.isPrized("e:12345/7")).toBe(true);
-  for (const nonsense of ["", "rock", "17:0", "e:x/1", null, 7]) {
+it("calls anything it cannot read common", () => {
+  // `e:<seed>/<index>` was a pile's rock, rare by its id alone, while the
+  // piles stood. They are gone (2026-12-14), so it is not a rock id now.
+  for (const nonsense of ["", "rock", "17:0", "e:12345/7", "e:x/1", null, 7]) {
     expect(judge.gradeOf(nonsense)).toBe("common");
     expect(judge.isPrized(nonsense)).toBe(false);
     expect(judge.specimenOf(nonsense)).toBe(null);
@@ -79,8 +79,6 @@ it("names the catalog row a rock belongs to", () => {
   const rare = ids.find(id => judge.gradeOf(id) === "rare");
   // A catalog row is the kind and the grade together.
   expect(judge.specimenOf(rare)).toBe(`${kindOf(rare)}:rare`);
-  // Every rock of a pile is rare, whichever pile it is.
-  expect(judge.gradeOf("e:12345/7")).toBe("rare");
 });
 
 it("keeps its key in a file of its own, and finds the same Moon again", () => {

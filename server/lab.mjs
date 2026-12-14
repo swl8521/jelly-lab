@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
-import { eventSeedAt, eventSeedOf, regionOf } from "./rockGrade.mjs";
+import { regionOf } from "./rockGrade.mjs";
 import { createJudge } from "./judge.mjs";
 import { hashCode, makeCode, normaliseCode } from "./explorerCode.mjs";
 
@@ -147,30 +147,16 @@ export function speedOf(record) {
   return Math.max(QUICKEST, Number(share.toFixed(3)));
 }
 
-/** An id this register will take: the page's own rock ids, and nothing else. */
-function readable(id) {
-  return typeof id === "string" && id.length <= 40
-    && (/^\d+:\d+\/\d+$/.test(id) || /^e:\d+\/\d+$/.test(id));
-}
-
 /**
- * Whether a rock could have come out of the ground just now.
+ * An id this register will take: the page's own rock ids, and nothing else.
  *
- * Every rock of a pile is rare by its id alone, so without this an `e:` id
- * is a rare rock anybody could write out by hand, as many as they liked.
- * The pile register used to say which seeds were standing (`server/rocks.mjs`,
- * gone with the claims in 5단계); the seed is the half hour itself now, so
- * the question is only whether that half hour is this one. The one before it
- * is allowed as well: a press lands at the turn of the window, and a browser's
- * clock is its own.
- *
- * Ordinary rocks are not placed in time and are always takeable.
+ * `e:<seed>/<index>`, a rock from one of the rare piles, used to be taken as
+ * well, while the piles stood (gone 2026-12-14). A row written before then
+ * may still hold one; it is dropped as the file is read, and the sample with
+ * it, because what the lab would hand back for it is not a rock any more.
  */
-function standing(id, at) {
-  const seed = eventSeedOf(id);
-  if (seed === null) return true;
-  const turn = eventSeedAt(at);
-  return seed === turn || seed === turn - 1;
+function readable(id) {
+  return typeof id === "string" && id.length <= 40 && /^\d+:\d+\/\d+$/.test(id);
 }
 
 export function createLab(options = {}) {
@@ -486,7 +472,7 @@ export function createLab(options = {}) {
       const taken = [];
       const held = new Set([...one.queue, ...one.running.map(sample => sample.id)]);
       for (const id of Array.isArray(ids) ? ids.slice(0, mostHeld) : []) {
-        if (!readable(id) || !standing(id, at) || held.has(id)) continue;
+        if (!readable(id) || held.has(id)) continue;
         if (one.queue.length + one.running.length >= mostHeld) break;
         one.queue.push(id);
         held.add(id);

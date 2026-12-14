@@ -13,7 +13,6 @@ import { type Creature } from "../shared/creatures";
 import { spherePartition } from "../shared/partition";
 import { rockSites, goneRocks, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
-import { type RockEvent } from "../shared/miningEvents";
 
 /** The one colour every rock in the ground wears, and its dust with it. */
 const UNSEEN = new THREE.Color(UNSEEN_COLOR);
@@ -134,8 +133,6 @@ export class MiningScene {
   private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
   private chipMesh: THREE.InstancedMesh;
 
-  /** The piles standing, as the clock has them. */
-  private events: RockEvent[] = [];
   private getSave: () => MiningSave;
   private collect: (ids: string[]) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
@@ -222,18 +219,6 @@ export class MiningScene {
     this.observer.observe(host);
     void this.ground.load().then(() => { if (!this.disposed && !this.ground.loaded) failed(); }).catch(() => { if (!this.disposed) failed(); });
     this.rebuild(); this.animate();
-  }
-
-  /**
-   * Where the piles are standing.
-   *
-   * A rock somebody else has mined is still drawn: a rock belongs to the
-   * browser that mined it now, and the register of who took which was taken
-   * out with the country board (2026-12-14, 5단계).
-   */
-  setPiles(events: RockEvent[]) {
-    this.events = events;
-    this.rebuild();
   }
 
   /** Draws the Moon again: the ground fills in as rocks grow back. */
@@ -324,7 +309,11 @@ export class MiningScene {
     this.anchor.copy(focus);
     const key = partition.keyOf(focus);
     const harvested = goneRocks(this.getSave(), Date.now());
-    const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
+    // Every rock the scene draws comes out of the ground it stands on. The
+    // rare piles that used to be added here are gone (2026-12-14), and so is
+    // the register of who took which rock - a rock belongs to whoever mined
+    // it, so one somebody else has mined is still drawn.
+    const standing = partition.within(key, 28).flatMap(rockSites);
     this.sites = standing.filter(site =>
       !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();

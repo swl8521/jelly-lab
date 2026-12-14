@@ -180,10 +180,6 @@ export interface MiningTexts {
   };
 
   offline: string;
-  pilesLabel: string;
-  pile: string;
-  remaining(left: string): string;
-  pileAppeared: string;
 
   helpDesktop: [string, string, string, string];
   helpMobile: [string, string, string, string];
@@ -409,10 +405,6 @@ const KO: MiningTexts = {
   },
 
   offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 캔 돌을 분석에 맡길 수 없어요.",
-  pilesLabel: "출현한 희귀 무더기",
-  pile: "희귀 무더기",
-  remaining: left => `${left} 남음`,
-  pileAppeared: "희귀 돌멩이 무더기 출현",
 
   helpDesktop: ["돌멩이 3번 클릭 · 채집", "빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
   helpMobile: ["돌멩이 3번 터치 · 채집", "한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
@@ -648,10 +640,6 @@ const EN: MiningTexts = {
   },
 
   offline: "The server is out of reach. Nothing can be handed to the lab until it answers again.",
-  pilesLabel: "Rare piles standing now",
-  pile: "Rare pile",
-  remaining: left => `${left} left`,
-  pileAppeared: "A pile of rare rocks has appeared",
 
   helpDesktop: ["Click a rock 3× · mine", "Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
   helpMobile: ["Tap a rock 3× · mine", "One finger · move", "Two fingers · turn", "Pinch · zoom"],

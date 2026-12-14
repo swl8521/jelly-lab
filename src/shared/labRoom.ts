@@ -150,6 +150,18 @@ export function readLabState(value: unknown): LabState | null {
   };
 }
 
+/**
+ * What is left of a wait, written as 9:05. Never negative.
+ *
+ * It lived in `src/shared/miningEvents.ts` while the rare piles did, and came
+ * here when they went (2026-12-14): an analysis is the only thing on the Moon
+ * that counts anything down now.
+ */
+export function remainingText(endsAt: number, now: number): string {
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+
 /** How far along a sample is, from 0 to 1, at the server's time `now`. */
 export function analysedBy(sample: LabSample, now: number): number {
   const whole = sample.endsAt - sample.startedAt;

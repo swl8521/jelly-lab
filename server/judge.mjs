@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { eventSeedOf, isRockId, kindOf } from "./rockGrade.mjs";
+import { isRockId, kindOf } from "./rockGrade.mjs";
 
 /**
  * What a rock turns out to be - worked out here, and nowhere a browser can see.
@@ -81,14 +81,13 @@ export function createJudge(options = {}) {
   /**
    * What grade a rock id stands for.
    *
-   * An event pile is rare throughout, which is the one grade this does not
-   * keep to itself: a pile is announced to everybody as it drops. Anything
-   * that is not a rock id at all is common, which is also how a client
-   * sending nonsense is answered - with a no, not an error.
+   * Anything that is not a rock id at all is common, which is how a client
+   * sending nonsense is answered - with a no, not an error. A rock from one
+   * of the old rare piles (`e:<seed>/<index>`) is no longer a rock id, so it
+   * is common too (2026-12-14).
    */
   function gradeOf(id) {
     if (!isRockId(id)) return "common";
-    if (eventSeedOf(id) !== null) return "rare";
     const roll = rollOf(id);
     if (roll < LEGENDARY_BELOW) return "legendary";
     if (roll < HERO_BELOW) return "hero";
