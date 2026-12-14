@@ -86,6 +86,11 @@ moon.yeoul.dev에 실제로 접근하는 봇과 크롤러를 달 표면의 생�
   깨운다. 공개 생성 경로는 **없다**(생명체는 실제 크롤러의 증거여야 한다). 이것이 있는
   이유는 파이프라인을 시험하는 다른 방법이 구글봇을 기다리는 것뿐이기 때문이다. 지어낸
   요청은 DNS로 확인될 수 없으니 `other`로 태어난다.
+  `lat`·`lon`을 함께 보내면 **그 자리에서 태어난다**(2026-12-14). 달은 둘레 1,091단위고
+  시야는 60단위라 아무 데나 태어나면 눈앞일 확률이 3%뿐이라, 솟아오르는 연출을 확인할
+  방법이 이것 말고는 없었다. 범위를 벗어난 값은 ±90°·±180°로 자른다. 보내지 않으면
+  종전대로 무작위다. 실제 크롤러가 오는 길(`note`)은 손대지 않았다 — 거긴 요청마다
+  지나가는 자리다.
 
 ## 손으로 확인하기
 
@@ -101,7 +106,16 @@ curl -A "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)" htt
 curl -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" http://localhost:5173/
 
 curl -s http://localhost:5173/api/shared/creatures
+
+# 눈앞에서 태어나게 하기: 화면 왼쪽 위의 좌표를 넣는다(남위·서경은 음수).
+# 개발 서버의 운영자 토큰은 JELLY_ADMIN_TOKEN이 없으면 dev다.
+curl -X POST http://localhost:5173/api/shared/creatures \
+  -H "x-jelly-admin: dev" -H "content-type: application/json" \
+  -d '{"userAgent":"Googlebot/2.1","path":"/","lat":-17.72,"lon":149.564}'
 ```
+
+PowerShell에서는 `curl.exe`에 따옴표가 그대로 전달되지 않으니 `Invoke-RestMethod`에
+`-Body`로 넘긴다.
 
 ## 2026-12-14 운영에서 실제로 일어난 일
 
@@ -139,6 +153,11 @@ curl -s http://localhost:5173/api/shared/creatures
   생명체를 처음 그린 순간**부터 재고, `BIRTH_FRESH_MS`(3분)로 막는다 — 한 시간 뒤에
   걸어간 사람에게 다시 솟아오르면 그건 언제 태어났는지에 대한 거짓말이 된다. 대가는 두
   브라우저가 같은 탄생을 최대 30초 차이로 본다는 것이고, **자리는 여전히 같다**.
+- **태어나면 화면에 알린다**(2026-12-14). 솟아오르는 연출과 **같은 규칙**이다 — 이
+  페이지가 처음 들은 생명체이고 `justBorn`일 때만. 종류 이름과 좌표를 6초 띄운다. 달
+  어디서나 태어나므로 거의 모든 탄생은 시야 밖이고, 알림이 없으면 "원래 있던 생명체"와
+  구분되지 않는다. 첫 응답을 따로 봐주지 않는다 — 처음 열었을 때 3분 안에 태어난
+  생명체가 있으면 그것도 소식이 맞다.
 - `src/components/CreatureReading.tsx` — 탭하면 열리는 관측창. **실측과 연출을 갈라
   적는다**: 마지막 접근·요청 수·확인 여부는 기록, 에너지·상태·레벨은 연출이다.
   "접속 중"이라는 말은 쓰지 않는다 — HTTP는 문을 두드린 것이고, 밖에 누가 서 있는지는

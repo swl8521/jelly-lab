@@ -253,6 +253,11 @@ export function createSharedApi(options = {}) {
        * A made-up request cannot be confirmed by DNS unless the address
        * given really is the service's, so what it hatches is an unknown
        * robot - which is the honest outcome.
+       *
+       * `lat` and `lon` put it where the caller asks, which is the only way
+       * to watch a creature being born: a real one goes anywhere on the
+       * Moon, and the odds of that being within sight of somebody are about
+       * three in a hundred.
        */
       if (path === "/api/shared/creatures" && request.method === "POST") {
         if (!creatures || !adminToken || request.headers["x-jelly-admin"] !== adminToken) {
@@ -265,11 +270,12 @@ export function createSharedApi(options = {}) {
             response.writeHead(400).end();
             return;
           }
-          creatures.note({
-            method: "GET",
-            url: typeof value.path === "string" ? value.path : "/",
-            headers: { "user-agent": value.userAgent, "cf-connecting-ip": value.ip },
-            socket: { remoteAddress: "127.0.0.1" },
+          creatures.hatch({
+            userAgent: value.userAgent,
+            ip: value.ip,
+            path: value.path,
+            lat: value.lat,
+            lon: value.lon,
           });
           await creatures.flush();
           response

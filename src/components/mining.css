@@ -93,6 +93,9 @@
 .mining-event strong { font-size: 17px; color: #c9a7ff; letter-spacing: -.01em; }
 @keyframes mining-event { 0% { opacity: 0; transform: translate(-50%, -42%); } 8%, 75% { opacity: 1; transform: translate(-50%, -50%); } 100% { opacity: 0; transform: translate(-50%, -58%); } }
 @media (prefers-reduced-motion: reduce) { .mining-event { animation: none; } }
+/* A birth reads above the rock finds, so the two never cover each other. */
+.mining-event.is-creature { top: 32%; border-color: #7fd8c080; background: #1b2a28e6; color: #d7f5ec; }
+.mining-event.is-creature strong { color: #8fe3cb; }
 
 /* Standing piles keep their coordinates on screen, under the place readout. */
 .mining-piles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

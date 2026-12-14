@@ -16,6 +16,7 @@ import {
 
 import { MiningRoom } from "../shared/miningRoom";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
+import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
@@ -24,7 +25,7 @@ import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/la
 import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { remainingText, type RockEvent } from "../shared/miningEvents";
-import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
+import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
 import { spherePartition } from "../shared/partition";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
@@ -117,6 +118,16 @@ export default function MiningViewer() {
   const [creatures, setCreatures] = useState<CreatureState>(NO_CREATURES);
   /** Which creature is being read, and the server's clock when it opened. */
   const [met, setMet] = useState<{ id: string; now: number } | null>(null);
+  /**
+   * The creature that has just been born, for the notice.
+   *
+   * A birth lands anywhere on a Moon a thousand units round, so almost every
+   * one happens out of sight. The notice is what makes it an event rather
+   * than a creature that was quietly always there.
+   */
+  const [hatched, setHatched] = useState<
+    { kind: BotType; lat: number; lon: number; at: number } | null
+  >(null);
   const creatureRoom = useRef<CreatureRoom | null>(null);
 
   /**
@@ -193,9 +204,29 @@ export default function MiningViewer() {
     nationRoom.current = countries;
     // The creatures are the site's own crawler traffic, read as a world. The
     // page works out every position itself, so this only asks what is new.
+    // Which creatures this page has been told of, so a birth is announced
+    // once. The room sends the whole Moon now and then, not only what changed.
+    const known = new Set<string>();
     const living = new CreatureRoom(state => {
       setCreatures(state);
       manager?.setCreatures(state.creatures, () => living.now());
+      // The same rule the rising uses: new to this page, and young enough
+      // that its birth is still news. An old creature heard of for the
+      // first time is not an event.
+      const at = living.now();
+      for (const one of state.creatures) {
+        if (known.has(one.id)) continue;
+        known.add(one.id);
+        if (!justBorn(one, at)) continue;
+        const spot = creatureAt(one, at);
+        const where = latLonOf(spot.x, spot.y, spot.z);
+        setHatched({
+          kind: botTypeOf(one.botType),
+          lat: where.lat,
+          lon: where.lon,
+          at: Date.now(),
+        });
+      }
     });
     creatureRoom.current = living;
     // What is already mine stays mine: the room is told on the first answer.
@@ -369,6 +400,11 @@ export default function MiningViewer() {
     return () => clearTimeout(timer);
   }, [event]);
   useEffect(() => {
+    if (!hatched) return;
+    const timer = setTimeout(() => setHatched(null), 6000);
+    return () => clearTimeout(timer);
+  }, [hatched]);
+  useEffect(() => {
     if (!missed) return;
     const timer = setTimeout(() => setMissed(0), 4000);
     return () => clearTimeout(timer);
@@ -530,6 +566,10 @@ export default function MiningViewer() {
     }</div>}
     {event && <div key={event.at} className="mining-event" role="status">
       <span>{text.pileAppeared}</span><strong>{coordsText(event.lat, event.lon)}</strong>
+    </div>}
+    {hatched && <div key={`born-${hatched.at}`} className="mining-event is-creature" role="status">
+      <span>{text.creature.hatched(text.creature.names[hatched.kind])}</span>
+      <strong>{coordsText(hatched.lat, hatched.lon)}</strong>
     </div>}
     {board && <NationBoard nations={nations} online={nationsOnline} lang={lang} now={clock}
       onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}

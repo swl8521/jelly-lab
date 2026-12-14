@@ -118,6 +118,7 @@ PM2 주의: `pm2 startOrReload`는 이미 등록된 프로세스의 `script` 경
 
 `JELLY_ADMIN_TOKEN` 환경변수를 설정한 프로세스만 생명체를 손으로 부화시킬 수 있다
 (`POST /api/shared/creatures`, [인터넷 생명체](../docs/CREATURES.md)).
+본문에 `lat`·`lon`을 넣으면 그 자리에서 태어나게 할 수 있다(연출 확인용).
 설정하지 않으면 그 API는 누구에게도 열리지 않는다. PM2에 넣으려면
 `ecosystem.config.cjs`의 `env`에 추가하고 `pm2 delete` 후 다시 띄운다.
 값은 저장소에 적지 않는다.

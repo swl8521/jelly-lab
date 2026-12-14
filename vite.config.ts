@@ -15,7 +15,15 @@ function devRegisters() {
   const rocks = createRocks({ file: 'data/rocks.dev.json' });
   const nations = createNations({ file: 'data/nations.dev.json' });
   const creatures = createCreatures({ file: 'data/creatures.dev.json' });
-  const api = createSharedApi({ rocks, nations, creatures });
+  // The dev server takes a fixed admin token when none is in the environment.
+  // Only this server and `vite preview` do; the real one (server/start.mjs)
+  // stays shut without `JELLY_ADMIN_TOKEN`. Hatching a creature by hand is
+  // the only way to watch a birth, and a token that has to be exported into
+  // the right window first is a footgun, not a safeguard, on localhost.
+  const api = createSharedApi({
+    rocks, nations, creatures,
+    adminToken: process.env.JELLY_ADMIN_TOKEN || 'dev',
+  });
   return {
     api,
     creatures,

@@ -95,6 +95,38 @@ it("offers no way in for anyone but whoever runs the Moon", async () => {
   })).status).toBe(400);
 });
 
+it("hatches where the operator asks, so a birth can be watched", async () => {
+  // A real creature goes anywhere on the Moon, and the odds of that being
+  // within sight of somebody are about three in a hundred. This is the only
+  // way to stand in front of one as it rises.
+  const base = await start({ adminToken: "s3cret" });
+  const made = await fetch(`${base}/api/shared/creatures`, {
+    method: "POST",
+    body: JSON.stringify({ userAgent: AHREFS, lat: -8.25, lon: 142.5 }),
+    headers: { "x-jelly-admin": "s3cret" },
+  });
+
+  expect(made.status).toBe(200);
+  const [one] = (await made.json()).creatures;
+  expect(one.spawnLat).toBeCloseTo(-8.25, 6);
+  expect(one.spawnLon).toBeCloseTo(142.5, 6);
+  // Freshly born, so the page knows to draw it rising.
+  expect(one.spawnedAt).toBe(one.firstSeen);
+});
+
+it("will not be talked off the Moon by a place that is not one", async () => {
+  const base = await start({ adminToken: "s3cret" });
+  const made = await fetch(`${base}/api/shared/creatures`, {
+    method: "POST",
+    body: JSON.stringify({ userAgent: AHREFS, lat: 999, lon: -999 }),
+    headers: { "x-jelly-admin": "s3cret" },
+  });
+
+  const [one] = (await made.json()).creatures;
+  expect(one.spawnLat).toBe(90);
+  expect(one.spawnLon).toBe(-180);
+});
+
 it("is shut even to the admin when no token is configured", async () => {
   const base = await start({ adminToken: "" });
   expect((await fetch(`${base}/api/shared/creatures`, {

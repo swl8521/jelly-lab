@@ -46,6 +46,18 @@ export interface CreatureRow {
 
 export interface CreatureRegister {
   /**
+   * Hatches from a request this server never had, at a place of the
+   * caller's choosing. For the operator only. Says whether it was taken.
+   */
+  hatch(detail: {
+    userAgent: string;
+    ip?: string;
+    path?: string;
+    /** Where to put it. Left out, the Moon chooses as it does for a crawler. */
+    lat?: number;
+    lon?: number;
+  }): boolean;
+  /**
    * Puts a request in the queue and returns. Classifies nothing, looks
    * nothing up: it is called in front of every answer this server gives.
    */

@@ -72,6 +72,8 @@ export interface MiningTexts {
     none: string;
     count(alive: number): string;
     listPlace(coords: string): string;
+    /** The notice when one is born, while it is still news. */
+    hatched(name: string): string;
     born: string;
     signal: string;
     requests: string;
@@ -255,6 +257,7 @@ const KO: MiningTexts = {
     none: "아직 달에 생명체가 없어요. 인터넷 로봇이 이 사이트를 찾아오면 태어납니다.",
     count: alive => `${alive}마리`,
     listPlace: coords => coords,
+    hatched: name => `${name}이(가) 태어났어요`,
     born: "최초 발견",
     signal: "마지막 인터넷 접근",
     requests: "누적 요청",
@@ -474,6 +477,7 @@ const EN: MiningTexts = {
     none: "Nothing is living on the Moon yet. A creature is born when an internet robot reads this site.",
     count: alive => `${alive} alive`,
     listPlace: coords => coords,
+    hatched: name => `${name} has been born`,
     born: "First found",
     signal: "Last reached from the internet",
     requests: "Requests in all",

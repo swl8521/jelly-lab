@@ -339,7 +339,9 @@ export function createCreatures(options = {}) {
 
     makeRoom();
     counter += 1;
-    const where = spawn();
+    // Where the operator asked for, if this is a hatch rather than real
+    // traffic. A crawler never chooses: its place is the Moon's to give.
+    const where = hit.where ?? spawn();
     const one = {
       id: `c${counter}`,
       botKey, botType: type, verified, claimed,
@@ -405,6 +407,45 @@ export function createCreatures(options = {}) {
      * Everything this does is a field copy and a length check: it is called
      * on every request the server answers, in front of the answer.
      */
+    /**
+     * Hatches from a request this server never had, at a place of the
+     * caller's choosing.
+     *
+     * For whoever runs the Moon, and for nobody else - `shared-api.mjs`
+     * keeps it behind the admin token. It exists because the alternative
+     * way to see a birth is to wait for a crawler and then hope it lands
+     * within sight: a new creature goes anywhere on a Moon a thousand units
+     * round, so the odds of one appearing where somebody is standing are
+     * about three in a hundred.
+     *
+     * Everything else is the real path: the user agent is classified, the
+     * address is looked up, and a name that DNS will not back still falls
+     * to `other`. Only the place is given.
+     */
+    hatch(detail = {}) {
+      if (closed) return false;
+
+      const ua = detail.userAgent;
+      if (typeof ua !== "string" || ua.length < 8) return false;
+      const path = typeof detail.path === "string" ? detail.path.split("?")[0] : "/";
+      if (!isPageRequest("GET", path)) return false;
+      if (queue.length >= MOST_QUEUED) return false;
+
+      const lat = Number(detail.lat);
+      const lon = Number(detail.lon);
+      const where = Number.isFinite(lat) && Number.isFinite(lon)
+        ? { lat: Math.max(-90, Math.min(90, lat)), lon: Math.max(-180, Math.min(180, lon)) }
+        : undefined;
+
+      queue.push({
+        ip: typeof detail.ip === "string" ? detail.ip : "127.0.0.1",
+        ua,
+        at: now(),
+        where,
+      });
+      return true;
+    },
+
     note(request) {
       if (closed) return;
       const url = request?.url ?? "";
