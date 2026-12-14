@@ -183,6 +183,57 @@ export function creatureAt(one: Creature, now: number): { x: number; y: number; 
 }
 
 /**
+ * How long a creature takes to rise out of the ground when it is born.
+ *
+ * Short, because the thing worth watching is that it happened at all, and
+ * because nobody is told in advance to look. Long enough that somebody
+ * standing nearby sees a rising rather than an appearing.
+ */
+export const BIRTH_MS = 2_600;
+
+/**
+ * How young a creature has to be for its birth to be worth drawing.
+ *
+ * **This one cannot be read off the clock, and here is why.** Everything
+ * else about a creature is a function of the time, so two browsers agree
+ * without being told anything. A birth cannot be: the page hears about a new
+ * creature when it next polls, which is up to {@link CREATURE_POLL_MS} away,
+ * and a two-second rising anchored to the moment of birth would be over
+ * before anybody was told it had begun. Nobody would ever see one.
+ *
+ * So the rising runs from **when the page first learns of the creature**,
+ * and this is the guard on it: only a creature born in the last few minutes
+ * rises. One walked up to an hour later is already standing, which is the
+ * part that would actually be wrong to get wrong - a birth replayed for
+ * every passer-by would be a lie about when it happened.
+ *
+ * The cost is that two browsers can watch the same birth up to half a minute
+ * apart. They still draw it in the same place; only the flourish is local.
+ */
+export const BIRTH_FRESH_MS = 3 * 60_000;
+
+/** Whether this creature is new enough that its birth is still news. */
+export function justBorn(one: Creature, now: number): boolean {
+  const since = now - one.spawnedAt;
+  return since >= 0 && since < BIRTH_FRESH_MS;
+}
+
+/**
+ * How far a creature has risen out of the ground: 0 as it starts, 1 once it
+ * stands. `since` is the time from the start of the rising, in milliseconds.
+ *
+ * A signal from the Earth reached the surface and what was lying there stood
+ * up: that is what this draws.
+ */
+export function risenBy(since: number): number {
+  if (!(since > 0)) return 0;
+  if (since >= BIRTH_MS) return 1;
+  // Fast out of the ground and slow into place, which is how something
+  // heavy settles.
+  return 1 - (1 - since / BIRTH_MS) ** 3;
+}
+
+/**
  * How high above the ground a creature floats, in units.
  *
  * It bobs, and a sleeping one settles: the bobbing is the one part of this

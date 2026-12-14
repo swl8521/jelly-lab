@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  awake, botTypeOf, CORE_COLOURS, creatureAt, energyOf, ENERGY_MS, floatOf, sizeOf, stageOf,
+  awake, BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, CORE_COLOURS, creatureAt, energyOf, ENERGY_MS,
+  floatOf, justBorn, risenBy, sizeOf, stageOf,
   type Creature,
 } from "./creatures";
-import { applyCreatures, NO_CREATURES, readCreatureReply } from "./creatureRoom";
+import {
+  applyCreatures, CREATURE_POLL_MS, NO_CREATURES, readCreatureReply,
+} from "./creatureRoom";
 import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 
 const BORN = 1_700_000_000_000;
@@ -24,6 +27,41 @@ function apart(one: { x: number; y: number; z: number }, two: { x: number; y: nu
   const dot = Math.min(1, Math.max(-1, one.x * two.x + one.y * two.y + one.z * two.z));
   return Math.acos(dot) * MOON_SPHERE_RADIUS;
 }
+
+describe("rising out of the ground", () => {
+  it("comes all the way up, and stays up", () => {
+    expect(risenBy(0)).toBe(0);
+    expect(risenBy(BIRTH_MS)).toBe(1);
+    expect(risenBy(BIRTH_MS * 10)).toBe(1);
+    // Fast out of the ground and slow into place: past halfway by a third
+    // of the way through.
+    expect(risenBy(BIRTH_MS / 3)).toBeGreaterThan(0.5);
+  });
+
+  it("never goes backwards, and survives a clock that does", () => {
+    let before = -1;
+    for (let step = 0; step <= 40; step++) {
+      const risen = risenBy((BIRTH_MS / 20) * step);
+      expect(risen).toBeGreaterThanOrEqual(before);
+      before = risen;
+    }
+    expect(risenBy(-5_000)).toBe(0);
+    expect(risenBy(Number.NaN)).toBe(0);
+  });
+
+  it("is news for a few minutes and then is not", () => {
+    // The guard that keeps a creature from being born again for every
+    // passer-by. It has to outlast a poll, or a real birth is missed.
+    expect(BIRTH_FRESH_MS).toBeGreaterThan(CREATURE_POLL_MS);
+
+    const one = creature({ spawnedAt: BORN });
+    expect(justBorn(one, BORN)).toBe(true);
+    expect(justBorn(one, BORN + CREATURE_POLL_MS)).toBe(true);
+    expect(justBorn(one, BORN + BIRTH_FRESH_MS - 1)).toBe(true);
+    expect(justBorn(one, BORN + BIRTH_FRESH_MS)).toBe(false);
+    expect(justBorn(one, BORN + 60 * 60_000)).toBe(false);
+  });
+});
 
 describe("energy and the stages of a life", () => {
   it("runs the energy down over six hours and no further", () => {

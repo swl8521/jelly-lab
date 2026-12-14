@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import {
-  awake, botTypeOf, CORE_COLOURS, creatureAt, energyOf, floatOf, sizeOf, stageOf,
+  awake, botTypeOf, CORE_COLOURS, creatureAt, energyOf, floatOf, justBorn, risenBy, sizeOf,
+  stageOf,
   type Creature,
 } from "../shared/creatures";
 
@@ -71,6 +72,14 @@ export class CreatureLayer {
   readonly group = new THREE.Group();
   private bodies: Body[] = [];
   private rows: readonly Creature[] = [];
+  /**
+   * When this page first drew each creature, by its own clock.
+   *
+   * Only a newly born one is ever asked about - see `BIRTH_FRESH_MS` - but
+   * the mark is kept for all of them, because which ones count is a question
+   * for the drawing and not for this.
+   */
+  private firstDrawn = new Map<string, number>();
   private halo = haloTexture();
   private shape = lump();
   private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
@@ -99,6 +108,12 @@ export class CreatureLayer {
   /** What the room says is on the Moon. Nothing is drawn until this is told. */
   set(rows: readonly Creature[]) {
     this.rows = rows;
+    // A creature that has left takes its mark with it, so the map cannot
+    // outgrow the Moon.
+    if (this.firstDrawn.size > rows.length) {
+      const here = new Set(rows.map(one => one.id));
+      for (const id of this.firstDrawn.keys()) if (!here.has(id)) this.firstDrawn.delete(id);
+    }
   }
 
   /**
@@ -135,10 +150,25 @@ export class CreatureLayer {
       const size = sizeOf(one);
       const colour = new THREE.Color(fossil ? 0x6f6a73 : CORE_COLOURS[kind]);
 
+      // Being born: still rising out of the ground, and brighter for it.
+      // Timed from when this page first saw it rather than from the birth
+      // itself, because the news arrives a poll late. `BIRTH_FRESH_MS` says
+      // why, and keeps an old creature from rising for every passer-by.
+      let began = this.firstDrawn.get(one.id);
+      if (began === undefined) {
+        began = drawnAt;
+        this.firstDrawn.set(one.id, began);
+      }
+      const risen = justBorn(one, now) ? risenBy(drawnAt - began) : 1;
+
       body.id = one.id;
       body.group.visible = true;
-      body.group.position.copy(at)
-        .multiplyScalar(radiusAt(at.x, at.y, at.z) + floatOf(one, now, drawnAt));
+      body.group.position.copy(at).multiplyScalar(
+        radiusAt(at.x, at.y, at.z) + floatOf(one, now, drawnAt)
+        // Buried by its own height at the moment it is born, so it comes up
+        // through the surface rather than fading in over it.
+        - (1 - risen) * (size + 0.9),
+      );
       // Standing up out of the ground, whichever part of the ball it is on.
       body.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), at);
       body.group.scale.setScalar(size);
@@ -146,15 +176,17 @@ export class CreatureLayer {
       // The core fades with the energy, so how lately the signal came is
       // something you can see across a crater.
       const charge = lively ? 0.35 + energyOf(one, now) * 0.65 : fossil ? 0.05 : 0.14;
+      // The flare of the signal arriving, gone by the time it stands.
+      const flare = (1 - risen) ** 2;
       body.rock.material.color.set(fossil ? 0x6c6670 : 0x8d8792);
       body.rock.material.emissive.copy(colour).multiplyScalar(charge * 0.5);
       body.core.material.color.copy(colour).lerp(new THREE.Color(0xffffff), charge * 0.4);
       body.core.position.set(0, 0.42, 0);
-      body.core.scale.setScalar(0.7 + charge * 0.5);
+      body.core.scale.setScalar(0.7 + charge * 0.5 + flare * 0.8);
       body.halo.material.color.copy(colour);
-      body.halo.material.opacity = charge * 0.75;
+      body.halo.material.opacity = Math.min(1, charge * 0.75 + flare * 0.6);
       body.halo.position.set(0, 0.42, 0);
-      body.halo.scale.setScalar(1.6 + charge * 1.2);
+      body.halo.scale.setScalar(1.6 + charge * 1.2 + flare * 2.6);
 
       // One chip at the first level, one more every other level after it.
       const flying = Math.min(CHIPS, 1 + Math.floor(one.level / 2));
@@ -164,8 +196,11 @@ export class CreatureLayer {
         if (!chip.visible) return;
         const turn = spin * (0.5 + place * 0.1) + (place / flying) * Math.PI * 2;
         const lift = 0.3 + place * 0.14;
-        const reach = 0.52 + place * 0.05;
+        // The chips are thrown out as it rises: at the moment of birth they
+        // are still in the rock.
+        const reach = (0.52 + place * 0.05) * risen;
         chip.position.set(Math.cos(turn) * reach, lift, Math.sin(turn) * reach);
+        chip.scale.setScalar(risen);
         chip.material.color.set(fossil ? 0x6c6670 : 0x9c94a0);
       });
     });
@@ -202,6 +237,7 @@ export class CreatureLayer {
     this.chipShape.dispose();
     this.halo.dispose();
     this.bodies = [];
+    this.firstDrawn.clear();
     this.group.clear();
   }
 }
