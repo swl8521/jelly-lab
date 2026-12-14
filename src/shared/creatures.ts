@@ -43,6 +43,45 @@ export interface Creature {
   revision: number;
 }
 
+/**
+ * One thing that happened on the Moon, as the server wrote it down.
+ *
+ * Three things cannot be read off a creature's timestamps afterwards: that
+ * it was born (the time is in `spawnedAt`, but not the fact that the page
+ * missed it), that a visit took it up a level, and that a visit woke it.
+ * The server notes those three as they happen and the board reads them.
+ */
+export interface CreatureEvent {
+  id: string;
+  botType: string;
+  what: Happening;
+  /** The level it stood at when this happened. */
+  level: number;
+  /** The server's clock when it happened. */
+  at: number;
+  /** The revision it took, so a page asks only for what it has not seen. */
+  clock: number;
+}
+
+export const HAPPENINGS = ["born", "grew", "woke"] as const;
+export type Happening = typeof HAPPENINGS[number];
+
+/**
+ * How many events a page keeps.
+ *
+ * The same number the server remembers (`MOST_EVENTS` in
+ * `server/creatures.mjs`): a page that has been open for days should hold
+ * what the server would hand a page that has just arrived, and no more.
+ */
+export const KEPT_EVENTS = 60;
+
+/** A kind's totals, the creatures that have already left included. */
+export interface CreatureTotals {
+  botType: string;
+  creatures: number;
+  requests: number;
+}
+
 /** The kinds the Moon has a name and a colour for. */
 export const BOT_TYPES = ["googlebot", "bingbot", "gptbot", "claudebot", "other"] as const;
 export type BotType = typeof BOT_TYPES[number];

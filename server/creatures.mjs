@@ -74,6 +74,17 @@ const SAVE_AFTER_MS = 5_000;
 const DRAIN_MS = 250;
 /** How many departures are remembered, so a page can be told what went. */
 const MOST_GONE = 200;
+/**
+ * How many things that happened are remembered, for the board.
+ *
+ * The Moon's living is slow - a handful of crawlers a day - so sixty entries
+ * is days of history, and a page reads the ones it has not seen by the same
+ * revision it reads creatures by. Birth, a level, and waking are the three
+ * that cannot be worked out from a creature's timestamps afterwards: the
+ * first is in `spawnedAt`, but how often it has slept and when it grew are
+ * nowhere once the visit is counted.
+ */
+export const MOST_EVENTS = 60;
 
 /** What level this many counting visits is worth. */
 export function levelOf(visits) {
@@ -109,6 +120,8 @@ export function createCreatures(options = {}) {
   const alive = new Map();
   /** The newest departures first: `{ id, clock }`. */
   const gone = [];
+  /** What happened, oldest first: `{ id, botType, what, at, clock }`. */
+  const events = [];
   /** `${ip}/${type}` -> { ok, at } or a promise while it is being looked up. */
   const proofs = new Map();
   /** What is waiting to be classified: `{ ip, ua, at }`. */
@@ -138,6 +151,24 @@ export function createCreatures(options = {}) {
     // without one is given the next number.
     for (const one of alive.values()) clock = Math.max(clock, one.revision);
     for (const one of alive.values()) if (one.revision < 1) { clock += 1; one.revision = clock; }
+    for (const row of Array.isArray(read?.events) ? read.events : []) {
+      const what = row?.what;
+      if (what !== "born" && what !== "grew" && what !== "woke") continue;
+      if (typeof row.id !== "string" || typeof row.botType !== "string") continue;
+      events.push({
+        id: row.id.slice(0, 32),
+        botType: row.botType.slice(0, 32),
+        what,
+        level: Math.max(0, Math.floor(Number(row.level) || 0)),
+        at: Math.max(0, Math.floor(Number(row.at) || 0)),
+        clock: Math.max(0, Math.floor(Number(row.clock) || 0)),
+      });
+    }
+    while (events.length > MOST_EVENTS) events.shift();
+    // The same rule the revisions follow: a saved event must not sit above
+    // the clock, or the next thing to happen would take a number a page has
+    // already been told it holds.
+    for (const one of events) clock = Math.max(clock, one.clock);
     for (const row of Array.isArray(read?.past) ? read.past : []) {
       if (typeof row?.botType !== "string") continue;
       past.set(row.botType, {
@@ -198,6 +229,7 @@ export function createCreatures(options = {}) {
       clock,
       counter,
       creatures: [...alive.values()],
+      events,
       past: [...past].map(([botType, totals]) => ({ botType, ...totals })),
     });
     try {
@@ -220,6 +252,28 @@ export function createCreatures(options = {}) {
   function touch(one) {
     clock += 1;
     one.revision = clock;
+    later();
+  }
+
+  /**
+   * Writes down that something happened to a creature.
+   *
+   * It takes a number off the same clock the revisions come from, so a page
+   * reads what it has not seen with the `since` it already sends. Nothing
+   * here says who the robot was beyond its kind: an event is `c3 grew`, and
+   * the address was never in the register to begin with.
+   */
+  function happened(what, one) {
+    clock += 1;
+    events.push({
+      id: one.id,
+      botType: one.botType,
+      what,
+      level: levelOf(one.effectiveVisits),
+      at: now(),
+      clock,
+    });
+    while (events.length > MOST_EVENTS) events.shift();
     later();
   }
 
@@ -323,9 +377,15 @@ export function createCreatures(options = {}) {
       // confirmed: the creature keeps its place and its growth.
       if (verified && !held.verified) held.verified = true;
       held.claimed = claimed;
+      // Out of energy when the signal arrived: it was asleep, and this visit
+      // is what woke it. Read before `lastSeen` moves, because afterwards
+      // the sleep is in no timestamp at all.
+      if (at - held.lastSeen >= energyMs) happened("woke", held);
       if (at - held.lastGrowthAt >= growthGapMs) {
+        const was = levelOf(held.effectiveVisits);
         held.effectiveVisits += 1;
         held.lastGrowthAt = at;
+        if (levelOf(held.effectiveVisits) !== was) happened("grew", held);
       }
       // The path's own progress, so that waking does not teleport a
       // creature. Everything else is worked out from the clock, but awake
@@ -359,6 +419,7 @@ export function createCreatures(options = {}) {
     };
     alive.set(botKey, one);
     touch(one);
+    happened("born", one);
     return one;
   }
 
@@ -475,6 +536,10 @@ export function createCreatures(options = {}) {
         whole: from === 0,
         creatures: [...alive.values()].filter(one => one.revision > from).map(shown),
         gone: gone.filter(one => one.clock > from).map(one => one.id),
+        events: events.filter(one => one.clock > from),
+        // Small, and it changes only when a creature leaves, so it goes
+        // whole every time rather than being chased through revisions.
+        past: [...past].map(([botType, totals]) => ({ botType, ...totals })),
       };
     },
 
@@ -489,6 +554,8 @@ export function createCreatures(options = {}) {
     size: () => alive.size,
     /** For tests: the register by key. */
     peek: key => alive.get(key),
+    /** For tests: what has happened, oldest first. */
+    history: () => [...events],
 
     close() {
       if (closed) return;

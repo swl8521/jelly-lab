@@ -95,6 +95,32 @@ export interface MiningTexts {
     stages: Record<string, string>;
   };
 
+  /**
+   * The Moon's ecosystem board: what is living now, and what has happened.
+   *
+   * The same line the reading draws: the counts and the history are measured,
+   * the energy and the sleep are the game's own.
+   */
+  ecosystem: {
+    eyebrow: string;
+    title: string;
+    close: string;
+    open: string;
+    alive: string;
+    awake: string;
+    asleep: string;
+    visited: string;
+    requests: string;
+    kinds: string;
+    kindLine(now: number, ever: number): string;
+    history: string;
+    historyNone: string;
+    note: string;
+    born(name: string): string;
+    grew(name: string, level: number): string;
+    woke(name: string): string;
+  };
+
   claimFailed: string;
   offline: string;
   pilesLabel: string;
@@ -308,6 +334,26 @@ const KO: MiningTexts = {
       fossil: "화석",
       gone: "소멸",
     },
+  },
+
+  ecosystem: {
+    eyebrow: "달 생태계",
+    title: "현황판",
+    close: "닫기",
+    open: "생태계",
+    alive: "살아 있는 생명체",
+    awake: "깨어 있음",
+    asleep: "잠듦",
+    visited: "지금까지 다녀간 수",
+    requests: "누적 요청",
+    kinds: "종류별",
+    kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
+    history: "최근에 일어난 일",
+    historyNone: "아직 기록할 일이 없어요. 로봇이 찾아오면 여기에 남습니다.",
+    note: "다녀간 수와 요청 수는 실제 기록이고, 잠들고 깨는 것은 마지막 접근 시각으로 정한 연출입니다.",
+    born: name => `${name}이(가) 태어났어요`,
+    grew: (name, level) => `${name}이(가) 레벨 ${level}이 되었어요`,
+    woke: name => `${name}이(가) 깨어났어요`,
   },
 
   claimFailed: "희귀 획득에 실패하였습니다",
@@ -535,6 +581,26 @@ const EN: MiningTexts = {
       fossil: "A fossil",
       gone: "Gone",
     },
+  },
+
+  ecosystem: {
+    eyebrow: "Moon ecosystem",
+    title: "Board",
+    close: "Close",
+    open: "Ecosystem",
+    alive: "Living now",
+    awake: "Awake",
+    asleep: "Asleep",
+    visited: "Have ever lived here",
+    requests: "Requests in all",
+    kinds: "By kind",
+    kindLine: (now, ever) => `${now} now · ${ever} in all`,
+    history: "What has happened lately",
+    historyNone: "Nothing has happened yet. It will show here when a robot calls.",
+    note: "The counts and the requests are measured. Falling asleep and waking are the game's own, read off the last visit.",
+    born: name => `${name} was born`,
+    grew: (name, level) => `${name} reached level ${level}`,
+    woke: name => `${name} woke up`,
   },
 
   claimFailed: "That rare specimen went to somebody else",

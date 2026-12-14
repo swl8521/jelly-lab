@@ -1,0 +1,67 @@
+import { expect, it } from "vitest";
+import { applyCreatures, NO_CREATURES, readCreatureReply, type CreatureReply } from "./creatureRoom";
+import { KEPT_EVENTS, type Creature, type CreatureEvent } from "./creatures";
+
+const ONE: Creature = {
+  id: "c1", botType: "googlebot", verified: true, claimed: false,
+  level: 1, seed: 7, speed: 0.03, spawnLat: 10, spawnLon: 20,
+  spawnedAt: 1_000, firstSeen: 1_000, lastSeen: 2_000,
+  totalRequests: 3, effectiveVisits: 1, motion: 1_000, revision: 4,
+};
+
+const EVENT = (clock: number, what: CreatureEvent["what"] = "born"): CreatureEvent =>
+  ({ id: "c1", botType: "googlebot", what, level: 1, at: 1_000 + clock, clock });
+
+const reply = (over: Partial<CreatureReply> = {}): CreatureReply => ({
+  clock: 9, now: 5_000, whole: false, creatures: [], gone: [], events: [], past: [], ...over,
+});
+
+it("keeps the events a patch did not mention", () => {
+  const first = applyCreatures(NO_CREATURES, reply({ whole: true, creatures: [ONE], events: [EVENT(4)] }));
+  const next = applyCreatures(first, reply({ clock: 11, events: [EVENT(11, "woke")] }));
+  // Newest first, so a board reads down into the past.
+  expect(next.events.map(one => one.clock)).toEqual([11, 4]);
+});
+
+it("replaces the history when the server sends a whole Moon", () => {
+  const first = applyCreatures(NO_CREATURES, reply({ whole: true, events: [EVENT(4)] }));
+  const again = applyCreatures(first, reply({ whole: true, events: [EVENT(11, "woke")] }));
+  expect(again.events.map(one => one.clock)).toEqual([11]);
+});
+
+it("holds no more history than the server itself does", () => {
+  let state = NO_CREATURES;
+  for (let clock = 1; clock <= KEPT_EVENTS + 25; clock++) {
+    state = applyCreatures(state, reply({ clock, events: [EVENT(clock, "woke")] }));
+  }
+  expect(state.events).toHaveLength(KEPT_EVENTS);
+  expect(state.events[0].clock).toBe(KEPT_EVENTS + 25);
+});
+
+it("does not count one event twice when a reply repeats it", () => {
+  const first = applyCreatures(NO_CREATURES, reply({ whole: true, events: [EVENT(4)] }));
+  const again = applyCreatures(first, reply({ events: [EVENT(4)] }));
+  expect(again.events).toHaveLength(1);
+});
+
+it("keeps the totals it holds when a patch carries none", () => {
+  const first = applyCreatures(NO_CREATURES, reply({
+    whole: true, past: [{ botType: "googlebot", creatures: 2, requests: 40 }],
+  }));
+  const next = applyCreatures(first, reply({ clock: 11 }));
+  expect(next.past).toEqual([{ botType: "googlebot", creatures: 2, requests: 40 }]);
+});
+
+it("reads a reply from a server that knows nothing of events", () => {
+  // The board reads as an empty history; the creatures draw as they always did.
+  const read = readCreatureReply({ clock: 3, now: 5_000, whole: true, creatures: [], gone: [] });
+  expect(read).toMatchObject({ events: [], past: [] });
+});
+
+it("throws out an event whose kind this page does not know", () => {
+  const read = readCreatureReply({
+    clock: 3, now: 5_000, whole: true, creatures: [], gone: [],
+    events: [{ id: "c1", botType: "other", what: "exploded", level: 1, at: 1, clock: 2 }, EVENT(3)],
+  });
+  expect(read?.events.map(one => one.clock)).toEqual([3]);
+});

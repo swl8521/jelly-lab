@@ -18,6 +18,7 @@ import { MiningRoom } from "../shared/miningRoom";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
+import { EcosystemBoard } from "./EcosystemBoard";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
 import { miningTexts } from "../shared/miningTexts";
@@ -128,6 +129,8 @@ export default function MiningViewer() {
   const [hatched, setHatched] = useState<
     { kind: BotType; lat: number; lon: number; at: number } | null
   >(null);
+  /** The ecosystem board, and the server's clock when it opened. */
+  const [life, setLife] = useState<{ now: number } | null>(null);
   const creatureRoom = useRef<CreatureRoom | null>(null);
 
   /**
@@ -342,6 +345,12 @@ export default function MiningViewer() {
       now,
     });
   };
+  const toggleLife = () => {
+    // As the map does: the board is a tally of the moment it was opened, so
+    // the clock is read here and nothing in it moves afterwards.
+    const now = creatureRoom.current?.now() ?? Date.now();
+    setLife(open => open ? null : { now });
+  };
   // Rocks grow back on their own, so the page lets go of what has filled in -
   // and when a grade's clock comes round its rocks stand somewhere new, which
   // is a rebuild even on a page that has mined nothing.
@@ -414,7 +423,8 @@ export default function MiningViewer() {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if ((event.code === "KeyI" || event.code === "KeyB") && !event.repeat) { event.preventDefault(); setCatalog(open => !open); }
       if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
-      if (event.code === "Escape") { setCatalog(false); setMap(null); }
+      if (event.code === "KeyL" && !event.repeat) { event.preventDefault(); toggleLife(); }
+      if (event.code === "Escape") { setCatalog(false); setMap(null); setLife(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -496,6 +506,8 @@ export default function MiningViewer() {
             <span>{nations.mine
               ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine))
               : text.noCountry}</span></button>
+          <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
+            <span>{text.creature.count(creatures.creatures.length)}</span></button>
           <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
             <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
         </div>
@@ -579,6 +591,10 @@ export default function MiningViewer() {
     {met !== null && <CreatureReading
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
       now={met.now} lang={lang} onClose={() => setMet(null)} />}
+    {life && <EcosystemBoard creatures={creatures.creatures} events={creatures.events} past={creatures.past}
+      now={life.now} lang={lang}
+      onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
+      onClose={() => setLife(null)} />}
     {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks} country={nations.mine}
       creatures={creatures.creatures} creatureNow={map.now}
       onCreature={id => { setMet({ id, now: map.now }); setMap(null); }}

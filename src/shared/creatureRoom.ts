@@ -1,4 +1,4 @@
-import type { Creature } from "./creatures";
+import { HAPPENINGS, KEPT_EVENTS, type Creature, type CreatureEvent, type CreatureTotals, type Happening } from "./creatures";
 
 /**
  * Keeping a page in step with the Moon's creatures.
@@ -26,15 +26,22 @@ export interface CreatureReply {
   whole: boolean;
   creatures: Creature[];
   gone: string[];
+  /** What happened that the page has not been told about yet. */
+  events: CreatureEvent[];
+  /** Totals by kind, sent whole every time because they are a few numbers. */
+  past: CreatureTotals[];
 }
 
 export interface CreatureState {
   clock: number;
   /** Alive, oldest first, so a list does not shuffle as replies arrive. */
   creatures: readonly Creature[];
+  /** What has happened, newest first, as far back as the server remembers. */
+  events: readonly CreatureEvent[];
+  past: readonly CreatureTotals[];
 }
 
-export const NO_CREATURES: CreatureState = { clock: 0, creatures: [] };
+export const NO_CREATURES: CreatureState = { clock: 0, creatures: [], events: [], past: [] };
 
 const NUMBERS = [
   "level", "seed", "speed", "spawnLat", "spawnLon", "spawnedAt",
@@ -69,6 +76,32 @@ export function readCreature(value: unknown): Creature | null {
   };
 }
 
+/** One event, or null. A kind this page does not know is not an event. */
+export function readEvent(value: unknown): CreatureEvent | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.id !== "string" || typeof row.botType !== "string") return null;
+  if (!(HAPPENINGS as readonly unknown[]).includes(row.what)) return null;
+  if (!Number.isFinite(row.at) || !Number.isFinite(row.clock)) return null;
+  return {
+    id: row.id,
+    botType: row.botType,
+    what: row.what as Happening,
+    level: Math.max(0, Math.floor(Number(row.level) || 0)),
+    at: Number(row.at),
+    clock: Number(row.clock),
+  };
+}
+
+/** One kind's totals, or null. */
+export function readTotals(value: unknown): CreatureTotals | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.botType !== "string") return null;
+  if (!Number.isFinite(row.creatures) || !Number.isFinite(row.requests)) return null;
+  return { botType: row.botType, creatures: Number(row.creatures), requests: Number(row.requests) };
+}
+
 /** A reply only if it is one: anything else leaves the page as it was. */
 export function readCreatureReply(value: unknown): CreatureReply | null {
   if (!value || typeof value !== "object") return null;
@@ -81,6 +114,13 @@ export function readCreatureReply(value: unknown): CreatureReply | null {
     whole: reply.whole === true,
     creatures: reply.creatures.map(readCreature).filter((one): one is Creature => one !== null),
     gone: reply.gone.filter((id): id is string => typeof id === "string"),
+    // A server from before the board sends neither, and a Moon without a
+    // history is still a Moon: the board reads as "nothing yet" and the
+    // creatures draw exactly as they did.
+    events: (Array.isArray(reply.events) ? reply.events : [])
+      .map(readEvent).filter((one): one is CreatureEvent => one !== null),
+    past: (Array.isArray(reply.past) ? reply.past : [])
+      .map(readTotals).filter((one): one is CreatureTotals => one !== null),
   };
 }
 
@@ -95,9 +135,16 @@ export function applyCreatures(state: CreatureState, reply: CreatureReply): Crea
   const held = new Map(reply.whole ? [] : state.creatures.map(one => [one.id, one]));
   for (const one of reply.creatures) held.set(one.id, one);
   for (const id of reply.gone) held.delete(id);
+  // The events are a patch as well: a reply carries the ones this page has
+  // not been told of, and `clock` is unique per event, so it is both the
+  // order and the identity.
+  const history = new Map(reply.whole ? [] : state.events.map(one => [one.clock, one]));
+  for (const one of reply.events) history.set(one.clock, one);
   return {
     clock: reply.clock,
     creatures: [...held.values()].sort((a, b) => a.spawnedAt - b.spawnedAt || a.id.localeCompare(b.id)),
+    events: [...history.values()].sort((a, b) => b.clock - a.clock).slice(0, KEPT_EVENTS),
+    past: reply.past.length > 0 || reply.whole ? reply.past : state.past,
   };
 }
 

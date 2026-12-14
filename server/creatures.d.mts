@@ -8,6 +8,8 @@ export const GROWTH_GAP_MS: number;
 export const LEVELS: readonly number[];
 /** How long after its last visit a creature leaves the Moon. */
 export const GONE_MS: number;
+/** How many things that happened are remembered. */
+export const MOST_EVENTS: number;
 
 /** What level this many counting visits is worth. */
 export function levelOf(visits: number): number;
@@ -44,6 +46,32 @@ export interface CreatureRow {
   revision: number;
 }
 
+/** What kind of thing happened to a creature. */
+export type CreatureHappening = "born" | "grew" | "woke";
+
+/**
+ * One thing that happened, for the board.
+ *
+ * `clock` comes off the same counter the revisions do, so a page reads the
+ * events it has not seen with the `since` it already sends.
+ */
+export interface CreatureEventRow {
+  id: string;
+  botType: string;
+  what: CreatureHappening;
+  /** The level it stood at when this happened. */
+  level: number;
+  at: number;
+  clock: number;
+}
+
+/** A kind's totals, counting the creatures that have already left. */
+export interface CreaturePastRow {
+  botType: string;
+  creatures: number;
+  requests: number;
+}
+
 export interface CreatureRegister {
   /**
    * Hatches from a request this server never had, at a place of the
@@ -69,6 +97,8 @@ export interface CreatureRegister {
     whole: boolean;
     creatures: CreatureRow[];
     gone: string[];
+    events: CreatureEventRow[];
+    past: CreaturePastRow[];
   };
   /** Everything alive, for a page that has just arrived. */
   all(): ReturnType<CreatureRegister["since"]>;
@@ -76,6 +106,8 @@ export interface CreatureRegister {
   flush(): Promise<void>;
   size(): number;
   peek(key: string): unknown;
+  /** What has happened, oldest first. For tests. */
+  history(): CreatureEventRow[];
   close(): void;
 }
 

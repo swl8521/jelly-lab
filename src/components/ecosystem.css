@@ -1,0 +1,23 @@
+/* The ecosystem board: a tally of what lives on the Moon, and a history. */
+.ecosystem-board { width: min(460px, 100%); }
+/* Five small numbers, wrapping on a phone rather than shrinking to nothing. */
+.ecosystem-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 16px; }
+.ecosystem-tiles div { display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; border-radius: 12px; background: #f4e8ee; }
+.ecosystem-tiles span { font-size: 10px; color: #9b8793; }
+.ecosystem-tiles strong { font-size: 17px; color: #775765; letter-spacing: -.02em; }
+.ecosystem-heading { margin: 18px 0 0; font-size: 12px; color: #775765; }
+.ecosystem-kinds, .ecosystem-history { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ecosystem-kinds li, .ecosystem-history li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #eadce3; border-radius: 10px; font-size: 12px; }
+.ecosystem-kinds small, .ecosystem-history small { color: #9b8793; }
+/* Long enough to read a day of a quiet Moon without filling the panel. */
+.ecosystem-history { max-height: 220px; overflow-y: auto; }
+.ecosystem-name { display: inline-flex; align-items: center; gap: 7px; }
+.ecosystem-when { display: flex; align-items: center; gap: 8px; }
+.ecosystem-when button.is-quiet { padding: 5px 11px; border: 1px solid #e0cdd6; border-radius: 999px; background: transparent; color: #9b8793; font-size: 11px; cursor: pointer; }
+.ecosystem-note { margin: 12px 0 0; font-size: 11px; line-height: 1.7; color: #8e7e88; }
+/* The same core colour the globe's dot and the body on the ground wear. */
+.ecosystem-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+@media (max-width: 650px) {
+  .ecosystem-tiles { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
+  .ecosystem-tiles strong { font-size: 15px; }
+}

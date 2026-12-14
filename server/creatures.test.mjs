@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCreatures, ENERGY_MS, levelOf, LEVELS, MOST_ALIVE } from "./creatures.mjs";
+import { createCreatures, ENERGY_MS, levelOf, LEVELS, MOST_ALIVE, MOST_EVENTS } from "./creatures.mjs";
 
 const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
@@ -290,4 +290,87 @@ it("survives a file it did not write", async () => {
   const kept = register.all().creatures;
   expect(kept).toHaveLength(1);
   expect(kept[0]).toMatchObject({ id: "c2", spawnLat: 90, effectiveVisits: 1, level: 1 });
+});
+
+it("writes down a birth, a level and a waking, and nothing else", async () => {
+  start();
+  await call(AHREFS);
+  expect(register.history().map(one => one.what)).toEqual(["born"]);
+
+  // Visits inside the growth gap are counted but are not an event: a robot
+  // that calls fifty times an hour has not done fifty things worth reading.
+  clock += 1_000;
+  await call(AHREFS);
+  expect(register.history()).toHaveLength(1);
+
+  // The visit that takes it to the next level is.
+  for (let again = 0; again < LEVELS[1]; again++) {
+    clock += 60_000;
+    await call(AHREFS);
+  }
+  const grew = register.history().filter(one => one.what === "grew");
+  expect(grew).toHaveLength(1);
+  expect(grew[0].level).toBe(2);
+
+  // And so is the visit that finds it out of energy.
+  clock += ENERGY_MS + 60_000;
+  await call(AHREFS);
+  const woke = register.history().filter(one => one.what === "woke");
+  expect(woke).toHaveLength(1);
+  expect(woke[0].at).toBe(clock);
+});
+
+it("hands a page only the events it has not been told of", async () => {
+  start();
+  await call(AHREFS);
+  const first = register.all();
+  expect(first.events).toHaveLength(1);
+  expect(first.events[0].what).toBe("born");
+
+  // Nothing new: the same page asking again is told about nothing at all.
+  expect(register.since(first.clock).events).toEqual([]);
+
+  clock += ENERGY_MS + 60_000;
+  await call(AHREFS);
+  const next = register.since(first.clock);
+  expect(next.events.map(one => one.what)).toEqual(["woke"]);
+});
+
+it("remembers the last so many events and no more", async () => {
+  start();
+  for (let again = 0; again < MOST_EVENTS + 20; again++) {
+    clock += ENERGY_MS + 60_000;
+    await call(AHREFS);
+  }
+  const history = register.history();
+  expect(history).toHaveLength(MOST_EVENTS);
+  // The oldest went, so the birth is no longer in it, and the newest is last.
+  expect(history.map(one => one.what)).not.toContain("born");
+  expect(history.at(-1).at).toBe(clock);
+});
+
+it("does not hand out an event with a revision a page already holds", async () => {
+  folder = mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.json");
+  start({ file });
+  await call(AHREFS);
+  register.close();
+
+  // A register that comes back up carries on above the saved clock, or the
+  // next thing to happen would take a number pages have been told they hold.
+  register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, saveAfterMs: 1 });
+  const held = register.all().clock;
+  clock += ENERGY_MS + 60_000;
+  await call(AHREFS);
+  for (const one of register.since(held).events) expect(one.clock).toBeGreaterThan(held);
+});
+
+it("counts the kinds that have left, so the board's totals do not drop", async () => {
+  start();
+  await call(AHREFS);
+  // A week of silence takes it off the Moon; what it did stays in the totals.
+  clock += 8 * 24 * 60 * 60_000;
+  const after = register.all();
+  expect(after.creatures).toHaveLength(0);
+  expect(after.past).toEqual([{ botType: "other", creatures: 1, requests: 1 }]);
 });
