@@ -1,0 +1,255 @@
+import { afterEach, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCreatures, levelOf, LEVELS, MOST_ALIVE } from "./creatures.mjs";
+
+const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
+const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/** Google's own DNS, as far as these tests are concerned. */
+const GOOGLE_DNS = {
+  reverse: async ip => [`crawl-${ip.replaceAll(".", "-")}.googlebot.com`],
+  resolve4: async name => [name.slice("crawl-".length, -".googlebot.com".length).replaceAll("-", ".")],
+};
+/** A DNS that confirms nothing: what a faked name gets. */
+const NO_DNS = { reverse: async () => { throw new Error("NXDOMAIN"); } };
+
+let register, folder;
+let clock = 1_700_000_000_000;
+
+afterEach(() => {
+  register?.close();
+  if (folder) rmSync(folder, { recursive: true, force: true });
+  register = undefined; folder = undefined;
+});
+
+function start(options = {}) {
+  folder ??= mkdtempSync(join(tmpdir(), "creatures-"));
+  clock = options.clock ?? 1_700_000_000_000;
+  let seeded = 0;
+  register = createCreatures({
+    file: join(folder, "creatures.json"),
+    now: () => clock,
+    // Steady numbers, so a spawn is a place rather than a surprise.
+    random: () => { seeded += 0.37; return seeded % 1; },
+    saveAfterMs: 1,
+    timer: false,
+    lookup: NO_DNS,
+    secret: "a-key-for-the-tests-only-0123456789",
+    ...options,
+  });
+  return register;
+}
+
+/** One request, as the server hands them over. */
+const hit = (ua, options = {}) => ({
+  method: options.method ?? "GET",
+  url: options.url ?? "/",
+  headers: { "user-agent": ua, "cf-connecting-ip": options.ip ?? "66.249.66.1" },
+  socket: { remoteAddress: "127.0.0.1" },
+});
+
+async function call(ua, options) {
+  register.note(hit(ua, options));
+  await register.flush();
+}
+
+it("hatches one creature for a crawler, and nothing for a person", async () => {
+  start();
+  await call(AHREFS);
+  expect(register.size()).toBe(1);
+  const [one] = register.all().creatures;
+  expect(one).toMatchObject({ botType: "other", verified: false, level: 1, totalRequests: 1 });
+  expect(Math.abs(one.spawnLat)).toBeLessThanOrEqual(90);
+  expect(Math.abs(one.spawnLon)).toBeLessThanOrEqual(180);
+
+  await call(CHROME);
+  expect(register.size()).toBe(1);
+});
+
+it("counts only what a crawler reads, not what the page loads", async () => {
+  start();
+  for (const url of ["/assets/index-a1.js", "/api/shared/creatures", "/healthz", "/favicon.svg"]) {
+    await call(AHREFS, { url });
+  }
+  expect(register.size()).toBe(0);
+  // robots.txt is read by crawlers and by nothing else: the clearest signal.
+  await call(AHREFS, { url: "/robots.txt" });
+  expect(register.size()).toBe(1);
+});
+
+it("keeps one creature however often the same robot calls", async () => {
+  start();
+  await call(AHREFS);
+  for (let again = 0; again < 20; again++) await call(AHREFS);
+  expect(register.size()).toBe(1);
+  const [one] = register.all().creatures;
+  expect(one.totalRequests).toBe(21);
+  // Twenty-one requests in the same second is one visit that counts: growth
+  // measures coming back, not coming back fast.
+  expect(one.effectiveVisits).toBe(1);
+  expect(one.level).toBe(1);
+});
+
+it("grows a robot that keeps coming back, a minute apart", async () => {
+  start();
+  await call(AHREFS);
+  for (let again = 0; again < LEVELS[2]; again++) {
+    clock += 60_000;
+    await call(AHREFS);
+  }
+  const [one] = register.all().creatures;
+  expect(one.effectiveVisits).toBe(LEVELS[2] + 1);
+  expect(one.level).toBe(3);
+  expect(levelOf(one.effectiveVisits)).toBe(3);
+});
+
+it("is one creature for a confirmed crawler whatever address it calls from", async () => {
+  start({ lookup: GOOGLE_DNS });
+  await call(GOOGLE, { ip: "66.249.66.1" });
+  await call(GOOGLE, { ip: "66.249.70.9" });
+  expect(register.size()).toBe(1);
+  const [one] = register.all().creatures;
+  expect(one).toMatchObject({ botType: "googlebot", verified: true, totalRequests: 2 });
+  expect(register.peek("googlebot")).toBeTruthy();
+});
+
+it("refuses a name it cannot confirm, rather than handing over Google's", async () => {
+  start({ lookup: NO_DNS });
+  await call(GOOGLE, { ip: "203.0.113.7" });
+  const [one] = register.all().creatures;
+  // The claim failed, so this is an unknown robot - and keyed as one, so it
+  // cannot join the real Googlebot's creature later.
+  expect(one).toMatchObject({ botType: "other", verified: false });
+  expect(register.peek("googlebot")).toBeUndefined();
+});
+
+it("takes OpenAI and Anthropic at their word, and says so", async () => {
+  start();
+  await call("Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)");
+  const [one] = register.all().creatures;
+  // They publish address lists, not reverse DNS: there is nothing here to
+  // check, so the creature is a claim and never says it was confirmed.
+  expect(one).toMatchObject({ botType: "gptbot", verified: false, claimed: true });
+});
+
+it("never lets unknown robots crowd a confirmed one off the Moon", async () => {
+  start({ lookup: GOOGLE_DNS, mostAlive: 4 });
+  await call(GOOGLE);
+  for (let scanner = 0; scanner < 12; scanner++) {
+    clock += 1_000;
+    await call(AHREFS, { ip: `198.51.100.${scanner}` });
+  }
+  expect(register.size()).toBe(4);
+  expect(register.peek("googlebot")).toBeTruthy();
+  // The newest scanners are the ones still standing; the oldest made room.
+  const types = register.all().creatures.map(one => one.botType);
+  expect(types.filter(type => type === "googlebot")).toHaveLength(1);
+  expect(MOST_ALIVE).toBeGreaterThan(4);
+});
+
+it("sends only what has changed, and says what went", async () => {
+  start({ goneMs: 10_000 });
+  await call(AHREFS, { ip: "198.51.100.1" });
+  const first = register.all();
+  expect(first.whole).toBe(true);
+  expect(first.creatures).toHaveLength(1);
+  // Nothing has happened since: nothing to send.
+  expect(register.since(first.clock).creatures).toHaveLength(0);
+
+  clock += 1_000;
+  await call(AHREFS, { ip: "198.51.100.2" });
+  const next = register.since(first.clock);
+  expect(next.creatures).toHaveLength(1);
+  expect(next.now).toBe(clock);
+  expect(next.gone).toHaveLength(0);
+
+  // A week of silence - ten seconds, here - and the Moon takes them back.
+  clock += 11_000;
+  const after = register.since(next.clock);
+  expect(after.gone).toHaveLength(2);
+  expect(register.size()).toBe(0);
+});
+
+it("gives away neither the identifier nor the address", async () => {
+  start();
+  await call(AHREFS, { ip: "203.0.113.7" });
+  const body = JSON.stringify(register.all());
+  expect(body).not.toContain("203.0.113.7");
+  expect(body).not.toContain("botKey");
+  expect(body).not.toContain("userAgent");
+  expect(body).not.toContain("Ahrefs");
+});
+
+it("keeps its creatures, and its key, across a restart", async () => {
+  start();
+  await call(AHREFS, { ip: "203.0.113.7" });
+  clock += 60_000;
+  await call(AHREFS, { ip: "203.0.113.7" });
+  const before = register.all().creatures[0];
+  register.close();
+
+  const again = createCreatures({
+    file: join(folder, "creatures.json"), now: () => clock, timer: false, lookup: NO_DNS,
+    secret: "a-key-for-the-tests-only-0123456789", saveAfterMs: 1,
+  });
+  register = again;
+  const after = again.all().creatures[0];
+  expect(after).toMatchObject({
+    id: before.id, botType: before.botType,
+    effectiveVisits: 2, totalRequests: 2,
+    spawnLat: before.spawnLat, spawnLon: before.spawnLon, seed: before.seed,
+  });
+  // The same robot comes back to the same creature, which is only possible
+  // if the key the hash is made with survived too.
+  clock += 60_000;
+  again.note(hit(AHREFS, { ip: "203.0.113.7" }));
+  await again.flush();
+  expect(again.size()).toBe(1);
+  expect(again.all().creatures[0].effectiveVisits).toBe(3);
+});
+
+it("writes a key of its own when it is given none", async () => {
+  folder = mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.json");
+  register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, saveAfterMs: 1 });
+  await call(AHREFS);
+  register.close();
+  const written = JSON.parse(readFileSync(file, "utf8"));
+  expect(written.secret).toHaveLength(64);
+  expect(written.creatures).toHaveLength(1);
+  // Without this the register would hatch every scanner afresh on every
+  // restart, because the hash it recognises them by would be a new one.
+  expect(JSON.stringify(written)).not.toContain("66.249.66.1");
+});
+
+it("drops a flood rather than holding it in memory", async () => {
+  start();
+  for (let again = 0; again < 900; again++) register.note(hit(AHREFS, { ip: `198.51.100.${again % 250}` }));
+  await register.flush();
+  // Whatever got in, the queue did not grow without end and the register
+  // stayed inside its own limit.
+  expect(register.size()).toBeLessThanOrEqual(MOST_ALIVE);
+});
+
+it("survives a file it did not write", async () => {
+  folder = mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.json");
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(file, JSON.stringify({
+    format: 1, clock: "soon", counter: -4,
+    creatures: [
+      {}, { id: "c1" },
+      // A row with no last visit at all is ancient by definition, so it goes.
+      { id: "c3", botKey: "old", botType: "other", spawnLat: 0, spawnLon: 0 },
+      { id: "c2", botKey: "k", botType: "other", spawnLat: 800, spawnLon: 0, effectiveVisits: -3, lastSeen: 1_700_000_000_000 },
+    ],
+    past: [{ botType: "other", creatures: "many" }],
+  }), "utf8");
+  register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, secret: "k".repeat(40) });
+  const kept = register.all().creatures;
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toMatchObject({ id: "c2", spawnLat: 90, effectiveVisits: 1, level: 1 });
+});

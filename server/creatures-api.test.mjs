@@ -1,0 +1,142 @@
+import { afterEach, expect, it } from "vitest";
+import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createSharedApi } from "./shared-api.mjs";
+import { createCreatures, GONE_MS, LEVELS } from "./creatures.mjs";
+import { SharedWorld } from "../src/shared/SharedWorld";
+import { readCreatureReply } from "../src/shared/creatureRoom";
+import { STAGES } from "../src/shared/creatures";
+
+const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
+const NO_DNS = { reverse: async () => { throw new Error("NXDOMAIN"); } };
+
+let server, api, creatures, folder;
+
+afterEach(async () => {
+  api?.close(); creatures?.close();
+  if (folder) rmSync(folder, { recursive: true, force: true });
+  if (server) await new Promise(done => { server.close(() => done()); server.closeAllConnections(); });
+  server = undefined; folder = undefined;
+});
+
+async function start(options = {}) {
+  folder = mkdtempSync(join(tmpdir(), "creatures-api-"));
+  creatures = createCreatures({
+    file: join(folder, "creatures.json"), saveAfterMs: 1, timer: false, lookup: NO_DNS,
+    secret: "a-key-for-the-tests-only-0123456789",
+  });
+  api = createSharedApi(new SharedWorld(), { creatures, ...options });
+  server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+/** A crawler reading the page, as the server would see it. */
+async function crawl(ua = AHREFS, ip = "198.51.100.4") {
+  creatures.note({
+    method: "GET", url: "/", headers: { "user-agent": ua, "cf-connecting-ip": ip },
+    socket: { remoteAddress: "127.0.0.1" },
+  });
+  await creatures.flush();
+}
+
+it("hands over the creatures and the server's own clock", async () => {
+  const base = await start();
+  await crawl();
+
+  const answer = await fetch(`${base}/api/shared/creatures`);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("cache-control")).toBe("no-store");
+  const body = await answer.json();
+  expect(body.whole).toBe(true);
+  expect(body.creatures).toHaveLength(1);
+  // Every position is worked out from this, so it has to come from here: a
+  // browser's own clock cannot be trusted to agree with anybody else's.
+  expect(body.now).toBeGreaterThan(1_600_000_000_000);
+  expect(body.clock).toBeGreaterThan(0);
+
+  // Asking again with what it now holds brings back nothing.
+  const again = await (await fetch(`${base}/api/shared/creatures?since=${body.clock}`)).json();
+  expect(again.creatures).toHaveLength(0);
+  expect(again.whole).toBe(false);
+});
+
+it("tells nobody the address a creature came from", async () => {
+  const base = await start();
+  await crawl(AHREFS, "203.0.113.7");
+  const body = await (await fetch(`${base}/api/shared/creatures`)).text();
+  expect(body).not.toContain("203.0.113.7");
+  expect(body).not.toContain("botKey");
+  expect(body).not.toContain("Ahrefs");
+});
+
+it("offers no way in for anyone but whoever runs the Moon", async () => {
+  const base = await start({ adminToken: "s3cret" });
+  // The creature is meant to be evidence of a real crawler, so there is no
+  // public way to make one.
+  expect((await fetch(`${base}/api/shared/creatures`, {
+    method: "POST", body: JSON.stringify({ userAgent: AHREFS }),
+  })).status).toBe(403);
+  expect((await fetch(`${base}/api/shared/creatures`, {
+    method: "POST", body: JSON.stringify({ userAgent: AHREFS }),
+    headers: { "x-jelly-admin": "guess" },
+  })).status).toBe(403);
+  expect(creatures.size()).toBe(0);
+
+  const made = await fetch(`${base}/api/shared/creatures`, {
+    method: "POST", body: JSON.stringify({ userAgent: AHREFS, ip: "198.51.100.9" }),
+    headers: { "x-jelly-admin": "s3cret" },
+  });
+  expect(made.status).toBe(200);
+  expect((await made.json()).creatures).toHaveLength(1);
+  expect((await fetch(`${base}/api/shared/creatures`, {
+    method: "POST", body: JSON.stringify({}), headers: { "x-jelly-admin": "s3cret" },
+  })).status).toBe(400);
+});
+
+it("is shut even to the admin when no token is configured", async () => {
+  const base = await start({ adminToken: "" });
+  expect((await fetch(`${base}/api/shared/creatures`, {
+    method: "POST", body: JSON.stringify({ userAgent: AHREFS }),
+    headers: { "x-jelly-admin": "" },
+  })).status).toBe(403);
+});
+
+/**
+ * The two halves of one creature, held to each other.
+ *
+ * The server decides what a creature is and the page decides what it looks
+ * like, and between them is a wire. A field renamed on one side alone would
+ * leave the page drawing nothing, with nothing to say why - so the register's
+ * own answer is put through the page's own reader here.
+ */
+it("sends a creature the page can read, field for field", async () => {
+  const base = await start();
+  await crawl();
+  const body = await (await fetch(`${base}/api/shared/creatures`)).json();
+  const reply = readCreatureReply(body);
+  expect(reply).not.toBeNull();
+  // The reader drops a creature that is missing anything it needs, so one
+  // out means the two sides agree on every field.
+  expect(reply.creatures).toHaveLength(body.creatures.length);
+  expect(reply.creatures[0].id).toBe(body.creatures[0].id);
+  expect(reply.now).toBe(body.now);
+});
+
+it("agrees with the page about when a creature is gone", () => {
+  // The server takes the creature off the Moon; the page stops drawing it.
+  // One outliving the other is either a creature that cannot be clicked or a
+  // gap in the Moon where something used to be.
+  expect(GONE_MS).toBe(STAGES[STAGES.length - 1].until);
+  expect(LEVELS).toHaveLength(5);
+});
+
+it("is not there at all in a build that watches no traffic", async () => {
+  api = createSharedApi(new SharedWorld(), {});
+  server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  expect((await fetch(`${base}/api/shared/creatures`)).status).toBe(404);
+});

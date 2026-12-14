@@ -20,3 +20,7 @@
 /* The flag rows wear the player's own flag, the same one the poles fly. */
 .moon-map-flag-name { display: inline-flex; align-items: center; gap: 7px; }
 .moon-map-flag-face { width: 18px; height: 13px; border-radius: 2px; box-shadow: 0 0 0 1px #00000026; }
+
+/* The creature rows wear their core's colour, the same one the globe's dot
+   and the body on the ground are drawn in. */
+.moon-map-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }

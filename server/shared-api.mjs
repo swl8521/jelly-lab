@@ -134,6 +134,14 @@ export function createSharedApi(world, options = {}) {
    * is no board, which is what a build with no register can honestly say.
    */
   const nations = options.nations ?? null;
+  /**
+   * The Moon's creatures, if this build watches its own traffic for robots.
+   *
+   * Without one `/api/shared/creatures` says there are none, and the page
+   * draws nothing: a build that is not reading its requests has no honest
+   * way to show a crawler as a living thing.
+   */
+  const creatures = options.creatures ?? null;
   const sockets = new Set();
   /** The cookie to hand back on a handshake that is issuing a new token. */
   const freshToken = new Map();
@@ -1274,6 +1282,69 @@ export function createSharedApi(world, options = {}) {
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify({ laid, test: lay, back: back === true }));
+        });
+
+        return true;
+      }
+
+      /**
+       * The creatures standing on the Moon, as the register knows them.
+       *
+       * `since` is the revision the page already holds, so a page that has
+       * been open an hour is sent what changed rather than the hundred. The
+       * answer carries the server's own clock with it: every creature's
+       * position is worked out from it, and a browser's clock cannot be
+       * trusted to agree with anyone else's.
+       *
+       * Read-only, and nobody's secret. What is left out is the identifier a
+       * robot is recognised by and the address it came from - neither ever
+       * leaves this process.
+       */
+      if (path === "/api/shared/creatures" && request.method === "GET") {
+        if (!creatures) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        response
+          .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify(creatures.since(Number(url.searchParams.get("since")))));
+        return true;
+      }
+
+      /**
+       * Hatches a creature from a request this server never had.
+       *
+       * For whoever runs the Moon, and for nobody else: the whole point of
+       * the register is that a creature is evidence of a real crawler, so
+       * there is no public way in. It exists because the alternative way to
+       * test the pipeline is to wait for Googlebot.
+       *
+       * A made-up request cannot be confirmed by DNS unless the address
+       * given really is the service's, so what it hatches is an unknown
+       * robot - which is the honest outcome.
+       */
+      if (path === "/api/shared/creatures" && request.method === "POST") {
+        if (!creatures || !adminToken || request.headers["x-jelly-admin"] !== adminToken) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request, 2 * 1024).then(async (value) => {
+          if (typeof value?.userAgent !== "string") {
+            response.writeHead(400).end();
+            return;
+          }
+          creatures.note({
+            method: "GET",
+            url: typeof value.path === "string" ? value.path : "/",
+            headers: { "user-agent": value.userAgent, "cf-connecting-ip": value.ip },
+            socket: { remoteAddress: "127.0.0.1" },
+          });
+          await creatures.flush();
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(creatures.all()));
         });
 
         return true;

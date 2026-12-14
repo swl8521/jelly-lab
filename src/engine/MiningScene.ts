@@ -7,6 +7,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
 import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
+import { headingAt } from "./compass";
+import { CreatureLayer } from "./CreatureLayer";
+import { type Creature } from "../shared/creatures";
 import { spherePartition } from "../shared/partition";
 import { flagUrl } from "../shared/countries";
 import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, setReach,
@@ -86,6 +89,19 @@ export class MiningScene {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private ground = new RoundGround([APOLLO_PLACE]);
   private nameSignature: string | null = null;
+  /**
+   * The Moon's creatures, and where to get the time they live by.
+   *
+   * The clock is the server's, handed in rather than read here: every
+   * creature's position comes out of it, so a browser whose own clock is two
+   * minutes out would draw them all somewhere nobody else sees them.
+   */
+  private creatures = new CreatureLayer();
+  private creatureClock: (() => number) | null = null;
+  private creatureTap: ((id: string) => void) | null = null;
+  /** The page's compass dial, and the bearing last written to it. */
+  private compass: HTMLElement | null = null;
+  private compassAt = NaN;
   private controls: OrbitControls;
   private mesh: THREE.InstancedMesh;
   private shineTime = { value: 0 };
@@ -196,7 +212,7 @@ export class MiningScene {
     this.scene.background = new THREE.Color(0x080a10);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.scene.add(this.ground.group, this.flagGroup, new THREE.AmbientLight(0xffffff, 2));
+    this.scene.add(this.ground.group, this.flagGroup, this.creatures.group, new THREE.AmbientLight(0xffffff, 2));
     const sun = new THREE.DirectionalLight(0xfff4df, 3);
     sun.position.set(60, 150, 100); this.scene.add(sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -320,6 +336,48 @@ export class MiningScene {
     this.rebuild();
   }
 
+  /**
+   * Which way the view faces along the ground: degrees clockwise from north.
+   *
+   * Taken from the camera's own rotation rather than its world matrix. The
+   * matrix is only rebuilt when the frame is drawn, so during a drag it is a
+   * frame behind, and a dial that lags the ground under it is worse than no
+   * dial at all.
+   */
+  heading(): number {
+    const up = this.controls.target.clone().normalize();
+    const screenUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    return headingAt(up, screenUp);
+  }
+
+  /**
+   * The dial the page turns as the view turns. Null takes it off again.
+   *
+   * The scene writes to it rather than telling the page, because a bearing
+   * changes every frame of a drag and a frame is no time to be re-rendering
+   * a page. One custom property, read by the dial's own transform.
+   */
+  setCompass(dial: HTMLElement | null) {
+    this.compass = dial;
+    this.compassAt = NaN;
+  }
+
+  /**
+   * What the room says is living on the Moon, and the server's clock.
+   *
+   * Told again on every reply. Nothing is drawn before the first one, which
+   * is also what a build with no register looks like.
+   */
+  setCreatures(rows: readonly Creature[], clock: () => number) {
+    this.creatures.set(rows);
+    this.creatureClock = clock;
+  }
+
+  /** What to call when a creature is tapped: the page opens its reading. */
+  watchCreatures(tap: (id: string) => void) {
+    this.creatureTap = tap;
+  }
+
   /** The relief the map draws, once it is in. Null until then. */
   relief() { return this.ground.relief; }
 
@@ -432,6 +490,18 @@ export class MiningScene {
     const direction = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
     // Only the near side of the Moon can be mined.
     return this.camera.position.clone().sub(hit.point).dot(direction) > 0 ? site : null;
+  }
+
+  /** Which creature is under this point on the screen, if any. */
+  private hitCreature(x: number, y: number): string | null {
+    // Falsy rather than null: the input tests build a scene without running
+    // the field initialisers, and a scene that was never told the clock has
+    // no creatures to hit either way.
+    if (!this.creatureClock) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
+    this.ray.setFromCamera(this.pointer, this.camera);
+    return this.creatures.hit(this.ray);
   }
 
   private damageAt(x: number, y: number, amount: number) {
@@ -565,6 +635,14 @@ export class MiningScene {
     if (this.blocked) return;
     if (event.button !== 0) { this.cancel(); return; }
     if (!event.isPrimary) { this.cancel(); return; }
+    // A creature first: it floats above the ground, so a tap on one would
+    // otherwise go through it to whatever rock is behind.
+    const met = this.hitCreature(event.clientX, event.clientY);
+    if (met !== null) {
+      this.creatureTap?.(met);
+      this.press = null;
+      return;
+    }
     const target = this.hit(event.clientX, event.clientY);
     const now = performance.now();
     // With the auto item lit a press on a rock is a hold from the first
@@ -580,7 +658,9 @@ export class MiningScene {
     const press = this.press;
     if (this.blocked) return;
     if (!press) {
-      this.renderer.domElement.style.cursor = this.hit(event.clientX, event.clientY) ? "pointer" : "grab";
+      const over = this.hitCreature(event.clientX, event.clientY) !== null
+        || this.hit(event.clientX, event.clientY) !== null;
+      this.renderer.domElement.style.cursor = over ? "pointer" : "grab";
       return;
     }
     if (press.id !== event.pointerId) return;
@@ -664,6 +744,18 @@ export class MiningScene {
     for (let rest = live.length; rest < this.hpBars.length; rest++) this.hpBars[rest].group.visible = false;
   }
 
+  /** Turns the dial to where north is now, when it has moved enough to see. */
+  private turnCompass() {
+    const dial = this.compass;
+    if (!dial) return;
+    const heading = this.heading();
+    // A quarter of a degree is under a pixel at the dial's size, and writing
+    // a property is a style the browser has to work out again.
+    if (Math.abs(heading - this.compassAt) < 0.25) return;
+    this.compassAt = heading;
+    dial.style.setProperty("--mining-heading", `${heading.toFixed(1)}deg`);
+  }
+
   private animate = () => {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.animate);
@@ -685,6 +777,11 @@ export class MiningScene {
         this.lastCoords = coordsKey;
         this.report(spherePartition().keyOf(focus), this.sites.length, coords);
       }
+      this.turnCompass();
+      if (this.creatureClock) {
+        this.creatures.draw(focus, this.creatureClock(), performance.now(),
+          (x, y, z) => this.ground.radiusAt(x, y, z));
+      }
       this.tickHarvest(performance.now());
       this.updateChips(performance.now());
       this.updateHP(performance.now());
@@ -700,6 +797,7 @@ export class MiningScene {
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
     this.flagGroup.clear();
+    this.creatures.dispose();
     this.flagShape.pole.dispose(); this.flagShape.cloth.dispose();
     this.flagPaint.pole.dispose(); this.flagPaint.cloth.dispose();
     this.flagFace?.dispose();

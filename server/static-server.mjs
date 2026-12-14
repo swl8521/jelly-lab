@@ -10,6 +10,7 @@ const CONTENT_TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -75,8 +76,17 @@ async function findFile(root, requestPath) {
   return null;
 }
 
-export function createStaticServer(root, api) {
+/**
+ * `watch` is called with every request, before any answer is worked out.
+ *
+ * That is where the Moon's creatures come from: the register reads the
+ * requests this server is already answering (`server/creatures.mjs`). It is
+ * given the request and nothing else, it may not reply, and it is expected to
+ * return at once - anything it does slowly it does on its own time.
+ */
+export function createStaticServer(root, api, watch) {
   const server = createServer(async (request, response) => {
+    try { watch?.(request); } catch (trouble) { console.error("watch:", trouble); }
     if (api?.handle(request, response)) return;
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { "allow": "GET, HEAD" }).end();

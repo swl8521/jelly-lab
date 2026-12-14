@@ -1,0 +1,24 @@
+/* The reading of one creature: a sheet over the Moon, dark like the sky it
+   stands under rather than like the cream panels the mining page uses. */
+.creature-backdrop { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 20px; background: #06070bb3; backdrop-filter: blur(3px); }
+.creature-reading { width: min(420px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 22px 24px 20px; border: 1px solid #ffffff26; border-radius: 22px; background: #15161ef2; color: #ece6ea; box-shadow: 0 24px 64px #000000a6; }
+.creature-reading header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.creature-reading h2 { margin: 4px 0 0; font-size: 21px; letter-spacing: -.03em; }
+.creature-reading header button { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex: none; padding: 0; border: 1px solid #ffffff2e; border-radius: 50%; background: transparent; color: #cfc6cc; cursor: pointer; }
+.creature-reading header button:focus-visible { outline: 3px solid #8e7bd6; outline-offset: 2px; }
+.creature-eyebrow { margin: 0; font-size: 11px; letter-spacing: .02em; color: #a79cb3; }
+.creature-intro { margin: 16px 0 0; font-size: 13px; line-height: 1.75; }
+.creature-about { margin: 8px 0 0; font-size: 12px; line-height: 1.75; color: #b6adbb; }
+/* Two columns of fact, with the coordinate taking a line of its own. */
+.creature-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0 0; }
+.creature-facts > div { padding: 10px 12px; border: 1px solid #ffffff1c; border-radius: 12px; background: #ffffff0a; }
+.creature-facts .creature-wide { grid-column: 1 / -1; }
+.creature-facts dt { margin: 0; font-size: 10px; color: #a79cb3; }
+.creature-facts dd { margin: 5px 0 0; font-size: 13px; }
+.creature-meter { height: 5px; margin-top: 14px; border-radius: 999px; background: #ffffff1c; overflow: hidden; }
+.creature-meter span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7f7bd6, #9ad0ff); }
+.creature-note { margin: 12px 0 0; font-size: 10px; line-height: 1.7; color: #938a98; }
+@media (max-width: 480px) {
+  .creature-reading { padding: 18px 18px 16px; }
+  .creature-facts { grid-template-columns: 1fr; }
+}

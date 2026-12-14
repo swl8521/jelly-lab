@@ -1,0 +1,18 @@
+# moon.yeoul.dev
+#
+# Everything is open. Crawlers are welcome here in the ordinary way: the page
+# is a public toy and there is nothing on it to keep from an index.
+#
+# The site also *watches* for crawlers - a robot that calls here becomes a
+# creature on the Moon's surface for everyone to see (docs/CREATURES.md). That
+# is a reading of the server's own traffic and nothing more: nothing is done
+# to draw a crawler in, repeat visits earn nothing, and no path here is bait.
+# A crawler that never comes back costs this site nothing.
+
+User-agent: *
+Allow: /
+# Not pages: the room's own stream and the deploy health check.
+Disallow: /api/
+Disallow: /healthz
+
+Sitemap: https://moon.yeoul.dev/sitemap.xml

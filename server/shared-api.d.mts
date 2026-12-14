@@ -160,6 +160,11 @@ export function createSharedApi(
     /** The country board. Without it the room keeps no score. */
     nations?: import("./nations.d.mts").NationRegister;
     /**
+     * The Moon's creatures, read off this server's own traffic. Without it
+     * the creature route answers 404 and the page draws none.
+     */
+    creatures?: import("./creatures.d.mts").CreatureRegister;
+    /**
      * Where personal records are kept. Without it nobody has an id and the
      * room keeps nothing: that is a room from before this, and it still runs.
      */

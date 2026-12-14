@@ -1,0 +1,83 @@
+import type { IncomingMessage } from "node:http";
+
+/** How many creatures can be alive at once. */
+export const MOST_ALIVE: number;
+/** The least time between two visits that count towards growing. */
+export const GROWTH_GAP_MS: number;
+/** How many counting visits each level takes. */
+export const LEVELS: readonly number[];
+/** How long after its last visit a creature leaves the Moon. */
+export const GONE_MS: number;
+
+/** What level this many counting visits is worth. */
+export function levelOf(visits: number): number;
+/** How fast a creature with this seed wanders, in units a second. */
+export function speedOf(seed: number): number;
+
+/** One creature, as everybody outside the server may see it. */
+export interface CreatureRow {
+  id: string;
+  /** `googlebot`, `bingbot`, `gptbot`, `claudebot`, or `other`. */
+  botType: string;
+  /** Confirmed by the service's own DNS, both ways. */
+  verified: boolean;
+  /** Taken at its word, because the service publishes no reverse DNS. */
+  claimed: boolean;
+  level: number;
+  seed: number;
+  speed: number;
+  spawnLat: number;
+  spawnLon: number;
+  spawnedAt: number;
+  firstSeen: number;
+  lastSeen: number;
+  totalRequests: number;
+  effectiveVisits: number;
+  revision: number;
+}
+
+export interface CreatureRegister {
+  /**
+   * Puts a request in the queue and returns. Classifies nothing, looks
+   * nothing up: it is called in front of every answer this server gives.
+   */
+  note(request: Partial<IncomingMessage> & { url?: string; method?: string }): void;
+  /** What has changed since a revision the page holds, and the server's clock. */
+  since(version: number): {
+    clock: number;
+    now: number;
+    whole: boolean;
+    creatures: CreatureRow[];
+    gone: string[];
+  };
+  /** Everything alive, for a page that has just arrived. */
+  all(): ReturnType<CreatureRegister["since"]>;
+  /** Empties the queue now. For tests, and for the admin path. */
+  flush(): Promise<void>;
+  size(): number;
+  peek(key: string): unknown;
+  close(): void;
+}
+
+export function createCreatures(options?: {
+  /** Where the register is kept. Defaults to `data/creatures.json`. */
+  file?: string;
+  now?: () => number;
+  /** How long to wait for more changes before writing the file. */
+  saveAfterMs?: number;
+  /** The key the hashes are made with. Falls back to the file's own. */
+  secret?: string;
+  growthGapMs?: number;
+  goneMs?: number;
+  mostAlive?: number;
+  random?: () => number;
+  /** How often the queue is emptied, and `false` to run no timer at all. */
+  drainMs?: number;
+  timer?: false;
+  /** Stands in for `node:dns` while testing. */
+  lookup?: {
+    reverse(ip: string): Promise<string[]>;
+    resolve4?(name: string): Promise<string[]>;
+    resolve6?(name: string): Promise<string[]>;
+  };
+}): CreatureRegister;

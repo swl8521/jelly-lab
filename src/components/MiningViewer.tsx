@@ -15,6 +15,8 @@ import {
 } from "../shared/mining";
 
 import { MiningRoom } from "../shared/miningRoom";
+import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
+import { CreatureReading } from "./CreatureReading";
 import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
 import { countryName } from "../shared/countries";
 import { miningTexts } from "../shared/miningTexts";
@@ -46,6 +48,8 @@ function load() {
 export default function MiningViewer() {
   const host = useRef<HTMLDivElement>(null);
   const panel = useDragScroll<HTMLElement>();
+  /** The compass dial. The scene turns it itself, every frame of a drag. */
+  const compass = useRef<HTMLDivElement>(null);
   const scene = useRef<MiningScene | null>(null);
   const feedback = useRef<MiningFeedback | null>(null);
   const music = useRef<MiningMusic | null>(null);
@@ -62,7 +66,11 @@ export default function MiningViewer() {
   const areaNext = AREA_TIERS[save.area];
   const [catalog, setCatalog] = useState(false);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
-  const [map, setMap] = useState<{ relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3 } | null>(null);
+  const [map, setMap] = useState<{
+    relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3;
+    /** The server's clock as the map opened: the dots are that moment. */
+    now: number;
+  } | null>(null);
   // What was found first, as specimen ids: the names are read at drawing time
   // so a switch of language renames what is already on screen.
   const [discovery, setDiscovery] = useState<SpecimenId[]>([]);
@@ -103,6 +111,13 @@ export default function MiningViewer() {
   const [picking, setPicking] = useState(false);
   const [pickFailed, setPickFailed] = useState(false);
   const nationRoom = useRef<NationRoom | null>(null);
+  // What is living on the Moon, and which one is being read. The room is kept
+  // in a ref as well as in state: the scene asks it for the server's clock on
+  // every frame, and a frame is no place for a re-render.
+  const [creatures, setCreatures] = useState<CreatureState>(NO_CREATURES);
+  /** Which creature is being read, and the server's clock when it opened. */
+  const [met, setMet] = useState<{ id: string; now: number } | null>(null);
+  const creatureRoom = useRef<CreatureRoom | null>(null);
 
   /**
    * Another tab of the same page has its own copy of the save, and writes it
@@ -176,6 +191,13 @@ export default function MiningViewer() {
       if (reachable) setNationsHeard(true);
     }, remembered);
     nationRoom.current = countries;
+    // The creatures are the site's own crawler traffic, read as a world. The
+    // page works out every position itself, so this only asks what is new.
+    const living = new CreatureRoom(state => {
+      setCreatures(state);
+      manager?.setCreatures(state.creatures, () => living.now());
+    });
+    creatureRoom.current = living;
     // What is already mine stays mine: the room is told on the first answer.
     let claimedOwn = false;
     const seen = new Set<number>();
@@ -236,15 +258,20 @@ export default function MiningViewer() {
         },
           () => setError("relief"));
         scene.current = manager;
+        manager.setCompass(compass.current);
         manager.setRoom(room.known.events, room.known.taken);
+        manager.setCreatures(living.known.creatures, () => living.now());
+        manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
         room.start();
         countries.start();
+        living.start();
       } catch {
         setError("scene");
       }
     });
     return () => {
       cancelAnimationFrame(start); room.stop(); countries.stop(); nationRoom.current = null;
+      living.stop(); creatureRoom.current = null;
       manager?.dispose(); scene.current = null;
       effects.dispose(); feedback.current = null;
       board.removeEventListener("pointerdown", wake);
@@ -255,8 +282,8 @@ export default function MiningViewer() {
 
   const askingCountry = picking || (nationsHeard && nationsOnline && nations.mine === null);
   useEffect(() => {
-    scene.current?.setBlocked(catalog || map !== null || board || askingCountry);
-  }, [catalog, map, board, askingCountry]);
+    scene.current?.setBlocked(catalog || map !== null || board || askingCountry || met !== null);
+  }, [catalog, map, board, askingCountry, met]);
   /** Says where this browser is from, and remembers it for the next cookie. */
   const pickCountry = (code: string) => {
     setPickFailed(false);
@@ -274,10 +301,16 @@ export default function MiningViewer() {
     if (name === "flag" && (save.flags.includes(place.key) || save.flags.length >= MOST_FLAGS)) return false;
     return true;
   }).length;
-  const toggleMap = () => setMap(open => open ? null : {
-    relief: scene.current?.relief() ?? null,
-    facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
-  });
+  const toggleMap = () => {
+    // Read here rather than while drawing: the map is a picture of the moment
+    // it was opened, and the creature dots are worked out from this.
+    const now = creatureRoom.current?.now() ?? Date.now();
+    setMap(open => open ? null : {
+      relief: scene.current?.relief() ?? null,
+      facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
+      now,
+    });
+  };
   // Rocks grow back on their own, so the page lets go of what has filled in -
   // and when a grade's clock comes round its rocks stand somewhere new, which
   // is a rebuild even on a page that has mined nothing.
@@ -444,6 +477,15 @@ export default function MiningViewer() {
       </>}
     </section>
     <div className="mining-corner">
+      <div className="mining-compass" role="img" aria-label={text.compass}>
+        <div className="mining-compass-dial" ref={compass}>
+          <span className="mining-compass-north">{text.compassPoints.north}</span>
+          <span className="mining-compass-east">{text.compassPoints.east}</span>
+          <span className="mining-compass-south">{text.compassPoints.south}</span>
+          <span className="mining-compass-west">{text.compassPoints.west}</span>
+        </div>
+        <span className="mining-compass-mark" />
+      </div>
       {lost && <p className="mining-offline" role="status">{text.offline}</p>}
       <div className="mining-location">
         <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
@@ -486,7 +528,12 @@ export default function MiningViewer() {
     {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
       onLang={one => { setLang(one); writeLang(one); }}
       onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
+    {met !== null && <CreatureReading
+      one={creatures.creatures.find(one => one.id === met.id) ?? null}
+      now={met.now} lang={lang} onClose={() => setMet(null)} />}
     {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks} country={nations.mine}
+      creatures={creatures.creatures} creatureNow={map.now}
+      onCreature={id => { setMet({ id, now: map.now }); setMap(null); }}
       relief={map.relief} facing={map.facing} lang={lang}
       onTravel={key => {
         const next = travelTo(current.current, key);

@@ -7,6 +7,7 @@ import { createSharedApi } from './server/shared-api.mjs'
 import { createPlayers } from './server/players.mjs'
 import { createRocks } from './server/rocks.mjs'
 import { createNations } from './server/nations.mjs'
+import { createCreatures } from './server/creatures.mjs'
 import { readMoonGround } from './server/moon-ground.mjs'
 
 // https://vite.dev/config/
@@ -37,11 +38,15 @@ export default defineConfig({
       const players = createPlayers({ file: 'data/players.dev.json' });
       const rocks = createRocks({ file: 'data/rocks.dev.json' });
       const nations = createNations({ file: 'data/nations.dev.json' });
+      const creatures = createCreatures({ file: 'data/creatures.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players, rocks, nations },
+        { encodeSnapshot, players, rocks, nations, creatures },
       );
       server.middlewares.use((request, response, next) => {
+        // The creatures are the site's own traffic, in development as well,
+        // so a crawler can be imitated with `curl` against the dev server.
+        creatures.note(request);
         if (!api.handle(request, response)) next();
       });
       // Vite runs its own socket for reloading pages, so an upgrade this room
@@ -49,7 +54,7 @@ export default defineConfig({
       server.httpServer?.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer?.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); });
+      server.httpServer?.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); creatures.close(); });
     },
     async configurePreviewServer(server) {
       const runtime = pathToFileURL(resolve('dist-ssr/SharedWorld.js')).href;
@@ -59,17 +64,21 @@ export default defineConfig({
       const players = createPlayers({ file: 'data/players.dev.json' });
       const rocks = createRocks({ file: 'data/rocks.dev.json' });
       const nations = createNations({ file: 'data/nations.dev.json' });
+      const creatures = createCreatures({ file: 'data/creatures.dev.json' });
       const api = createSharedApi(
         new SharedWorld({ ground: ground ?? undefined }),
-        { encodeSnapshot, players, rocks, nations },
+        { encodeSnapshot, players, rocks, nations, creatures },
       );
       server.middlewares.use((request, response, next) => {
+        // The creatures are the site's own traffic, in development as well,
+        // so a crawler can be imitated with `curl` against the dev server.
+        creatures.note(request);
         if (!api.handle(request, response)) next();
       });
       server.httpServer.on('upgrade', (request, socket, head) => {
         api.upgrade(request, socket, head);
       });
-      server.httpServer.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); });
+      server.httpServer.once('close', () => { api.close(); players.close(); rocks.close(); nations.close(); creatures.close(); });
     },
   }],
   test: {

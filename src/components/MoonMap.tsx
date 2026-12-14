@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
@@ -8,6 +8,7 @@ import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { MOST_FLAGS, TRAVEL_COST } from "../shared/mining";
 import { spherePartition } from "../shared/partition";
 import { eastWest, latLonOf, northSouth } from "../world/moon";
+import { botTypeOf, CORE_COLOURS, creatureAt, stageOf, type Creature } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
 import { flagUrl } from "../shared/countries";
 import type { Lang } from "../shared/language";
@@ -18,7 +19,13 @@ import "./moonMap.css";
 /** How many regions the Moon is cut into, for "47 / 1,478". */
 const REGIONS = 1478;
 
-export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief, facing, lang, onTravel, onPull, onClose }: {
+/** A place the way the map writes it, to two decimals. */
+function coords(lat: number, lon: number) {
+  return `${northSouth(lat, 2)} · ${eastWest(lon, 2)}`;
+}
+
+export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief, facing, lang,
+  creatures = [], creatureNow = 0, onCreature, onTravel, onPull, onClose }: {
   regions: Record<string, number>;
   flags?: string[];
   rocks?: number;
@@ -26,6 +33,11 @@ export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief
   relief: Heights | null;
   facing: THREE.Vector3;
   lang: Lang;
+  /** What is living on the Moon, as the room last said. */
+  creatures?: readonly Creature[];
+  /** The server's clock when the map opened: every dot is worked out from it. */
+  creatureNow?: number;
+  onCreature?: (id: string) => void;
   onTravel?: (key: string) => void;
   onPull?: (key: string) => void;
   onClose: () => void;
@@ -35,6 +47,7 @@ export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief
   const sheet = useDragScroll<HTMLElement>();
   const list = useDragScroll<HTMLUListElement>();
   const flagList = useDragScroll<HTMLUListElement>();
+  const creatureList = useDragScroll<HTMLUListElement>();
   const [failed, setFailed] = useState(false);
   const text = miningTexts(lang);
   const named = earnedRegions(regions);
@@ -50,7 +63,7 @@ export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief
     if ((regions[key] ?? 0) >= REGION_NAME_COST) return regionName(key);
     const point = spherePartition().centreOf(key);
     const where = latLonOf(point.x, point.y ?? 0, point.z);
-    return `${northSouth(where.lat, 2)} · ${eastWest(where.lon, 2)}`;
+    return coords(where.lat, where.lon);
   };
 
   useEffect(() => {
@@ -59,16 +72,33 @@ export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief
     return () => { if (previous instanceof HTMLElement) previous.focus(); };
   }, []);
 
+  /**
+   * Where each creature stands, worked out once as the map opens.
+   *
+   * A still picture of a moment, which is what a map is: the dots are not
+   * redrawn while it is open, and the list reads the same places as the
+   * globe because both come from here.
+   */
+  const standing = useMemo(() => creatures
+    .filter(one => stageOf(one, creatureNow) !== "gone")
+    .map(one => {
+      const at = creatureAt(one, creatureNow);
+      return { one, at, where: latLonOf(at.x, at.y, at.z), kind: botTypeOf(one.botType) };
+    }), [creatures, creatureNow]);
+
   useEffect(() => {
     if (!host.current) return;
     let scene: MoonMapScene | undefined;
     // Built on the next frame, once the panel has a size to fill.
     const start = requestAnimationFrame(() => {
-      try { scene = new MoonMapScene(host.current!, relief, regions, facing); }
+      try {
+        scene = new MoonMapScene(host.current!, relief, regions, facing);
+        scene.setCreatures(standing.map(dot => ({ at: dot.at, colour: CORE_COLOURS[dot.kind] })));
+      }
       catch { setFailed(true); }
     });
     return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [regions, relief, facing]);
+  }, [regions, relief, facing, standing]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section ref={sheet} className="mineral-inventory moon-map drag-scroll" role="dialog" aria-modal="true" aria-labelledby="map-title"
@@ -91,6 +121,24 @@ export function MoonMap({ regions, flags = [], rocks = 0, country = null, relief
           <span>{regionName(key)}</span><small>{text.regionCount(count)}</small>
         </li>)}
       </ul>
+      <div className="moon-map-flags">
+        <div className="moon-map-tally">
+          <span>{text.creature.title}</span>
+          <span>{text.creature.count(standing.length)}</span>
+        </div>
+        {standing.length === 0 ? <p className="moon-map-note">{text.creature.none}</p>
+          : <ul ref={creatureList} className="moon-map-list drag-scroll">
+            {standing.map(dot => <li key={dot.one.id}>
+              <span className="moon-map-flag-name">
+                <span className="moon-map-dot" style={{ background: `#${CORE_COLOURS[dot.kind].toString(16).padStart(6, "0")}` }} />
+                {text.creature.names[dot.kind]}</span>
+              <span className="moon-map-flag-acts">
+                <small>{coords(dot.where.lat, dot.where.lon)}</small>
+                {onCreature && <button className="is-quiet" onClick={() => onCreature(dot.one.id)}>{text.creature.watch}</button>}
+              </span>
+            </li>)}
+          </ul>}
+      </div>
       {onTravel && <div className="moon-map-flags">
         <div className="moon-map-tally">
           <span>{text.mapFlags(flags.length, MOST_FLAGS)}</span>

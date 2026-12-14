@@ -54,6 +54,44 @@ export interface MiningTexts {
 
   locating: string;
   regionUnlock(have: number, cost: number): string;
+  /** The compass, and the four points written on its dial. */
+  compass: string;
+  compassPoints: { north: string; east: string; south: string; west: string };
+
+  /**
+   * The Moon's creatures: what each kind is called in the game, what the real
+   * crawler is called, and what it actually does.
+   *
+   * The two are kept apart on purpose. The reading a player opens says plainly
+   * which lines are measured - when the robot last called, how often it has -
+   * and which are the game's own invention, which is everything about energy
+   * and sleep.
+   */
+  creature: {
+    title: string;
+    none: string;
+    count(alive: number): string;
+    listPlace(coords: string): string;
+    born: string;
+    signal: string;
+    requests: string;
+    level: string;
+    energy: string;
+    stage: string;
+    place: string;
+    intro(name: string): string;
+    note: string;
+    verified: string;
+    claimed: string;
+    unknown: string;
+    close: string;
+    watch: string;
+    ago(millis: number): string;
+    names: Record<string, string>;
+    crawlers: Record<string, string>;
+    about: Record<string, string>;
+    stages: Record<string, string>;
+  };
 
   claimFailed: string;
   offline: string;
@@ -209,6 +247,65 @@ const KO: MiningTexts = {
 
   locating: "위치 확인 중",
   regionUnlock: (have, cost) => `지역 이름 해금 ${have}/${cost}`,
+  compass: "나침반 — 위쪽이 보고 있는 방향",
+  compassPoints: { north: "북", east: "동", south: "남", west: "서" },
+
+  creature: {
+    title: "달 생명체",
+    none: "아직 달에 생명체가 없어요. 인터넷 로봇이 이 사이트를 찾아오면 태어납니다.",
+    count: alive => `${alive}마리`,
+    listPlace: coords => coords,
+    born: "최초 발견",
+    signal: "마지막 인터넷 접근",
+    requests: "누적 요청",
+    level: "성장 레벨",
+    energy: "생체 에너지",
+    stage: "활동 상태",
+    place: "달 표면 좌표",
+    intro: name => `이 생명체는 ${name}이 이 웹사이트를 방문하면서 태어났습니다.`,
+    note: "마지막 인터넷 접근 시간과 요청 수는 실제 기록이고, 생체 에너지와 활동 상태는 연출입니다.",
+    verified: "확인된 크롤러",
+    claimed: "자칭 — 확인할 수단이 없어요",
+    unknown: "정체불명",
+    close: "닫기",
+    watch: "관측",
+    ago: millis => {
+      const seconds = Math.max(0, Math.round(millis / 1000));
+      if (seconds < 60) return "방금";
+      if (seconds < 3600) return `${Math.floor(seconds / 60)}분 전`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)}시간 전`;
+      return `${Math.floor(seconds / 86400)}일 전`;
+    },
+    names: {
+      googlebot: "구글의 정찰자",
+      bingbot: "빙의 기록자",
+      gptbot: "AI 지식 수집체",
+      claudebot: "AI 탐구 생명체",
+      other: "정체불명의 생명체",
+    },
+    crawlers: {
+      googlebot: "구글 검색 로봇",
+      bingbot: "빙 검색 로봇",
+      gptbot: "OpenAI의 GPTBot",
+      claudebot: "Anthropic의 ClaudeBot",
+      other: "이름을 밝히지 않은 로봇",
+    },
+    about: {
+      googlebot: "구글의 검색 로봇은 인터넷을 돌아다니며 검색에 필요한 정보를 모읍니다.",
+      bingbot: "마이크로소프트 빙의 검색 로봇입니다. 검색 결과에 쓸 페이지를 읽어 갑니다.",
+      gptbot: "OpenAI가 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
+      claudebot: "Anthropic이 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
+      other: "검색·수집·점검 등 알 수 없는 목적으로 돌아다니는 로봇입니다. 이름만으로는 누구인지 알 수 없어요.",
+    },
+    stages: {
+      lively: "활발한 활동",
+      calm: "일반 활동",
+      slow: "활동 둔화",
+      asleep: "휴면",
+      fossil: "화석",
+      gone: "소멸",
+    },
+  },
 
   claimFailed: "희귀 획득에 실패하였습니다",
   offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 희귀 이상 표본은 획득되지 않아요.",
@@ -369,6 +466,72 @@ const EN: MiningTexts = {
 
   locating: "Finding you…",
   regionUnlock: (have, cost) => `Region name ${have}/${cost}`,
+  compass: "Compass — up the screen is the way you face",
+  compassPoints: { north: "N", east: "E", south: "S", west: "W" },
+
+  creature: {
+    title: "Moon creatures",
+    none: "Nothing is living on the Moon yet. A creature is born when an internet robot reads this site.",
+    count: alive => `${alive} alive`,
+    listPlace: coords => coords,
+    born: "First found",
+    signal: "Last reached from the internet",
+    requests: "Requests in all",
+    level: "Level",
+    energy: "Living energy",
+    stage: "Activity",
+    place: "Where on the Moon",
+    intro: name => `This creature was born when ${name} read this website.`,
+    note: "The last visit and the number of requests are measured. The energy and the activity are the game's own.",
+    verified: "Confirmed crawler",
+    claimed: "Claimed — there is no way to check it",
+    unknown: "Unidentified",
+    close: "Close",
+    watch: "Observe",
+    ago: millis => {
+      const seconds = Math.max(0, Math.round(millis / 1000));
+      if (seconds < 60) return "just now";
+      if (seconds < 3600) {
+        const minutes = Math.floor(seconds / 60);
+        return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+      }
+      if (seconds < 86400) {
+        const hours = Math.floor(seconds / 3600);
+        return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+      }
+      const days = Math.floor(seconds / 86400);
+      return `${days} day${days === 1 ? "" : "s"} ago`;
+    },
+    names: {
+      googlebot: "Google's scout",
+      bingbot: "Bing's recorder",
+      gptbot: "AI knowledge gatherer",
+      claudebot: "AI seeker",
+      other: "Unidentified creature",
+    },
+    crawlers: {
+      googlebot: "Google's search robot",
+      bingbot: "Bing's search robot",
+      gptbot: "OpenAI's GPTBot",
+      claudebot: "Anthropic's ClaudeBot",
+      other: "A robot that did not say who it is",
+    },
+    about: {
+      googlebot: "Google's search robot walks the internet gathering what a search needs.",
+      bingbot: "Microsoft Bing's search robot. It reads pages for its search results.",
+      gptbot: "OpenAI's robot, gathering text for AI training. It can be turned away in robots.txt.",
+      claudebot: "Anthropic's robot, gathering text for AI training. It can be turned away in robots.txt.",
+      other: "A robot going about for reasons of its own - searching, collecting, checking. Its name alone does not say whose it is.",
+    },
+    stages: {
+      lively: "Lively",
+      calm: "About its business",
+      slow: "Slowing down",
+      asleep: "Dormant",
+      fossil: "A fossil",
+      gone: "Gone",
+    },
+  },
 
   claimFailed: "That rare specimen went to somebody else",
   offline: "The server is out of reach. Rare and above cannot be claimed until it answers again.",

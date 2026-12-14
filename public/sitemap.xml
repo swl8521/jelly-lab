@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One screen, one address. The shared jelly room and the lab are the same
+  document at /?shared=1 and /?lab=1, so listing them would be the same page
+  three times. No lastmod: a date written by hand here goes stale the first
+  time nobody remembers to change it.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://moon.yeoul.dev/</loc>
+  </url>
+</urlset>

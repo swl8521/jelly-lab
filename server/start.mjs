@@ -7,6 +7,7 @@ import { createSharedApi } from "./shared-api.mjs";
 import { createPlayers } from "./players.mjs";
 import { createRocks } from "./rocks.mjs";
 import { createNations } from "./nations.mjs";
+import { createCreatures } from "./creatures.mjs";
 import { readMoonGround } from "./moon-ground.mjs";
 import { SharedWorld, encodeSnapshot, roundGroundFrom, IDLE_MS } from "../dist-ssr/SharedWorld.js";
 
@@ -25,16 +26,20 @@ const players = createPlayers({ file: process.env.JELLY_PLAYERS ?? "data/players
 const rocks = createRocks({ file: process.env.JELLY_ROCKS ?? "data/rocks.json" });
 // 랭킹은 국가별이다. 나라의 점수는 사람이 떠나도 남아야 하므로 역시 data/에 둔다.
 const nations = createNations({ file: process.env.JELLY_NATIONS ?? "data/nations.json" });
+// The creatures are this server's own traffic, read as it is answered, so the
+// register is wired to the request hook below as well as to the API.
+const creatures = createCreatures({ file: process.env.JELLY_CREATURES ?? "data/creatures.json" });
 const api = createSharedApi(
   new SharedWorld({ ground: ground ?? undefined }),
-  { encodeSnapshot, abandonMs: IDLE_MS, players, rocks, nations },
+  { encodeSnapshot, abandonMs: IDLE_MS, players, rocks, nations, creatures },
 );
-const server = createStaticServer(root, api);
+const server = createStaticServer(root, api, request => creatures.note(request));
 server.on("close", () => {
   api.close();
   players.close();
   rocks.close();
   nations.close();
+  creatures.close();
 });
 // PM2가 멈출 때도 마지막 기록을 남긴다.
 for (const signal of ["SIGINT", "SIGTERM"]) {
@@ -42,6 +47,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     players.close();
     rocks.close();
     nations.close();
+    creatures.close();
     process.exit(0);
   });
 }

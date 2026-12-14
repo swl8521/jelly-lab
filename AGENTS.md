@@ -14,6 +14,7 @@
 | 구형 월드를 건드릴 때 | [구형 달](docs/SPHERE_MOON.md) |
 | 바닥 지도를 건드릴 때 | [달 지도](docs/MAP_MOON.md) |
 | 공유 월드·네트워크를 건드릴 때 | [멀티플레이 설계](docs/MULTIPLAYER_DESIGN.md) |
+| 봇 감지·인터넷 생명체를 건드릴 때 | [인터넷 생명체](docs/CREATURES.md) |
 | "왜 이렇게 되어 있지"를 찾을 때 | [2026-12 작업 기록](docs/HISTORY_2026-12.md), `git log` |
 
 ## 작업 원칙
