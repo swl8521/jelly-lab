@@ -40,9 +40,14 @@
 /* The compass: a dial that turns so its north stays on the Moon's north, and
    a fixed mark at the top for the way the view faces. The scene writes
    --mining-heading every frame it changes, so nothing here is re-rendered.
-   The letters are turned back by the same angle to stay upright. */
+   The letters are turned back by the same angle to stay upright; the needle
+   is not, because pointing is the whole of what it does. */
 .mining-compass { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; border: 1px solid #ffffff20; background: #14151ab3; color: #eee6e4; font-size: 10px; }
 .mining-compass-dial { position: absolute; inset: 0; transform: rotate(calc(-1 * var(--mining-heading, 0deg))); }
+/* 26 of the 58: the needle sits well inside the ring of letters. */
+.mining-compass-needle { position: absolute; top: 50%; left: 50%; width: 26px; height: 26px; margin: -13px; }
+.mining-compass-needle .is-north { fill: #ef5a4c; }
+.mining-compass-needle .is-south { fill: #bdb6bc; }
 .mining-compass-dial > span { position: absolute; top: 50%; left: 50%; width: 14px; line-height: 14px; margin: -7px; text-align: center; }
 .mining-compass-north { color: #ffb3a0; font-weight: 700; transform: translate(0, -21px) rotate(var(--mining-heading, 0deg)); }
 .mining-compass-east { color: #cfc8cd; transform: rotate(90deg) translate(0, -21px) rotate(-90deg) rotate(var(--mining-heading, 0deg)); }
@@ -56,7 +61,7 @@
 .mining-gain { position: absolute; top: 43%; left: 55%; pointer-events: none; color: #fff5e0; text-shadow: 0 2px 8px #000; font-size: 19px; animation: mining-gain .75s ease-out both; }
 @keyframes mining-gain { from { transform: translateY(10px); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mining-gain { animation-duration: .01s; } }
-@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 22px; right: 12px; max-width: calc(100% - 24px); } .mining-compass { width: 50px; height: 50px; font-size: 9px; } .mining-compass-north { transform: translate(0, -18px) rotate(var(--mining-heading, 0deg)); } .mining-compass-east { transform: rotate(90deg) translate(0, -18px) rotate(-90deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-south { transform: rotate(180deg) translate(0, -18px) rotate(-180deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-west { transform: rotate(270deg) translate(0, -18px) rotate(-270deg) rotate(var(--mining-heading, 0deg)); } .mining-location { gap: 7px; padding: 7px 11px; font-size: 10px; } .mining-location > span + span::before { margin-right: 7px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } .mining-balance strong { font-size: 28px; } }
+@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 22px; right: 12px; max-width: calc(100% - 24px); } .mining-compass { width: 50px; height: 50px; font-size: 9px; } .mining-compass-needle { width: 22px; height: 22px; margin: -11px; } .mining-compass-north { transform: translate(0, -18px) rotate(var(--mining-heading, 0deg)); } .mining-compass-east { transform: rotate(90deg) translate(0, -18px) rotate(-90deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-south { transform: rotate(180deg) translate(0, -18px) rotate(-180deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-west { transform: rotate(270deg) translate(0, -18px) rotate(-270deg) rotate(var(--mining-heading, 0deg)); } .mining-location { gap: 7px; padding: 7px 11px; font-size: 10px; } .mining-location > span + span::before { margin-right: 7px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } .mining-balance strong { font-size: 28px; } }
 @media (max-width: 650px) {
   .mining-help-desktop { display: none; }
   .mining-help-mobile { display: flex; }

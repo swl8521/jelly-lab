@@ -479,6 +479,14 @@ export default function MiningViewer() {
     <div className="mining-corner">
       <div className="mining-compass" role="img" aria-label={text.compass}>
         <div className="mining-compass-dial" ref={compass}>
+          {/* The needle turns with the dial, so the red half points at true
+              north. Two triangles meeting at the middle: the shape a compass
+              needle has, rather than an arrow, because both ends mean
+              something. */}
+          <svg className="mining-compass-needle" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path className="is-north" d="M12 3 L16.2 12 L7.8 12 Z" />
+            <path className="is-south" d="M12 21 L16.2 12 L7.8 12 Z" />
+          </svg>
           <span className="mining-compass-north">{text.compassPoints.north}</span>
           <span className="mining-compass-east">{text.compassPoints.east}</span>
           <span className="mining-compass-south">{text.compassPoints.south}</span>
