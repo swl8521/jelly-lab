@@ -7,38 +7,18 @@ import { regionOf } from "./miningRegions";
 import { eventSpecimenOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
-/** Hold mining, level by level: a shorter press for a steeper price. */
+
 /**
- * How long one press takes, by level.
+ * How long one press takes, and how many break a rock.
  *
- * Five presses break a rock, so these are 5.0s down to 3.0s a rock
- * (2026-12-14 사용자 기획: 채집 간격 3~5초). The ladder used to run 7.5s to
- * 2.5s; it was shortened at the top and lengthened at the bottom because
- * what a rock is worth is no longer known when it is taken - it goes into
- * the analysis queue, and a queue five rocks wide is not helped by mining
- * them twice as fast.
+ * Fixed (2026-12-14 사용자 기획). There used to be a ladder of five shorter
+ * presses and a range upgrade that drained twenty rocks at a time; both are
+ * gone. A rock is mined **one at a time, in three clicks**, because a rock
+ * is now a sample that costs a slot in the analysis queue - mining faster
+ * only fills the store sooner. What a player buys is the lab.
  */
-export const HOLD_TIERS = [
-  { cost: 25, duration: 1000 },
-  { cost: 50, duration: 900 },
-  { cost: 100, duration: 800 },
-  { cost: 250, duration: 700 },
-  { cost: 500, duration: 600 },
-] as const;
-/**
- * Range mining, level by level: how many rocks one press drains, and how far it
- * reaches for them. Rocks lie about 0.6 to a square unit, so a radius that only
- * grew with the count would leave the later levels pressing the same nine rocks:
- * the reach goes as the square root of the count, keeping level one as it was.
- */
-export const AREA_TIERS = [
-  { cost: 50, limit: 5, radius: 2.2 },
-  { cost: 100, limit: 7, radius: 2.6 },
-  { cost: 300, limit: 10, radius: 3.1 },
-  { cost: 600, limit: 15, radius: 3.8 },
-  { cost: 1200, limit: 20, radius: 4.4 },
-] as const;
-export const AREA_RADIUS = AREA_TIERS[0].radius;
+export const PRESS_MS = 1_300;
+
 /** The grades above material. A common rock is one rock; these pay more. */
 export const PRIZED = ["rare", "hero", "legendary"] as const;
 export type Prized = typeof PRIZED[number];
@@ -69,29 +49,6 @@ export const PRIZE_ROCKS: Record<Prized, number> = { rare: 10, hero: 50, legenda
 export const SCORE_VALUE: Record<RockRarity, number> = { common: 0, rare: 1, hero: 5, legendary: 100 };
 
 /**
- * What plain rocks can be spent on once both ladders are bought.
- *
- * Measured 2026-12-12: the two ladders cost 3,175 rocks in all, and the 21
- * cells a player reaches hold 2,814 plain rocks that all grow back every two
- * hours. So within an afternoon the upgrades are finished and 94.5% of what
- * the Moon gives has nowhere to go. These are where it goes.
- *
- * - boost: a press takes half as long, past the top of the hold ladder.
- * - auto: a click goes on pressing by itself, so a long sitting at one patch
- *   is not a finger held down. It carries the hold, so it needs one bought.
- * - refill: this region's plain rocks stand up again now. Rare and above are
- *   the room's business and are not touched.
- * - flag: a mark on the moon map. It buys nothing at all.
- */
-export const ITEMS = {
-  boost: { cost: 1_000, lasts: 5 * 60_000 },
-  auto: { cost: 1_000, lasts: 5 * 60_000 },
-  refill: { cost: 1_500 },
-  flag: { cost: 2_000 },
-} as const;
-export type ItemName = keyof typeof ITEMS;
-
-/**
  * The analysis lab, level by level (2026-12-14 사용자 기획).
  *
  * Two ladders, bought separately: how many samples can be under analysis at
@@ -119,14 +76,18 @@ export const LAB_SPEED_TIERS = [
   { cost: 3_500, speed: 0.4 },
 ] as const;
 
-/** How many samples this save's lab runs at once. */
+/** How many samples this save's lab runs at once, the catalog's row in. */
 export function labSlots(save: MiningSave): number {
-  return save.labSlots > 0 ? LAB_SLOT_TIERS[save.labSlots - 1].slots : LAB_BASE_SLOTS;
+  const bought = save.labSlots > 0 ? LAB_SLOT_TIERS[save.labSlots - 1].slots : LAB_BASE_SLOTS;
+  return bought + setSlots(save);
 }
 
 /** How long an analysis takes here, as a share of the plain time. */
 export function labSpeed(save: MiningSave): number {
-  return save.labSpeed > 0 ? LAB_SPEED_TIERS[save.labSpeed - 1].speed : 1;
+  const bought = save.labSpeed > 0 ? LAB_SPEED_TIERS[save.labSpeed - 1].speed : 1;
+  // Never below the floor the server itself allows, or the page would draw
+  // a bar the register will not run.
+  return Math.max(0.4, Number((bought * setSpeed(save)).toFixed(3)));
 }
 
 export function buyLabSlots(save: MiningSave): MiningSave {
@@ -141,18 +102,6 @@ export function buyLabSpeed(save: MiningSave): MiningSave {
     : { ...save, rocks: save.rocks - next.cost, labSpeed: save.labSpeed + 1 };
 }
 
-/** As many flags as a save keeps. A map of five hundred dots says nothing. */
-export const MOST_FLAGS = 50;
-
-/**
- * What one jump to a planted flag costs, in plain rocks.
- *
- * A flag on the map was only a mark until now. Travel is what it is for, and
- * a price is what keeps it from flattening the Moon: walking is still free,
- * and the flag buys back a place already worked for.
- */
-export const TRAVEL_COST = 300;
-export const AREA_LIMIT_MAX = AREA_TIERS[AREA_TIERS.length - 1].limit;
 /**
  * How long a mined rock stays gone before it grows back, by grade.
  *
@@ -172,9 +121,9 @@ export function regrowMs(rarity: RockRarity = "common"): number { return REGROW_
 /** A rock taken out of the ground, and when the ground has it again. */
 export interface TakenRock { id: string; until: number }
 
-/** Upgrade levels, not flags: 0 is locked, 1 the first tier bought. */
+/** What one browser's mining looks like on disk. */
 export interface MiningSave {
-  rocks: number; lifetime: number; hold: number; area: number;
+  rocks: number; lifetime: number;
   collection: RockCollection;
   /** What is gone right now. It empties itself as the ground fills in. */
   harvested: TakenRock[];
@@ -183,11 +132,6 @@ export interface MiningSave {
    * they cannot ride on `harvested` any more - that list now forgets.
    */
   regions: Record<string, number>;
-  /** When the boost and the auto press run out. In the past means off. */
-  boostUntil: number;
-  autoUntil: number;
-  /** The regions this browser has planted a flag on, newest last. */
-  flags: string[];
   /**
    * Where the view was standing, in degrees. Null for a save that has never
    * said, which starts at the Apollo 11 site as every save used to.
@@ -209,88 +153,6 @@ export function stand(save: MiningSave, lat: number, lon: number): MiningSave {
 }
 
 
-
-/** Whether a click goes on pressing by itself right now. */
-export function autoPressing(save: MiningSave, now = Date.now()): boolean {
-  return save.autoUntil > now;
-}
-
-/** Whether a press is running at double speed right now. */
-export function boosting(save: MiningSave, now = Date.now()): boolean {
-  return save.boostUntil > now;
-}
-
-/** How long a press takes, boost and all. Never quicker than a quarter second. */
-export function pressDuration(save: MiningSave, now = Date.now()): number {
-  // A whole hero row takes a tenth off the press, and the legendary row
-  // another tenth, before the boost halves it. The legendary row used to pay
-  // in a glow on the prized rocks; with the grades hidden until the analysis
-  // says otherwise (2026-12-14 사용자 기획) that reward would have been the
-  // one thing on screen giving the answer away, so it pays in time instead.
-  let plain = holdDuration(save.hold);
-  if (wholeGrade(save, "hero")) plain = Math.round(plain * 0.9);
-  if (wholeGrade(save, "legendary")) plain = Math.round(plain * 0.9);
-  return boosting(save, now) ? Math.max(250, Math.round(plain / 2)) : plain;
-}
-
-/**
- * Buys the timed item.
- *
- * Buying again while it is lit adds to the end rather than throwing the rest
- * away, so somebody who buys two in a row gets what they paid for.
- */
-export function buyTimed(save: MiningSave, name: "boost" | "auto", now = Date.now()): MiningSave {
-  const item = ITEMS[name];
-  if (save.rocks < item.cost) return save;
-  const field = name === "boost" ? "boostUntil" : "autoUntil";
-  const from = Math.max(now, save[field]);
-  return { ...save, rocks: save.rocks - item.cost, [field]: from + item.lasts };
-}
-
-/**
- * This region's plain rocks stand up again, now.
- *
- * Only the common ones: rare and above belong to the room, and the server
- * would simply say no - letting the page hide them again would be a lie.
- */
-export function refillRegion(save: MiningSave, key: string, now = Date.now()): MiningSave {
-  if (save.rocks < ITEMS.refill.cost || !/^\d+:\d+$/.test(key)) return save;
-  const kept = save.harvested.filter(taken =>
-    taken.until <= now || regionOf(taken.id) !== key || isShared(taken.id));
-  if (kept.length === save.harvested.length) return save;
-  return { ...save, rocks: save.rocks - ITEMS.refill.cost, harvested: kept };
-}
-
-/**
- * Pays for a jump to one of the planted flags.
- *
- * The same save back when there is no flag there or the rocks are short, so
- * the caller can tell "nothing happened" without a second check.
- */
-export function travelTo(save: MiningSave, key: string): MiningSave {
-  if (!save.flags.includes(key)) return save;
-  if (save.rocks < TRAVEL_COST) return save;
-  return { ...save, rocks: save.rocks - TRAVEL_COST };
-}
-
-/** Plants a flag on a region, once. */
-export function plantFlag(save: MiningSave, key: string): MiningSave {
-  if (save.rocks < ITEMS.flag.cost || !/^\d+:\d+$/.test(key)) return save;
-  if (save.flags.includes(key) || save.flags.length >= MOST_FLAGS) return save;
-  return { ...save, rocks: save.rocks - ITEMS.flag.cost, flags: [...save.flags, key] };
-}
-
-/**
- * Takes a flag down. Nothing comes back for it.
- *
- * Fifty is the most one can stand, so a flag planted by mistake would block
- * the fiftieth good one for ever without this. The rocks are spent, as they
- * are on anything else already used.
- */
-export function pullFlag(save: MiningSave, key: string): MiningSave {
-  if (!save.flags.includes(key)) return save;
-  return { ...save, flags: save.flags.filter(one => one !== key) };
-}
 
 /** The rocks still out of the ground: everything that has not grown back yet. */
 export function goneRocks(save: MiningSave, now: number): Set<string> {
@@ -324,10 +186,15 @@ export function rockCycle(now: number): string {
  * specimen stays found, so they are never lost. One per grade, each paying in
  * a different coin so no single one decides the game:
  *
- * - common: one more rock to a press, on top of the area upgrade
- * - rare: one more shard from every prized rock
- * - hero: presses are a tenth shorter
- * - legendary: the rare rocks and above glow hard, with nothing to pay
+ * - common: one more analysis slot
+ * - rare: a tenth more rocks from every prized find
+ * - hero: analyses are a tenth shorter
+ * - legendary: a tenth shorter again
+ *
+ * All but one of these used to pay in mining - a wider press, a shorter
+ * press, a glow on the prized rocks. Mining has nothing left to upgrade
+ * (2026-12-14 사용자 기획) and the grades are no longer visible in the
+ * ground, so the rewards moved to the lab, where the game now is.
  *
  * The legendary row is a dream rather than a plan - the whole Moon holds
  * seventeen legendary rocks, of four kinds between them.
@@ -335,26 +202,20 @@ export function rockCycle(now: number): string {
 export function wholeGrade(save: MiningSave, rarity: RockRarity): boolean {
   return wholeGrades(save.collection).includes(rarity);
 }
-/** How many rocks the catalog adds to a press: one, once the common row is whole. */
-export function setReach(save: MiningSave): number {
+/** How many slots the catalog adds: one, once the common row is whole. */
+export function setSlots(save: MiningSave): number {
   return wholeGrade(save, "common") ? 1 : 0;
+}
+/** What the catalog takes off an analysis: a tenth a row, hero and legendary. */
+export function setSpeed(save: MiningSave): number {
+  let share = 1;
+  if (wholeGrade(save, "hero")) share *= 0.9;
+  if (wholeGrade(save, "legendary")) share *= 0.9;
+  return share;
 }
 /** What a prized rock pays over its grade once the rare row is whole: a tenth. */
 export function setPrize(save: MiningSave): number {
   return wholeGrade(save, "rare") ? 0.1 : 0;
-}
-
-/** How long one rock takes to mine by holding; 0 while the upgrade is locked. */
-export function holdDuration(level: number): number {
-  return level >= 1 ? HOLD_TIERS[Math.min(level, HOLD_TIERS.length) - 1].duration : 0;
-}
-/** How many rocks one press drains: just the one until the upgrade is bought. */
-export function areaLimit(level: number): number {
-  return level >= 1 ? AREA_TIERS[Math.min(level, AREA_TIERS.length) - 1].limit : 1;
-}
-/** How far around the clicked rock a press reaches, in world units. */
-export function areaRadius(level: number): number {
-  return level >= 1 ? AREA_TIERS[Math.min(level, AREA_TIERS.length) - 1].radius : AREA_RADIUS;
 }
 
 /** A stored level, or null for a save we should not trust. A legacy save holds a flag. */
@@ -384,9 +245,8 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
 
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
-  const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, collection: {},
-    harvested: [], regions: {}, boostUntil: 0, autoUntil: 0, flags: [], stood: null,
-    labSlots: 0, labSpeed: 0 };
+  const fresh = { rocks: initial, lifetime: initial, collection: {},
+    harvested: [], regions: {}, stood: null, labSlots: 0, labSpeed: 0 };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -397,9 +257,6 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     // whole, and one trade's worth of rocks was enough to do it. Nothing a
     // player did is worth that: the count is lifted to meet the rocks.
     const lifetime = Math.max(value.lifetime, value.rocks);
-    const hold = levelOf(value.hold, HOLD_TIERS.length, null);
-    const area = levelOf(value.area, AREA_TIERS.length, 0);
-    if (hold === null || area === null) return fresh;
     // A save from before rocks grew back holds plain ids: its ground has had
     // long enough to fill in, and what those rocks earned is in `regions`.
     const legacyIds = value.harvested.filter((id: unknown) => typeof id === "string") as string[];
@@ -414,22 +271,19 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
       }))
       .filter(taken => Number.isFinite(taken.until));
     const regions = readRegions(value.regions, legacyIds);
-    // A save from before the items has no timers and no flags.
-    const when = (raw: unknown) => Number.isFinite(raw) && (raw as number) > 0 ? raw as number : 0;
-    const flags = (Array.isArray(value.flags) ? value.flags : [])
-      .filter((key: unknown): key is string => typeof key === "string" && /^\d+:\d+$/.test(key))
-      .slice(0, MOST_FLAGS);
     const spot = value.stood;
     const stood = spot && Number.isFinite(spot.lat) && Number.isFinite(spot.lon)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
       ? { lat: spot.lat as number, lon: spot.lon as number } : null;
     // A save from before the lab has neither ladder, which reads as level 0:
     // five slots at the plain speed, exactly as a new lab.
-    const labSlots = levelOf(value.labSlots, LAB_SLOT_TIERS.length, 0) ?? 0;
-    const labSpeed = levelOf(value.labSpeed, LAB_SPEED_TIERS.length, 0) ?? 0;
-    return { rocks: value.rocks, lifetime, hold, area, collection: readRockCollection(value.collection),
-      harvested, regions, boostUntil: when(value.boostUntil), autoUntil: when(value.autoUntil), flags, stood,
-      labSlots, labSpeed };
+    const labSlots = levelOf(value.labSlots, LAB_SLOT_TIERS.length, 0);
+    const labSpeed = levelOf(value.labSpeed, LAB_SPEED_TIERS.length, 0);
+    if (labSlots === null || labSpeed === null) return fresh;
+    // A save from before 2026-12-14 holds mining upgrades, item timers and
+    // flags. None of those exist any more; what it mined and found is kept.
+    return { rocks: value.rocks, lifetime, collection: readRockCollection(value.collection),
+      harvested, regions, stood, labSlots, labSpeed };
   } catch { return fresh; }
 }
 
@@ -521,29 +375,9 @@ export function collectAnalyses(save: MiningSave,
   // `lifetime` counts every rock the Moon has paid, prizes included.
   return { ...save, rocks: save.rocks + paid, lifetime: save.lifetime + paid, collection };
 }
-export function buyArea(save: MiningSave): MiningSave {
-  const next = AREA_TIERS[save.area];
-  return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, area: save.area + 1 };
-}
-
 /** How far apart two rocks stand, in world units. */
 export function siteGap(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * MOON_SPHERE_RADIUS;
-}
-
-/** The rocks one press drains at this level: the clicked one, then its nearest neighbours. */
-export function harvestTargets(level: number, centre: ReturnType<typeof rockSites>[number],
-  sites: ReturnType<typeof rockSites>, extra = 0) {
-  const limit = areaLimit(level) + extra;
-  if (limit <= 1) return [centre];
-  const reach = areaRadius(level);
-  const distance = (site: typeof centre) => siteGap(site.direction, centre.direction);
-  return [centre, ...sites.filter(site => site.id !== centre.id && distance(site) <= reach)
-    .sort((a, b) => distance(a) - distance(b)).slice(0, limit - 1)];
-}
-export function buyHold(save: MiningSave): MiningSave {
-  const next = HOLD_TIERS[save.hold];
-  return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, hold: save.hold + 1 };
 }
 
 function fnv(text: string): number {

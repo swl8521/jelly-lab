@@ -1,5 +1,5 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
-import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
+import { latLonOf, towards } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { UNSEEN_COLOR, UNSEEN_SHAPE } from "../shared/rockCatalog";
 import * as THREE from "three";
@@ -11,9 +11,7 @@ import { headingAt } from "./compass";
 import { CreatureLayer } from "./CreatureLayer";
 import { type Creature } from "../shared/creatures";
 import { spherePartition } from "../shared/partition";
-import { flagUrl } from "../shared/countries";
-import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShared, siteGap, setReach,
-  AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
+import { rockSites, goneRocks, isShared, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
@@ -51,37 +49,13 @@ function pill(width: number, height: number) {
   return new THREE.ShapeGeometry(shape, 10);
 }
 /**
- * The country's flag on a small canvas, for the cloth of a pole.
+ * How many health bars can be on screen at once.
  *
- * The real drawing is an SVG the page fetches, so the two letters of the code
- * are painted first and the drawing replaces them once it has arrived. A code
- * the flag set does not carry keeps the letters.
+ * One rock is mined at a time (2026-12-14 사용자 기획), but a bar lingers a
+ * moment after its rock goes, so a quick hand has two or three up.
  */
-function flagTexture(code: string): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256; canvas.height = 192;
-  const paint = canvas.getContext("2d")!;
-  paint.fillStyle = "#f4f7fb";
-  paint.fillRect(0, 0, canvas.width, canvas.height);
-  paint.textAlign = "center";
-  paint.textBaseline = "middle";
-  paint.font = "bold 96px system-ui, sans-serif";
-  paint.fillStyle = "#2b2f3a";
-  paint.fillText(code.toUpperCase(), canvas.width / 2, canvas.height / 2 + 2);
-  const face = new THREE.CanvasTexture(canvas);
-  face.colorSpace = THREE.SRGBColorSpace;
-  const source = flagUrl(code);
-  if (source && typeof Image !== "undefined") {
-    const drawing = new Image();
-    drawing.onload = () => {
-      paint.clearRect(0, 0, canvas.width, canvas.height);
-      paint.drawImage(drawing, 0, 0, canvas.width, canvas.height);
-      face.needsUpdate = true;
-    };
-    drawing.src = source;
-  }
-  return face;
-}
+const HP_BARS = 3;
+
 /** The bar's colour while the rock is whole, and as it gives way. */
 const HP_FULL = new THREE.Color(0xf2dcc0);
 const HP_LOW = new THREE.Color(0xef8f72);
@@ -129,22 +103,6 @@ export class MiningScene {
   /** anchor: where a held press started, so it keeps to that patch of ground. */
   private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
     target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
-  /**
-   * Whether a click goes on pressing after the finger leaves.
-   *
-   * The auto item: a click on a rock stays pressed until the next click. It
-   * carries the hold rather than replacing it, so a press still takes what
-   * the hold ladder says, and a save with no hold bought gets nothing from
-   * it - which is why the panel locks the button until the ladder is open.
-   */
-  private autoHold = false;
-  /**
-   * The rock the auto item is working on, kept apart from any press.
-   *
-   * It has to be its own thing: turning the view is a press on bare ground,
-   * and if the mining lived in `press` that drag would stop it.
-   */
-  private auto: { site: ReturnType<typeof rockSites>[number]; tickAt: number } | null = null;
   private health = new MiningHealth();
   /** When each rock last threw chips, so a held press sprays at a steady rate. */
   private chipAt = new Map<string, number>();
@@ -189,26 +147,6 @@ export class MiningScene {
    * only if the answer is no.
    */
   private pending = new Set<string>();
-  /**
-   * The flags this browser has planted, as poles on the ground.
-   *
-   * The map has them too, but a flag is meant to be seen from where you are
-   * standing: it marks the region you came back for. Only the ones near the
-   * view are built - a pole on the far side of the Moon is not a landmark.
-   */
-  private flagGroup = new THREE.Group();
-  private flagShape = {
-    pole: new THREE.CylinderGeometry(0.05, 0.05, 3, 6),
-    cloth: new THREE.BoxGeometry(0.9, 0.5, 0.04),
-  };
-  private flagPaint = {
-    pole: new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: .7 }),
-    cloth: new THREE.MeshBasicMaterial({ color: 0x55c8ff }),
-  };
-  /** The country's flag, drawn once onto a canvas and worn by every pole. */
-  private flagFace: THREE.CanvasTexture | null = null;
-  private flagCountry: string | null = null;
-
   private getSave: () => MiningSave;
   private collect: (ids: string[]) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
@@ -222,7 +160,7 @@ export class MiningScene {
     this.scene.background = new THREE.Color(0x080a10);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.scene.add(this.ground.group, this.flagGroup, this.creatures.group, new THREE.AmbientLight(0xffffff, 2));
+    this.scene.add(this.ground.group, this.creatures.group, new THREE.AmbientLight(0xffffff, 2));
     const sun = new THREE.DirectionalLight(0xfff4df, 3);
     sun.position.set(60, 150, 100); this.scene.add(sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -267,7 +205,7 @@ export class MiningScene {
     this.chipMesh.frustumCulled = false;
     this.chipMesh.count = 0;
     this.scene.add(this.chipMesh);
-    for (let bar = 0; bar < AREA_LIMIT_MAX; bar++) {
+    for (let bar = 0; bar < HP_BARS; bar++) {
       const group = new THREE.Group();
       // A material each, so one bar can fade out while the others stay.
       const paint = {
@@ -308,13 +246,6 @@ export class MiningScene {
 
   /** Draws the Moon again: the ground fills in as rocks grow back. */
   refresh() { this.rebuild(); }
-
-  /** Turns the auto press on or off; turning it off drops the rock it holds. */
-  setAutoHold(on: boolean) {
-    if (on === this.autoHold) return;
-    this.autoHold = on;
-    if (!on) this.auto = null;
-  }
 
   /**
    * Stands the view somewhere else on the ball: the jump a flag pays for.
@@ -401,7 +332,6 @@ export class MiningScene {
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
       !harvested.has(site.id) && !this.taken.has(site.id) && !this.pending.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
-    this.standFlags(focus, partition);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {
@@ -430,46 +360,6 @@ export class MiningScene {
       this.ground.setNameFilter(place => visible.has(place.name), visible.has(currentName) ? currentName : null);
     }
     this.report(key, this.sites.length, latLonOf(focus.x, focus.y, focus.z));
-  }
-
-  /**
-   * Whose flag the poles fly.
-   *
-   * The country is the player's own choice, and a pole with their flag on it
-   * says "mine" at a glance. The drawing arrives a moment after the pole does
-   * - the cloth wears the code's two letters until then, and keeps them for a
-   * country the flag set has no picture for.
-   */
-  setCountry(code: string | null) {
-    if (code === this.flagCountry) return;
-    this.flagCountry = code;
-    this.flagFace?.dispose();
-    this.flagFace = code ? flagTexture(code) : null;
-    this.flagPaint.cloth.map = this.flagFace;
-    this.flagPaint.cloth.color.set(this.flagFace ? 0xffffff : 0x55c8ff);
-    this.flagPaint.cloth.needsUpdate = true;
-  }
-
-  /** Stands a pole on every flagged region near the view, and clears the rest. */
-  private standFlags(focus: THREE.Vector3, partition: ReturnType<typeof spherePartition>) {
-    this.flagGroup.clear();
-    const up = new THREE.Vector3(0, 1, 0);
-    for (const key of this.getSave().flags) {
-      let centre;
-      try { centre = partition.centreOf(key); } catch { continue; }
-      const out = new THREE.Vector3(centre.x, centre.y ?? 0, centre.z).normalize();
-      // Far enough away to be out of sight: 60 units is 600 km of ground.
-      if (out.distanceTo(focus) * MOON_SPHERE_RADIUS > 60) continue;
-      const pole = new THREE.Mesh(this.flagShape.pole, this.flagPaint.pole);
-      pole.position.y = 1.5;
-      const cloth = new THREE.Mesh(this.flagShape.cloth, this.flagPaint.cloth);
-      cloth.position.set(0.47, 2.7, 0);
-      const stand = new THREE.Group();
-      stand.add(pole, cloth);
-      stand.position.copy(out).multiplyScalar(this.ground.radiusAt(out.x, out.y, out.z));
-      stand.quaternion.setFromUnitVectors(up, out);
-      this.flagGroup.add(stand);
-    }
   }
 
   private hit(x: number, y: number) {
@@ -505,21 +395,14 @@ export class MiningScene {
   }
 
   /**
-   * Drains a rock, and its neighbours when range mining reaches them.
+   * Drains one rock.
    *
-   * Taking the rock rather than a place on the screen is what lets the auto
-   * press hold on to it while the view turns under it.
+   * One, always: the range upgrade is gone (2026-12-14 사용자 기획). A rock
+   * costs a slot in the analysis queue now, so taking twenty at a press
+   * would only fill the store - and the queue is what the game is about.
    */
-  private damageSite(site: ReturnType<typeof rockSites>[number], amount: number, auto = false) {
-    const save = this.getSave();
-    const press = this.press;
-    // A held press keeps to the patch it started on. Once those rocks are gone the ray
-    // falls through to whatever stands behind them, which can be a cluster far away.
-    if (press?.held && !auto) {
-      if (press.anchor && siteGap(press.anchor, site.direction) > areaRadius(save.area)) return false;
-      press.anchor ??= site.direction;
-    }
-    const targets = harvestTargets(save.area, site, this.sites, setReach(save));
+  private damageSite(site: ReturnType<typeof rockSites>[number], amount: number) {
+    const targets = [site];
     const now = performance.now();
     const depleted: typeof targets = [];
     for (const target of targets) {
@@ -640,13 +523,8 @@ export class MiningScene {
     }
     const target = this.hit(event.clientX, event.clientY);
     const now = performance.now();
-    // With the auto item lit a press on a rock is a hold from the first
-    // moment: no quarter second of waiting to tell a click from a hold, so
-    // moving to another rock does not stop the mining for a breath.
-    const auto = this.autoHold && target !== null && !!pressDuration(this.getSave(), Date.now());
-    if (auto && target) this.auto = { site: target, tickAt: now };
     this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
-      at: now, tickAt: now, held: auto, target: target?.id ?? null, anchor: target?.direction ?? null };
+      at: now, tickAt: now, held: false, target: target?.id ?? null, anchor: target?.direction ?? null };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
@@ -660,8 +538,6 @@ export class MiningScene {
     }
     if (press.id !== event.pointerId) return;
     const dx = event.clientX - press.x, dy = event.clientY - press.y;
-    // Aiming somewhere else takes the hold with it: the next rock hit becomes the anchor.
-    if (press.mining && Math.hypot(dx, dy) > 4) press.anchor = null;
     if (!press.mining) {
       const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
       const screenUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
@@ -680,39 +556,14 @@ export class MiningScene {
   private up(event: PointerEvent) {
     const press = this.press;
     if (press?.id !== event.pointerId) return;
-    if (!this.blocked && press.mining && !press.held && this.hit(event.clientX, event.clientY)?.id === press.target) {
+    // A rock is mined by clicking it, three times, and in no other way: the
+    // held press and the auto item are gone (2026-12-14 사용자 기획).
+    if (!this.blocked && press.mining && this.hit(event.clientX, event.clientY)?.id === press.target) {
       this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
     }
-    // Letting go ends the press, never the auto item's own mining: that one
-    // goes on until its clock runs out, the switch turns it off, or the rock
-    // it was set on breaks.
     this.cancel();
   }
   private cancel() { this.press = null; }
-
-  private tickHarvest(now: number) {
-    const duration = pressDuration(this.getSave(), Date.now());
-    if (this.blocked || !duration) return;
-    const auto = this.auto;
-    if (auto) {
-      // The item works the rock itself, not a point on the screen, so the
-      // cursor may move and the view may turn without taking it off the rock.
-      // It does not wander to another one: when this rock breaks, it stops.
-      const standing = this.sites.find(site => site.id === auto.site.id);
-      if (!standing) { this.auto = null; return; }
-      const elapsed = Math.min(100, Math.max(0, now - auto.tickAt));
-      auto.site = standing; auto.tickAt = now;
-      this.damageSite(standing, elapsed / duration, true);
-      return;
-    }
-    const press = this.press;
-    if (!press?.mining) return;
-    // A press waits long enough to know it is not a click.
-    if (now - press.at < 250) return;
-    const elapsed = press.held ? Math.min(100, Math.max(0, now - press.tickAt)) : Math.min(300, now - press.at);
-    press.held = true; press.tickAt = now;
-    this.damageAt(press.x, press.y, elapsed / duration);
-  }
 
   private updateHP(now: number) {
     const elapsed = Math.min(100, Math.max(0, now - this.lastFrame)); this.lastFrame = now;
@@ -777,7 +628,6 @@ export class MiningScene {
         this.creatures.draw(focus, this.creatureClock(), performance.now(),
           (x, y, z) => this.ground.radiusAt(x, y, z));
       }
-      this.tickHarvest(performance.now());
       this.updateChips(performance.now());
       this.updateHP(performance.now());
       this.shineTime.value = performance.now() / 1000;
@@ -791,11 +641,7 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
-    this.flagGroup.clear();
     this.creatures.dispose();
-    this.flagShape.pole.dispose(); this.flagShape.cloth.dispose();
-    this.flagPaint.pole.dispose(); this.flagPaint.cloth.dispose();
-    this.flagFace?.dispose();
     this.hpShape.back.dispose(); this.hpShape.fill.dispose();
     this.hpPaint.back.dispose();
     this.hpBars.forEach(bar => { bar.paint.back.dispose(); bar.paint.fill.dispose(); });

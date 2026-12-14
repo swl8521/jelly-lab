@@ -20,22 +20,8 @@ export interface MiningTexts {
   pieces: string;
   gatheredSoFar(count: number): string;
 
-  holdTitle: string;
-  /** "연속 채집 (Lv.5)": the level reads as part of the name, not a line above it. */
+  /** "분석 슬롯 (Lv.5)": the level reads as part of the name, not a line above it. */
   levelTitle(title: string, level: number): string;
-  holdTop(seconds: number): string;
-  holdShorten(cost: number, seconds: number): string;
-  holdBuy(cost: number): string;
-  holdReady: string;
-  holdFirstHint: string;
-
-  areaTitle: string;
-  areaTop(limit: number): string;
-  areaRaise(cost: number, limit: number): string;
-  areaBuy(cost: number): string;
-  areaReady: string;
-  areaFirstHint: string;
-
   shortfall(missing: number): string;
 
 
@@ -204,16 +190,8 @@ export interface MiningTexts {
   setReward(rarity: string): string;
   setWhole: string;
   setLeft(missing: number): string;
-  mapPull: string;
-  itemsReady(count: number): string;
   tabMine: string;
   tabMore: string;
-  mapFlags(count: number, most: number): string;
-  mapFlagsNote(cost: number): string;
-  mapTravel: string;
-  mapTravelShort(missing: number): string;
-  mapNoFlags: string;
-  mapHere: string;
   regionCount(count: number): string;
 
   countryEyebrow: string;
@@ -250,11 +228,6 @@ export interface MiningTexts {
   seasonWinner(country: string, score: number): string;
 
   itemCost(cost: number): string;
-  boost: string;
-  auto: string;
-  refill: string;
-  flag: string;
-  nothingToRefill: string;
 
   legendaryFound(what: string): string;
   legendaryScore(points: number): string;
@@ -279,21 +252,7 @@ const KO: MiningTexts = {
   pieces: "개",
   gatheredSoFar: count => `지금까지 ${ko(count)}개 수집`,
 
-  holdTitle: "연속 채집",
   levelTitle: (title, level) => `${title} (Lv.${level})`,
-  holdTop: seconds => `최고 단계 · ${seconds}초`,
-  holdShorten: (cost, seconds) => `돌멩이 ${ko(cost)}개로 ${seconds}초로 단축`,
-  holdBuy: cost => `돌멩이 ${ko(cost)}개로 업그레이드`,
-  holdReady: "바로 올릴 수 있어요.",
-  holdFirstHint: "준비됐어요. 연속 채집을 시작해 보세요.",
-
-  areaTitle: "범위 채집",
-  areaTop: limit => `최고 단계 · 최대 ${limit}개`,
-  areaRaise: (cost, limit) => `돌멩이 ${ko(cost)}개로 최대 ${limit}개`,
-  areaBuy: cost => `돌멩이 ${ko(cost)}개로 업그레이드`,
-  areaReady: "바로 올릴 수 있어요.",
-  areaFirstHint: "범위 채집을 해금할 수 있어요.",
-
   shortfall: missing => `${ko(missing)}개 더 모으면 열려요`,
 
 
@@ -430,8 +389,8 @@ const KO: MiningTexts = {
   remaining: left => `${left} 남음`,
   pileAppeared: "희귀 돌멩이 무더기 출현",
 
-  helpDesktop: ["돌멩이 5번 클릭 · 채집", "빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
-  helpMobile: ["돌멩이 5번 터치 · 채집", "한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
+  helpDesktop: ["돌멩이 3번 클릭 · 채집", "빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
+  helpMobile: ["돌멩이 3번 터치 · 채집", "한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
   preparing: "달 표면을 준비하고 있어요…",
   gain: count => `표본 +${ko(count)}`,
   firstFind: what => `첫 발견 · ${what}`,
@@ -467,23 +426,15 @@ const KO: MiningTexts = {
   setsTitle: "등급 완성 보상",
   setsNote: "한 등급의 네 종류를 모두 발견하면 영구 보상이 열립니다.",
   setReward: rarity => ({
-    일반: "한 번에 캐는 돌 +1개",
+    일반: "분석 슬롯 +1칸",
     희귀: "희귀 이상 돌멩이 보상 +10%",
-    영웅: "누르는 시간 10% 단축",
-    전설: "누르는 시간 10% 추가 단축",
+    영웅: "분석 시간 10% 단축",
+    전설: "분석 시간 10% 추가 단축",
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "열림",
   setLeft: missing => `${ko(missing)}종 남음`,
-  mapPull: "뽑기",
-  itemsReady: count => `쓸 수 있는 소모품 ${ko(count)}가지`,
-  tabMine: "채집·소모품",
+  tabMine: "채집·분석",
   tabMore: "정보·설정",
-  mapFlags: (count, most) => `세운 깃발 ${count} / ${most}`,
-  mapFlagsNote: cost => `깃발은 채집 화면에 깃대로 서 있습니다. 아래 목록의 이동을 누르면 그 구역으로 가고, 한 번에 돌 ${cost}개가 듭니다.`,
-  mapTravel: "이동",
-  mapTravelShort: missing => `돌 ${ko(missing)} 부족`,
-  mapNoFlags: "아직 세운 깃발이 없어요. 채집 패널의 소모품에서 세울 수 있습니다.",
-  mapHere: "여기",
   regionCount: count => `${ko(count)}개`,
 
   countryEyebrow: "달의 자원은 국가끼리 경쟁합니다",
@@ -522,11 +473,6 @@ const KO: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${ko(score)}점`,
 
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
-  boost: "채집 가속",
-  auto: "자동 채집",
-  refill: "재생성",
-  flag: "깃발 설치",
-  nothingToRefill: "다시 세울 돌이 없어요",
 
   legendaryFound: what => `전설 발견 · ${what}`,
   legendaryScore: points => `국가에 ${ko(points)}점`,
@@ -549,21 +495,7 @@ const EN: MiningTexts = {
   pieces: "",
   gatheredSoFar: count => `${en(count)} gathered so far`,
 
-  holdTitle: "Hold mining",
   levelTitle: (title, level) => `${title} (Lv.${level})`,
-  holdTop: seconds => `Top level · ${seconds}s`,
-  holdShorten: (cost, seconds) => `${many(cost, "rock")} to cut it to ${seconds}s`,
-  holdBuy: cost => `Upgrade for ${many(cost, "rock")}`,
-  holdReady: "You can raise it right now.",
-  holdFirstHint: "Ready. Try holding on a rock.",
-
-  areaTitle: "Area mining",
-  areaTop: limit => `Top level · up to ${limit}`,
-  areaRaise: (cost, limit) => `${many(cost, "rock")} for up to ${limit}`,
-  areaBuy: cost => `Upgrade for ${many(cost, "rock")}`,
-  areaReady: "You can raise it right now.",
-  areaFirstHint: "Area mining is ready to unlock.",
-
   shortfall: missing => `${en(missing)} more to unlock`,
 
 
@@ -707,8 +639,8 @@ const EN: MiningTexts = {
   remaining: left => `${left} left`,
   pileAppeared: "A pile of rare rocks has appeared",
 
-  helpDesktop: ["Click a rock 5× · mine", "Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
-  helpMobile: ["Tap a rock 5× · mine", "One finger · move", "Two fingers · turn", "Pinch · zoom"],
+  helpDesktop: ["Click a rock 3× · mine", "Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
+  helpMobile: ["Tap a rock 3× · mine", "One finger · move", "Two fingers · turn", "Pinch · zoom"],
   preparing: "Laying out the lunar surface…",
   gain: count => `Specimens +${en(count)}`,
   firstFind: what => `First find · ${what}`,
@@ -744,23 +676,15 @@ const EN: MiningTexts = {
   setsTitle: "Grade set rewards",
   setsNote: "Find all four kinds of a grade to open a reward for good.",
   setReward: rarity => ({
-    Common: "+1 rock to a press",
+    Common: "+1 analysis slot",
     Rare: "+10% rocks from every prized find",
-    Hero: "Presses 10% shorter",
-    Legendary: "Presses 10% shorter again",
+    Hero: "Analyses 10% shorter",
+    Legendary: "Analyses 10% shorter again",
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "Open",
   setLeft: missing => `${en(missing)} to go`,
-  mapPull: "Pull",
-  itemsReady: count => `${en(count)} item${count === 1 ? "" : "s"} you can buy`,
   tabMine: "Mining",
   tabMore: "More",
-  mapFlags: (count, most) => `Flags planted ${count} / ${most}`,
-  mapFlagsNote: cost => `A flag stands as a pole where you mine. Travel from the list below to stand there again, for ${cost} rocks a jump.`,
-  mapTravel: "Travel",
-  mapTravelShort: missing => `${en(missing)} rocks short`,
-  mapNoFlags: "No flag planted yet. You can plant one from the items in the mining panel.",
-  mapHere: "Here",
   regionCount: count => en(count),
 
   countryEyebrow: "The Moon's rare rocks are a contest between countries",
@@ -799,11 +723,6 @@ const EN: MiningTexts = {
   seasonWinner: (country, score) => `${country} ${en(score)} pts`,
 
   itemCost: cost => `${many(cost, "rock")}`,
-  boost: "Mining boost",
-  auto: "Auto press",
-  refill: "Refill",
-  flag: "Plant flag",
-  nothingToRefill: "Nothing to stand up",
 
   legendaryFound: what => `Legendary find · ${what}`,
   legendaryScore: points => `${en(points)} points to your country`,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { CLICKS_PER_ROCK, MiningHealth } from "./MiningHealth";
-import { holdDuration } from "./mining";
+import { PRESS_MS } from "./mining";
 
-const HOLD_DURATION_MS = holdDuration(1);
+const HOLD_DURATION_MS = PRESS_MS;
 
 describe("mining health", () => {
-  it("empties a rock after exactly five clicks", () => {
+  it("empties a rock after exactly three clicks", () => {
     const health = new MiningHealth();
     for (let click = 1; click < CLICKS_PER_ROCK; click++) {
       expect(health.damage("a", 1 / CLICKS_PER_ROCK)).toBeGreaterThan(0);

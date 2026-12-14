@@ -7,11 +7,8 @@ import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rock
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
-  buyHold, buyArea, harvestMany, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
-  MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  buyLabSlots, buyLabSpeed, collectAnalyses, labSlots, labSpeed,
-  ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
-  setReach,
+  harvestMany, pruneHarvest, rockCycle, MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
+  buyLabSlots, buyLabSpeed, collectAnalyses, labSlots, labSpeed, overtaken, stand,
   type MiningSave
 } from "../shared/mining";
 
@@ -30,7 +27,6 @@ import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
 import { remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
-import { spherePartition } from "../shared/partition";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
@@ -66,9 +62,6 @@ export default function MiningViewer() {
   const [save, setSave] = useState(load);
   const current = useRef(save);
   const regionalCounts = useMemo(() => new Map(Object.entries(save.regions)), [save.regions]);
-  // The tier a level buys next, or undefined at the top of the ladder.
-  const holdNext = HOLD_TIERS[save.hold];
-  const areaNext = AREA_TIERS[save.area];
   const [catalog, setCatalog] = useState(false);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{
@@ -101,10 +94,6 @@ export default function MiningViewer() {
   const [missed, setMissed] = useState(0);
   // A legendary rock is one in twelve thousand: its own notice, its own sound.
   const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
-  // When a refill found nothing to stand up, so the hint can say so.
-  const [refused, setRefused] = useState(0);
-  // Where the items are, so the line at the top can take you to them.
-  const itemsBox = useRef<HTMLDivElement>(null);
   // The country board. `mine` is null until this browser says where it is from.
   const [nations, setNations] = useState<NationState>(NO_NATIONS);
   const [nationsOnline, setNationsOnline] = useState(true);
@@ -370,14 +359,6 @@ export default function MiningViewer() {
       setPicking(false);
     });
   };
-  // How many items the rocks in hand would buy, leaving out the ones that
-  // would do nothing here: a flag where one stands, or the fiftieth one.
-  const affordable = (Object.keys(ITEMS) as (keyof typeof ITEMS)[]).filter(name => {
-    if (save.rocks < ITEMS[name].cost) return false;
-    if (name === "auto" && !save.hold) return false;
-    if (name === "flag" && (save.flags.includes(place.key) || save.flags.length >= MOST_FLAGS)) return false;
-    return true;
-  }).length;
   const toggleMap = () => {
     // Read here rather than while drawing: the map is a picture of the moment
     // it was opened, and the creature dots are worked out from this.
@@ -410,19 +391,13 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-  // The poles fly the country this browser mines for.
-  useEffect(() => { scene.current?.setCountry(nations.mine); }, [nations.mine]);
-  // The auto item keeps a click pressed; the scene needs to know while it lasts.
-  useEffect(() => { scene.current?.setAutoHold(autoPressing(save, clock)); }, [save, clock]);
-  // A whole legendary row makes the prized rocks glow, for good.
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
   //
   // The dependency is the plain yes-or-no, not the save it is read from. With
   // the save in it the timer was thrown away and started again on every rock
   // picked up, so a player who kept mining never saw the second change.
-  const counting = piles.length > 0 || board
-    || save.boostUntil > clock || save.autoUntil > clock;
+  const counting = piles.length > 0 || board;
   useEffect(() => {
     if (!counting) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -500,53 +475,6 @@ export default function MiningViewer() {
         {/* The lab is the loop now: a rock is worth nothing until it is read. */}
         <button className="mining-bag is-lab" onClick={() => setLabOpen(true)}>{text.lab.button}
           <span>{text.lab.badge(lab.held, lab.done.length)}</span></button>
-        {affordable > 0 && <button className="mining-items-hint"
-          onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-          {text.itemsReady(affordable)}
-        </button>}
-        <div className="mining-upgrade">
-          <h2>{save.hold ? text.levelTitle(text.holdTitle, save.hold) : text.holdTitle}</h2>
-          <button disabled={!holdNext || save.rocks < holdNext.cost} onClick={() => persist(buyHold(current.current))}>
-            {!holdNext ? text.holdTop(holdDuration(save.hold) / 1000)
-              : save.hold ? text.holdShorten(holdNext.cost, holdNext.duration / 1000)
-                : text.holdBuy(holdNext.cost)}
-          </button>
-          {holdNext && <small>{save.rocks < holdNext.cost ? text.shortfall(holdNext.cost - save.rocks)
-            : save.hold ? text.holdReady : text.holdFirstHint}</small>}
-        </div>
-        <div className="mining-upgrade mining-area-upgrade">
-          <h2>{save.area ? text.levelTitle(text.areaTitle, save.area) : text.areaTitle}</h2>
-          <button disabled={!areaNext || save.rocks < areaNext.cost} onClick={() => persist(buyArea(current.current))}>
-            {!areaNext ? text.areaTop(areaLimit(save.area) + setReach(save))
-              : save.area ? text.areaRaise(areaNext.cost, areaNext.limit)
-                : text.areaBuy(areaNext.cost)}
-          </button>
-          {areaNext && <small>{save.rocks < areaNext.cost ? text.shortfall(areaNext.cost - save.rocks)
-            : save.area ? text.areaReady : text.areaFirstHint}</small>}
-        </div>
-        <div ref={itemsBox} className="mining-upgrade mining-items">
-          <button disabled={save.rocks < ITEMS.boost.cost} onClick={() => persist(buyTimed(current.current, "boost"))}>
-            {text.boost} · {text.itemCost(ITEMS.boost.cost)}
-            {boosting(save, clock) && ` (${remainingText(save.boostUntil, clock)})`}
-          </button>
-          {/* The auto press carries the hold, so it is locked until one is bought. */}
-          <button disabled={save.rocks < ITEMS.auto.cost || !save.hold}
-            onClick={() => persist(buyTimed(current.current, "auto"))}>
-            {text.auto} · {text.itemCost(ITEMS.auto.cost)}
-            {autoPressing(save, clock) && ` (${remainingText(save.autoUntil, clock)})`}
-          </button>
-          <button disabled={save.rocks < ITEMS.refill.cost} onClick={() => {
-            const next = refillRegion(current.current, place.key);
-            if (next === current.current) setRefused(Date.now());
-            persist(next); scene.current?.refresh();
-          }}>{/* A refill that found nothing says so in the button, since the hints are gone. */}
-            {clock - refused < 6_000 ? text.nothingToRefill
-              : `${text.refill} · ${text.itemCost(ITEMS.refill.cost)}`}</button>
-          <button disabled={save.rocks < ITEMS.flag.cost || save.flags.includes(place.key)}
-            onClick={() => { persist(plantFlag(current.current, place.key)); scene.current?.refresh(); }}>
-            {text.flag} · {text.itemCost(ITEMS.flag.cost)} ({save.flags.length} / {MOST_FLAGS})
-          </button>
-        </div>
       </>}
       {tab === "more" && <>
         <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
@@ -655,19 +583,10 @@ export default function MiningViewer() {
       now={life.now} lang={lang}
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
       onClose={() => setLife(null)} />}
-    {map && <MoonMap regions={save.regions} flags={save.flags} rocks={save.rocks} country={nations.mine}
+    {map && <MoonMap regions={save.regions}
       creatures={creatures.creatures} creatureNow={map.now}
       onCreature={id => { setMet({ id, now: map.now }); setMap(null); }}
       relief={map.relief} facing={map.facing} lang={lang}
-      onTravel={key => {
-        const next = travelTo(current.current, key);
-        if (next === current.current) return;
-        persist(next);
-        const point = spherePartition().centreOf(key);
-        scene.current?.goTo({ x: point.x, y: point.y ?? 0, z: point.z });
-        setMap(null);
-      }}
-      onPull={key => { persist(pullFlag(current.current, key)); scene.current?.refresh(); }}
       onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>
