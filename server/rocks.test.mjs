@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { createRocks, REGROW_MS } from "./rocks.mjs";
 import { rockSites } from "../src/shared/mining";
 
-const sites = rockSites("17:0");
+/**
+ * Rocks from several cells. One cell holds a few dozen, one in twenty is
+ * prized and one in two hundred is a hero, so a single cell is a lucky cell
+ * rather than a sample.
+ */
+const sites = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9",
+  "16:0", "16:1", "16:2", "16:3", "16:4", "18:0", "18:1", "18:2", "18:3", "18:4"].flatMap(key => rockSites(key));
 const prized = sites.filter(site => site.specimen.rarity !== "common").map(site => site.id);
 const plain = sites.find(site => site.specimen.rarity === "common").id;
 
@@ -61,8 +67,7 @@ it("keeps the rarer grades out of the ground for longer", () => {
   let clock = 1_000;
   const rocks = store({ now: () => clock, life: 1_000_000 });
   const rare = sites.find(site => site.specimen.rarity === "rare").id;
-  const hero = sites.find(site => site.specimen.rarity === "hero")?.id
-    ?? rockSites("33:0").find(site => site.specimen.rarity === "hero").id;
+  const hero = sites.find(site => site.specimen.rarity === "hero").id;
   expect(rocks.claim([rare, hero], "ada").granted.sort()).toEqual([rare, hero].sort());
   clock = 1_000 + REGROW_MS.rare + 1;
   // The rare rock is back for everyone; the hero one is still Ada's.

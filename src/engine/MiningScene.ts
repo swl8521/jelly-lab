@@ -1,7 +1,7 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
 import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
-import { specimenAppearance } from "../shared/rockCatalog";
+import { UNSEEN_COLOR, UNSEEN_SHAPE } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
@@ -16,6 +16,9 @@ import { rockSites, harvestTargets, pressDuration, areaRadius, goneRocks, isShar
   AREA_LIMIT_MAX, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
+
+/** The one colour every rock in the ground wears, and its dust with it. */
+const UNSEEN = new THREE.Color(UNSEEN_COLOR);
 
 /** A rock does not vanish: it bursts into this many chips. */
 const CHIPS_PER_ROCK = 7;
@@ -105,6 +108,15 @@ export class MiningScene {
   private controls: OrbitControls;
   private mesh: THREE.InstancedMesh;
   private shineTime = { value: 0 };
+  /**
+   * How much every rock glows on its own, pulse aside.
+   *
+   * The Moon has a night side and long shadows, and a rock lit only by the
+   * sun is a rock that disappears in them (2026-12-14 사용자 보고). A steady
+   * floor under the pulse keeps one readable in the dark without making it
+   * look like a prize - every rock wears the same one.
+   */
+  private shineFloor = { value: 0.22 };
   private shine = new THREE.InstancedBufferAttribute(new Float32Array(8000 * 4), 4);
   private sites: ReturnType<typeof rockSites> = [];
   private ray = new THREE.Raycaster();
@@ -177,8 +189,6 @@ export class MiningScene {
    * only if the answer is no.
    */
   private pending = new Set<string>();
-  /** Whether the rare rocks are shouting, which a whole legendary row pays for. */
-  private glow = false;
   /**
    * The flags this browser has planted, as poles on the ground.
    *
@@ -239,16 +249,17 @@ export class MiningScene {
     rock.geometry.setAttribute("miningShine", this.shine);
     rock.material.onBeforeCompile = shader => {
       shader.uniforms.miningTime = this.shineTime;
+      shader.uniforms.miningFloor = this.shineFloor;
       shader.vertexShader = shader.vertexShader.replace("#include <common>",
         "#include <common>\nattribute vec4 miningShine;\nvarying vec4 vMiningShine;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMiningShine = miningShine;");
       shader.fragmentShader = shader.fragmentShader.replace("#include <common>",
-        "#include <common>\nuniform float miningTime;\nvarying vec4 vMiningShine;")
+        "#include <common>\nuniform float miningTime;\nuniform float miningFloor;\nvarying vec4 vMiningShine;")
         .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           float miningPulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(miningTime * 4.0));
-          totalEmissiveRadiance += vMiningShine.rgb * vMiningShine.a * miningPulse;`);
+          totalEmissiveRadiance += vMiningShine.rgb * (vMiningShine.a * miningPulse + miningFloor);`);
     };
-    rock.material.customProgramCacheKey = () => "mining-body-shine-v1";
+    rock.material.customProgramCacheKey = () => "mining-body-shine-v2";
     this.scene.add(this.mesh);
     this.chipMesh = new THREE.InstancedMesh(this.chipShape,
       new THREE.MeshStandardMaterial({ roughness: 1 }), CHIP_POOL);
@@ -303,18 +314,6 @@ export class MiningScene {
     if (on === this.autoHold) return;
     this.autoHold = on;
     if (!on) this.auto = null;
-  }
-
-  /**
-   * While this is on, the rare rocks and above glow hard.
-   *
-   * It changes nothing but how they look - the same rocks, in the same places,
-   * at the same price. Finding them is the work it does away with.
-   */
-  setGlow(on: boolean) {
-    if (on === this.glow) return;
-    this.glow = on;
-    this.rebuild();
   }
 
   /**
@@ -409,15 +408,11 @@ export class MiningScene {
       const d = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
       dummy.position.copy(d).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) - 0.035);
       dummy.quaternion.setFromUnitVectors(up, d);
-      const appearance = specimenAppearance(site.specimen);
-      dummy.rotateY(site.turn); dummy.scale.set(appearance.kind.shape[0], appearance.kind.shape[1], appearance.kind.shape[2]).multiplyScalar(site.size);
-      this.mesh.setColorAt(index, new THREE.Color(appearance.color));
-      const glow = new THREE.Color(appearance.rarity.color);
-      const strength = site.specimen.rarity === "legendary" ? 1.4
-        : site.specimen.rarity === "hero" ? 1.1 : site.specimen.rarity === "rare" ? 0.8 : 0;
-      // Glowing, a rare rock is unmistakable from across the view.
-      const lit = this.glow && site.specimen.rarity !== "common" ? Math.max(strength, 2.8) : strength;
-      this.shine.setXYZW(index, glow.r, glow.g, glow.b, lit);
+      // One shape and one colour for every rock in the ground: what it is
+      // belongs to the analysis, not to the look of it.
+      dummy.rotateY(site.turn); dummy.scale.set(UNSEEN_SHAPE[0], UNSEEN_SHAPE[1], UNSEEN_SHAPE[2]).multiplyScalar(site.size);
+      this.mesh.setColorAt(index, UNSEEN);
+      this.shine.setXYZW(index, UNSEEN.r, UNSEEN.g, UNSEEN.b, 0);
       dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
     });
     this.shine.needsUpdate = true;
@@ -575,8 +570,8 @@ export class MiningScene {
    * its foot came out behind it, hidden (2026-12-13 사용자 보고).
    */
   private spray(target: ReturnType<typeof rockSites>[number], count: number, force: number, face = false) {
-    const appearance = specimenAppearance(target.specimen);
-    const colour = new THREE.Color(appearance.color);
+    // The chips are the rock's own dust, and the rock gives nothing away.
+    const colour = UNSEEN;
     const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z).normalize();
     const origin = up.clone().multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z) + 0.1);
     // Two directions along the ground to throw the pieces across.

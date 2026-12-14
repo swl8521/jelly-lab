@@ -9,7 +9,7 @@ import { MiningScene } from "../engine/MiningScene";
 import {
   buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, glowing, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
+  ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
   setReach,
   type MiningSave
 } from "../shared/mining";
@@ -372,7 +372,6 @@ export default function MiningViewer() {
   // The auto item keeps a click pressed; the scene needs to know while it lasts.
   useEffect(() => { scene.current?.setAutoHold(autoPressing(save, clock)); }, [save, clock]);
   // A whole legendary row makes the prized rocks glow, for good.
-  useEffect(() => { scene.current?.setGlow(glowing(save)); }, [save, place.key]);
   // One tick a second, for the countdowns: a pile that is standing, an item
   // that is running, and the week the ranking runs in while the board is open.
   //

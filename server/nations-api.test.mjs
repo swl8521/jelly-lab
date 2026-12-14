@@ -9,9 +9,11 @@ import { createRocks } from "./rocks.mjs";
 import { seasonEnd, seasonOf } from "./season.mjs";
 import { rockSites } from "../src/shared/mining";
 
-const sites = rockSites("17:0");
-const hero = sites.find(site => site.specimen.rarity === "hero")?.id
-  ?? rockSites("33:0").find(site => site.specimen.rarity === "hero").id;
+// Several cells, because one holds a few dozen rocks and a hero is one in
+// two hundred.
+const sites = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9",
+  "16:0", "16:1", "16:2", "16:3", "16:4", "18:0", "18:1", "18:2", "18:3", "18:4"].flatMap(key => rockSites(key));
+const hero = sites.find(site => site.specimen.rarity === "hero").id;
 const rare = sites.find(site => site.specimen.rarity === "rare").id;
 
 let server, api, nations, rocks, folder;

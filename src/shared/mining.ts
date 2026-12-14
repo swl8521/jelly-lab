@@ -8,12 +8,22 @@ import { eventSpecimenOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
 /** Hold mining, level by level: a shorter press for a steeper price. */
+/**
+ * How long one press takes, by level.
+ *
+ * Five presses break a rock, so these are 5.0s down to 3.0s a rock
+ * (2026-12-14 사용자 기획: 채집 간격 3~5초). The ladder used to run 7.5s to
+ * 2.5s; it was shortened at the top and lengthened at the bottom because
+ * what a rock is worth is no longer known when it is taken - it goes into
+ * the analysis queue, and a queue five rocks wide is not helped by mining
+ * them twice as fast.
+ */
 export const HOLD_TIERS = [
-  { cost: 25, duration: 1500 },
-  { cost: 50, duration: 1250 },
-  { cost: 100, duration: 1000 },
-  { cost: 250, duration: 750 },
-  { cost: 500, duration: 500 },
+  { cost: 25, duration: 1000 },
+  { cost: 50, duration: 900 },
+  { cost: 100, duration: 800 },
+  { cost: 250, duration: 700 },
+  { cost: 500, duration: 600 },
 ] as const;
 /**
  * Range mining, level by level: how many rocks one press drains, and how far it
@@ -145,15 +155,7 @@ export function stand(save: MiningSave, lat: number, lon: number): MiningSave {
   return { ...save, stood: { lat, lon } };
 }
 
-/**
- * Whether the rare rocks and above are glowing hard.
- *
- * This was a three-minute item once. The item is gone (2026-12-13 사용자
- * 요청) and the glow is what a whole legendary row pays, for good.
- */
-export function glowing(save: MiningSave): boolean {
-  return wholeGrade(save, "legendary");
-}
+
 
 /** Whether a click goes on pressing by itself right now. */
 export function autoPressing(save: MiningSave, now = Date.now()): boolean {
@@ -167,8 +169,14 @@ export function boosting(save: MiningSave, now = Date.now()): boolean {
 
 /** How long a press takes, boost and all. Never quicker than a quarter second. */
 export function pressDuration(save: MiningSave, now = Date.now()): number {
-  // A whole hero row takes a tenth off the press, before the boost halves it.
-  const plain = wholeGrade(save, "hero") ? Math.round(holdDuration(save.hold) * 0.9) : holdDuration(save.hold);
+  // A whole hero row takes a tenth off the press, and the legendary row
+  // another tenth, before the boost halves it. The legendary row used to pay
+  // in a glow on the prized rocks; with the grades hidden until the analysis
+  // says otherwise (2026-12-14 사용자 기획) that reward would have been the
+  // one thing on screen giving the answer away, so it pays in time instead.
+  let plain = holdDuration(save.hold);
+  if (wholeGrade(save, "hero")) plain = Math.round(plain * 0.9);
+  if (wholeGrade(save, "legendary")) plain = Math.round(plain * 0.9);
   return boosting(save, now) ? Math.max(250, Math.round(plain / 2)) : plain;
 }
 
@@ -470,8 +478,11 @@ function buildSites(key: string, now: number) {
   const cell = sphereCellOf(key);
   let seed = fnv(key);
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  // How many rocks a cell holds, and what each one is, never change.
-  const count = 110 + Math.floor(random() * 71);
+  // How many rocks a cell holds, and what each one is, never change. Thinned
+  // to about a sixth of what it was (2026-12-14 사용자 기획, 두 차례): a rock
+  // now costs a slot in the analysis queue rather than a click, so ground
+  // packed with them read as work rather than as a place.
+  const count = 18 + Math.floor(random() * 17);
   return Array.from({ length: count }, (_, index) => {
     const specimen = specimenAt(key, index, count);
     // Where it stands does, every time its grade comes back round.

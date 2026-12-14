@@ -76,6 +76,25 @@ export function readRockCollection(value: unknown): RockCollection {
   }
   return result;
 }
+/**
+ * How a rock looks while it is still in the ground.
+ *
+ * Every one of them, the same: one shape, one dusty grey (2026-12-14 사용자
+ * 기획). A rock used to wear its kind's colour and its grade's glow, so the
+ * screen answered the question before the work did - a player read the
+ * ground and pressed only the purple ones. Now what it is comes out of the
+ * analysis and nowhere else, and the ground is a field of grey lumps that
+ * all look worth the same.
+ *
+ * The size and the turn of each rock still vary, because those are rolled
+ * from the place rather than from the grade: they say nothing.
+ *
+ * The grey is **paler than the ground** on purpose (2026-12-14 사용자 보고):
+ * a rock the colour of the dust it stands in is a rock nobody can see.
+ */
+export const UNSEEN_SHAPE = [1, 0.85, 1.05] as const;
+export const UNSEEN_COLOR = "#d9d3c9";
+
 export function specimenAppearance(specimen: RockSpecimen) {
   const kind = ROCK_KINDS.find(kind => kind.id === specimen.kind)!;
   const rarity = ROCK_RARITIES.find(rarity => rarity.id === specimen.rarity)!;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, PRIZE_ROCKS,
   readMiningSave, rockSites,
-  ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, glowing, plantFlag, pressDuration, refillRegion,
+  ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, plantFlag, pressDuration, refillRegion,
   travelTo, pullFlag, overtaken, setReach, setPrize, stand, wholeGrade } from "./mining";
 import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
@@ -54,11 +54,12 @@ describe("mining progression", () => {
 
   it("shortens the press and widens the reach with every level", () => {
     expect(holdDuration(0)).toBe(0);
-    expect(HOLD_TIERS.map((_, level) => holdDuration(level + 1))).toEqual([1500, 1250, 1000, 750, 500]);
+    // Five presses to a rock, so 5.0s down to 3.0s of mining (2026-12-14).
+    expect(HOLD_TIERS.map((_, level) => holdDuration(level + 1))).toEqual([1000, 900, 800, 700, 600]);
     expect(areaLimit(0)).toBe(1);
     expect(AREA_TIERS.map((_, level) => areaLimit(level + 1))).toEqual([5, 7, 10, 15, 20]);
     // A level past the top, however it got into storage, reads as the top tier.
-    expect(holdDuration(99)).toBe(500);
+    expect(holdDuration(99)).toBe(600);
     expect(areaLimit(99)).toBe(20);
   });
 
@@ -123,14 +124,14 @@ describe("mining progression", () => {
   });
 });
 
-it("places over a hundred stable rocks inside every cell, including poles and seam", () => {
+it("places a few dozen stable rocks inside every cell, including poles and seam", () => {
   const partition = spherePartition();
   for (let band = 0; band < bandCount(); band++) {
     for (let column = 0; column < columnCount(band); column++) {
       const key = `${band}:${column}`;
       const sites = rockSites(key);
-      expect(sites.length).toBeGreaterThanOrEqual(110);
-      expect(sites.length).toBeLessThanOrEqual(180);
+      expect(sites.length).toBeGreaterThanOrEqual(18);
+      expect(sites.length).toBeLessThanOrEqual(34);
       expect(new Set(sites.map(site => site.id)).size).toBe(sites.length);
       for (const site of sites) expect(partition.keyOf(site.direction)).toBe(key);
     }
@@ -294,8 +295,8 @@ describe("the items", () => {
     expect(boosting(boosted, start)).toBe(true);
     expect(pressDuration(boosted, start)).toBe(Math.max(250, holdDuration(HOLD_TIERS.length) / 2));
     expect(pressDuration(boosted, start + ITEMS.boost.lasts)).toBe(holdDuration(HOLD_TIERS.length));
-    // At the first level the press is 1.5s, so the boost is a real 750ms.
-    expect(pressDuration({ ...boosted, hold: 1 }, start)).toBe(750);
+    // At the first level the press is a second, so the boost is a real 500ms.
+    expect(pressDuration({ ...boosted, hold: 1 }, start)).toBe(500);
   });
 
   it("stands this region's plain rocks up again, and leaves the room's alone", () => {
@@ -367,7 +368,6 @@ describe("what a whole catalog row pays", () => {
     expect(wholeGrade(empty, "common")).toBe(false);
     expect(setReach(empty)).toBe(0);
     expect(setPrize(empty)).toBe(0);
-    expect(glowing(empty)).toBe(false);
   });
 
   it("adds a rock to a press for the common row, and a tenth of a prize for the rare one", () => {
@@ -382,8 +382,13 @@ describe("what a whole catalog row pays", () => {
     expect(pressDuration(hero, 0)).toBe(Math.round(pressDuration(plain, 0) * 0.9));
   });
 
-  it("makes the prized rocks glow for the legendary row, with nothing bought", () => {
-    expect(glowing(withRow("legendary"))).toBe(true);
+  it("takes another tenth off the press for the legendary row", () => {
+    // It used to pay in a glow on the prized rocks. With the grades hidden
+    // until the analysis says otherwise, that reward would have been the
+    // one thing on screen giving the answer away.
+    const plain = { ...readMiningSave(null), hold: 1 };
+    const both = { ...plain, collection: { ...rowOf("hero"), ...rowOf("legendary") } };
+    expect(pressDuration(both, 0)).toBe(Math.round(Math.round(pressDuration(plain, 0) * 0.9) * 0.9));
   });
 
   it("pays the rare row's tenth on every prized rock it takes", () => {

@@ -13,10 +13,15 @@ it("keeps sixteen distinct combinations and stable rare deposits", () => {
 
 // Legendary is 0.01%: a couple of dozen rocks on the whole Moon, so a band of
 // 68 cells holds every combination below it but rarely a legendary one.
-it("makes every combination below legendary discoverable within one band", () => {
+it("makes every combination below legendary discoverable within a few bands", () => {
   const found = new Set<string>();
-  for (let column = 0; column < 68; column++) {
-    for (const site of rockSites(`17:${column}`)) found.add(site.specimen.id);
+  // Three bands rather than one: the ground was thinned to a sixth
+  // (2026-12-14), and a hero is one rock in two hundred, so a single band no
+  // longer holds all four kinds of one.
+  for (const band of [16, 17, 18]) {
+    for (let column = 0; column < columnCount(band); column++) {
+      for (const site of rockSites(`${band}:${column}`)) found.add(site.specimen.id);
+    }
   }
   const reachable = SPECIMENS.filter(specimen => specimen.rarity.id !== "legendary").map(specimen => specimen.id);
   expect(reachable.filter(id => !found.has(id))).toEqual([]);
@@ -35,7 +40,9 @@ it("still leaves a legendary specimen somewhere on the Moon", () => {
 });
 
 it("pays a prized specimen its grade in rocks, and records batch finds once", () => {
-  const sites = rockSites("17:0");
+  // Several cells: one holds a couple of dozen rocks, and a rare is one in
+  // twenty, so a single cell is a lucky cell rather than a sample.
+  const sites = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(column => rockSites(`17:${column}`));
   const ordinary = sites.find(site => site.specimen.rarity === "common")!;
   // A rare rock, not a legendary one: legendary is too thin on the ground to rely on here.
   const prized = sites.find(site => site.specimen.rarity === "rare")!;
