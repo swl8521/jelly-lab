@@ -123,6 +123,8 @@ export interface MiningTexts {
     badge(held: number, done: number): string;
     slots: string;
     slotsOf(busy: number, all: number): string;
+    /** The queue, including the nothing-waiting case: the slots idle for a reason. */
+    waiting(count: number): string;
     held(count: number, most: number): string;
     queued(count: number): string;
     empty: string;
@@ -340,8 +342,9 @@ const KO: MiningTexts = {
     button: "분석 연구소",
     badge: (held, done) => done > 0 ? `결과 ${ko(done)}개` : `분석 중 ${ko(held)}개`,
     slots: "분석 슬롯",
-    slotsOf: (busy, all) => `${ko(busy)} / ${ko(all)} 가동`,
-    held: (count, most) => `미확인 표본 ${ko(count)} / ${ko(most)}`,
+    slotsOf: (busy, all) => `분석 중 ${ko(busy)} / ${ko(all)}`,
+    waiting: count => count > 0 ? `대기 ${ko(count)}` : "대기 없음",
+    held: (count, most) => `보관 ${ko(count)} / ${ko(most)}`,
     queued: count => `대기 ${ko(count)}개`,
     empty: "분석할 표본이 없어요. 돌멩이를 캐면 여기로 들어옵니다.",
     full: "보관함이 가득 찼어요. 결과를 수령하면 자리가 납니다.",
@@ -591,7 +594,8 @@ const EN: MiningTexts = {
     badge: (held, done) => done > 0 ? `${en(done)} ready` : `${en(held)} in analysis`,
     slots: "Analysis slots",
     slotsOf: (busy, all) => `${en(busy)} / ${en(all)} running`,
-    held: (count, most) => `Unidentified samples ${en(count)} / ${en(most)}`,
+    waiting: count => count > 0 ? `${en(count)} waiting` : "None waiting",
+    held: (count, most) => `Stored ${en(count)} / ${en(most)}`,
     queued: count => `${en(count)} waiting`,
     empty: "Nothing to analyse. Mine a rock and it arrives here.",
     full: "The store is full. Collect some results to make room.",

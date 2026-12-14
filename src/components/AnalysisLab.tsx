@@ -78,8 +78,12 @@ export function AnalysisLab({ lab, save, online, now, lang, onCollect, onSlots, 
 
       {!online && <p className="lab-note" role="status">{text.lab.offline}</p>}
 
+      {/* Three numbers, because two were read as one: the store counts the
+          samples in the slots too, so "6 held, 6 running" is an empty queue
+          and not a lab that has stopped taking work (2026-12-14 사용자 보고). */}
       <div className="lab-tally">
         <span>{text.lab.slotsOf(lab.running.length, slots)}</span>
+        <span>{text.lab.waiting(lab.queued)}</span>
         <span>{text.lab.held(lab.held, lab.mostHeld)}</span>
       </div>
       {lab.held >= lab.mostHeld && <p className="lab-note is-full" role="status">{text.lab.full}</p>}

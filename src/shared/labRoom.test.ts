@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { analysedBy, readLabState, NO_LAB } from "./labRoom";
+import { expect, it, vi } from "vitest";
+import { analysedBy, readLabState, LabRoom, LAB_POLL_MS, LAB_SOONEST_MS, NO_LAB } from "./labRoom";
 
 const reply = (over: Record<string, unknown> = {}) => ({
   now: 5_000, slots: 5, held: 2, mostHeld: 100, queued: 1,
@@ -42,4 +42,39 @@ it("starts from an empty lab that says nothing is being analysed", () => {
   expect(NO_LAB.running).toEqual([]);
   expect(NO_LAB.done).toEqual([]);
   expect(NO_LAB.held).toBe(0);
+});
+
+it("asks again as a slot frees, rather than waiting out the round", async () => {
+  // The register runs its clock only when asked, so a sample that is over
+  // would sit at 0:00 until the next round (2026-12-14 사용자 보고).
+  const ends = (endsAt: number) => ({
+    ok: true, status: 200,
+    json: async () => reply({ now: 5_000, running: [{ id: "17:0/1", startedAt: 1_000, endsAt }] }),
+  });
+  const page = 5_000; // The page's own clock, so the skew works out to nothing.
+  const room = new LabRoom(() => {}, () => ({ slots: 5, speed: 1 }), () => page);
+  // Nothing running: the plain round.
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true, status: 200, json: async () => reply({ now: 5_000, running: [] }),
+  })));
+  room.start();
+  await vi.waitFor(() => expect(room.online).toBe(true));
+  expect(room.nextIn()).toBe(LAB_POLL_MS);
+
+  // A sample due in four seconds is asked about then, not in fifteen.
+  vi.stubGlobal("fetch", vi.fn(async () => ends(9_000)));
+  await (room as unknown as { poll: () => Promise<void> }).poll();
+  expect(room.nextIn()).toBe(4_250);
+
+  // One already over is asked about at once, but never in a tight loop.
+  vi.stubGlobal("fetch", vi.fn(async () => ends(1)));
+  await (room as unknown as { poll: () => Promise<void> }).poll();
+  expect(room.nextIn()).toBe(LAB_SOONEST_MS);
+
+  // And one an hour out waits the plain round, not an hour.
+  vi.stubGlobal("fetch", vi.fn(async () => ends(3_605_000)));
+  await (room as unknown as { poll: () => Promise<void> }).poll();
+  expect(room.nextIn()).toBe(LAB_POLL_MS);
+  room.stop();
+  vi.unstubAllGlobals();
 });

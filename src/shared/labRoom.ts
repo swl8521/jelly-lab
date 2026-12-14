@@ -18,6 +18,10 @@ export const LAB_URL = "/api/shared/lab";
 export const LAB_POLL_MS = 15_000;
 /** How soon it asks again after a miss. */
 export const LAB_RETRY_MS = 5_000;
+/** The shortest the page will ever wait before asking again. */
+export const LAB_SOONEST_MS = 1_000;
+/** How long after a slot is due to free the page asks, to let the server settle. */
+const AFTER_DUE_MS = 250;
 
 /** A sample under analysis. What it is is not here: that is the wait. */
 export interface LabSample {
@@ -125,6 +129,29 @@ export class LabRoom {
     this.timer = null;
   }
 
+  /**
+   * How long until the next ask.
+   *
+   * The register runs its clock only when it is asked, so a sample that is
+   * over sits in its slot, drawn at `0:00`, until the next round comes by.
+   * Fifteen seconds of that looks broken, so the page asks **as the slot
+   * frees** instead. Never sooner than a second, however stale the state.
+   */
+  nextIn(): number {
+    if (this.missed) return LAB_RETRY_MS;
+    let soonest = Infinity;
+    for (const sample of this.state.running) soonest = Math.min(soonest, sample.endsAt);
+    if (!Number.isFinite(soonest)) return LAB_POLL_MS;
+    return Math.max(LAB_SOONEST_MS, Math.min(LAB_POLL_MS, soonest - this.now() + AFTER_DUE_MS));
+  }
+
+  /** Puts the next ask in the diary, in place of whatever was there. */
+  private schedule() {
+    if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
+    if (this.stopped) return;
+    this.timer = setTimeout(() => void this.poll(), this.nextIn());
+  }
+
   /** The upgrades, as the query the register clamps. */
   private query(): string {
     const { slots, speed } = this.upgrades();
@@ -158,6 +185,9 @@ export class LabRoom {
     } catch {
       this.missed = true;
       return [];
+    } finally {
+      // A fresh sample may be the next thing to finish, so the round is redrawn.
+      this.schedule();
     }
   }
 
@@ -185,6 +215,8 @@ export class LabRoom {
     } catch {
       this.missed = true;
       return [];
+    } finally {
+      this.schedule();
     }
   }
 
@@ -199,7 +231,6 @@ export class LabRoom {
     } catch {
       this.missed = true;
     }
-    if (this.stopped) return;
-    this.timer = setTimeout(() => void this.poll(), this.missed ? LAB_RETRY_MS : LAB_POLL_MS);
+    this.schedule();
   }
 }
