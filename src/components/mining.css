@@ -30,6 +30,9 @@
 .mining-bags { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }
 .mining-panel .mining-bag { background: transparent; color: #775765; border-color: #e5d9df; display: flex; justify-content: space-between; gap: 8px; }
 .mining-panel .mining-bag span { color: #9b8793; }
+/* The lab sits in the mining tab, because nothing is worth anything until
+   it has been through there. */
+.mining-panel .mining-bag.is-lab { width: 100%; margin-top: 12px; border-color: #c9748f; color: #a8546f; }
 /* The corner holds the place and any standing pile in one column, so a box
    that grows a line pushes the next one along instead of sitting on it. */
 .mining-corner { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100% - 48px); }

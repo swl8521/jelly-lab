@@ -1,0 +1,26 @@
+/* The analysis lab: slots filling, results waiting, two ladders to buy. */
+.analysis-lab { width: min(460px, 100%); }
+.lab-tally { display: flex; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: #f4e8ee; font-size: 12px; color: #775765; }
+.lab-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 18px 0 0; font-size: 12px; color: #775765; }
+.lab-heading small { color: #9b8793; font-size: 11px; }
+.lab-heading button.is-quiet, .lab-results button.is-quiet { padding: 5px 12px; border: 1px solid #e0cdd6; border-radius: 999px; background: transparent; color: #9b8793; font: inherit; font-size: 11px; cursor: pointer; }
+.lab-slots, .lab-results { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lab-slots li, .lab-results li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #eadce3; border-radius: 10px; font-size: 12px; }
+.lab-slot-name { flex: 0 0 auto; color: #775765; }
+.lab-results li { justify-content: space-between; }
+/* A finished analysis wears its grade, which is the whole point of waiting. */
+.lab-results li.is-rare { border-color: #ac80e6; }
+.lab-results li.is-hero { border-color: #e2603f; }
+.lab-results li.is-legendary { border-color: #edc56a; background: #fff8e8; }
+.lab-slots small, .lab-results small { color: #9b8793; }
+/* The bar is the wait made visible; it is drawn against the server's clock. */
+.lab-bar { flex: 1 1 auto; height: 7px; border-radius: 999px; background: #f0e4ea; overflow: hidden; }
+.lab-bar i { display: block; height: 100%; border-radius: 999px; background: #c9748f; transition: width .5s linear; }
+.lab-results { max-height: 220px; overflow-y: auto; }
+.lab-upgrades { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.lab-upgrades button { display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; border: 1px solid #e6dce0; border-radius: 12px; background: #fff; color: #775765; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.lab-upgrades button:disabled { background: #f6f1f3; color: #a2949a; cursor: default; }
+.lab-upgrades small { color: #9b8793; font-size: 11px; }
+.lab-note { margin: 10px 0 0; font-size: 11px; line-height: 1.7; color: #8e7e88; }
+.lab-note.is-full { color: #b4604f; }
+@media (max-width: 650px) { .lab-upgrades { grid-template-columns: 1fr; } }

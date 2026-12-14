@@ -7,6 +7,7 @@ import { createSharedApi } from "./shared-api.mjs";
 import { createRocks } from "./rocks.mjs";
 import { createNations } from "./nations.mjs";
 import { createCreatures } from "./creatures.mjs";
+import { createLab } from "./lab.mjs";
 
 const root = resolve(process.env.STATIC_ROOT ?? "dist");
 const port = Number(process.env.PORT ?? 3200);
@@ -21,13 +22,15 @@ const nations = createNations({ file: process.env.JELLY_NATIONS ?? "data/nations
 // The creatures are this server's own traffic, read as it is answered, so the
 // register is wired to the request hook below as well as to the API.
 const creatures = createCreatures({ file: process.env.JELLY_CREATURES ?? "data/creatures.json" });
-const api = createSharedApi({ rocks, nations, creatures });
+const lab = createLab({ file: process.env.JELLY_LAB ?? "data/lab.json" });
+const api = createSharedApi({ rocks, nations, creatures, lab });
 const server = createStaticServer(root, api, request => creatures.note(request));
 server.on("close", () => {
   api.close();
   rocks.close();
   nations.close();
   creatures.close();
+  lab.close();
 });
 // PM2가 멈출 때도 마지막 기록을 남긴다.
 for (const signal of ["SIGINT", "SIGTERM"]) {
@@ -35,6 +38,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     rocks.close();
     nations.close();
     creatures.close();
+    lab.close();
     process.exit(0);
   });
 }

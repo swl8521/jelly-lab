@@ -125,9 +125,11 @@ PM2 주의: `pm2 startOrReload`는 이미 등록된 프로세스의 `script` 경
 
 ## 공유 기록 파일
 
-기록 파일은 셋이다. 희귀 이상 돌을 누가 가져갔는지 적은 `data/rocks.json`(환경변수
+기록 파일은 넷이다. 표본 분석 `data/lab.json`(`JELLY_LAB`)이 2026-12-14에 늘었다 —
+브라우저 토큰을 키 해시로만 적고, 분석 중인 표본과 아직 수령하지 않은 결과를 든다.
+나머지 셋은 희귀 이상 돌을 누가 가져갔는지 적은 `data/rocks.json`(환경변수
 `JELLY_ROCKS`), 국가 점수 `data/nations.json`(`JELLY_NATIONS`), 인터넷 생명체
-`data/creatures.json`(`JELLY_CREATURES`)이다. 아래 설명은 셋 다에 해당한다 — 모두
+`data/creatures.json`(`JELLY_CREATURES`)이다. 아래 설명은 넷 다에 해당한다 — 모두
 임시 파일에 쓴 뒤 `rename`으로 갈아 끼우고, 프로세스가 하나여야 한다. 돌 기록을 지우면
 **달 전체의 희귀 돌이 다시 무주공산이 된다**(플레이어 브라우저에 남은 도감 기록은
 그대로이지만, 같은 돌을 남이 다시 캘 수 있다).

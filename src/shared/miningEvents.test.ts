@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eventAt, eventRockId, eventSpecimenOf, remainingText, EVENT_SIZE, EVENT_SPREAD } from "./miningEvents";
-import { harvestMany, readMiningSave, siteGap, PRIZE_ROCKS } from "./mining";
+import { collectAnalyses, harvestMany, readMiningSave, siteGap, PRIZE_ROCKS } from "./mining";
 import { towards } from "../world/moon";
 
 describe("rare pile events", () => {
@@ -22,12 +22,14 @@ describe("rare pile events", () => {
     expect(new Set(elsewhere).size).toBe(4);
   });
 
-  it("keeps the grade of an event rock after a reload, and pays in shards only", () => {
+  it("keeps the grade of an event rock after a reload, and pays when the lab says", () => {
     const pile = eventAt(777);
     expect(eventSpecimenOf(pile.sites[0].id)).toEqual(pile.sites[0].specimen);
     expect(eventSpecimenOf(eventRockId(777, EVENT_SIZE))).toBeUndefined();
     expect(eventSpecimenOf("17:0/3")).toBeUndefined();
-    const save = harvestMany(readMiningSave(null), pile.sites.map(site => site.id));
+    const dug = harvestMany(readMiningSave(null), pile.sites.map(site => site.id));
+    // A pile is rare throughout, which the server knows from the ids.
+    const save = collectAnalyses(dug, pile.sites.map(site => ({ id: site.id, grade: "rare" as const })));
     expect(save.rocks).toBe(EVENT_SIZE * PRIZE_ROCKS.rare);
     expect(save.lifetime).toBe(EVENT_SIZE * PRIZE_ROCKS.rare);
     expect(harvestMany(save, [pile.sites[0].id])).toBe(save);

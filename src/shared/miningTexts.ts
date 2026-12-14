@@ -121,6 +121,43 @@ export interface MiningTexts {
     woke(name: string): string;
   };
 
+  /**
+   * The analysis lab: the queue a mined rock goes into, and what it cost to
+   * make that queue shorter.
+   *
+   * The wording keeps the two halves apart, as the creature reading does:
+   * what the lab **found** is measured, and the waiting is the game.
+   */
+  lab: {
+    eyebrow: string;
+    title: string;
+    close: string;
+    open: string;
+    button: string;
+    badge(held: number, done: number): string;
+    slots: string;
+    slotsOf(busy: number, all: number): string;
+    held(count: number, most: number): string;
+    queued(count: number): string;
+    empty: string;
+    full: string;
+    left(time: string): string;
+    sample: string;
+    results: string;
+    noResults: string;
+    collect: string;
+    collectAll(count: number): string;
+    found(kind: string, grade: string): string;
+    upgrades: string;
+    slotsUpgrade: string;
+    speedUpgrade: string;
+    slotsNow(count: number): string;
+    speedNow(percent: number): string;
+    most: string;
+    offline: string;
+    note: string;
+  };
+
   claimFailed: string;
   offline: string;
   pilesLabel: string;
@@ -334,6 +371,36 @@ const KO: MiningTexts = {
       fossil: "화석",
       gone: "소멸",
     },
+  },
+
+  lab: {
+    eyebrow: "표본 분석",
+    title: "분석 연구소",
+    close: "닫기",
+    open: "연구소",
+    button: "분석 연구소",
+    badge: (held, done) => done > 0 ? `결과 ${ko(done)}개` : `분석 중 ${ko(held)}개`,
+    slots: "분석 슬롯",
+    slotsOf: (busy, all) => `${ko(busy)} / ${ko(all)} 가동`,
+    held: (count, most) => `미확인 표본 ${ko(count)} / ${ko(most)}`,
+    queued: count => `대기 ${ko(count)}개`,
+    empty: "분석할 표본이 없어요. 돌멩이를 캐면 여기로 들어옵니다.",
+    full: "보관함이 가득 찼어요. 결과를 수령하면 자리가 납니다.",
+    left: time => `${time} 남음`,
+    sample: "미확인 표본",
+    results: "분석 결과",
+    noResults: "아직 끝난 분석이 없어요.",
+    collect: "수령",
+    collectAll: count => `${ko(count)}개 일괄 수령`,
+    found: (kind, grade) => `${grade} ${kind}`,
+    upgrades: "연구소 증설",
+    slotsUpgrade: "분석 슬롯 +",
+    speedUpgrade: "분석 시간 단축",
+    slotsNow: count => `지금 ${ko(count)}칸`,
+    speedNow: percent => `지금 ${percent}%`,
+    most: "최대",
+    offline: "서버에 닿지 않아 분석 상황을 읽지 못했어요. 분석은 서버에서 계속 진행됩니다.",
+    note: "분석은 서버에서 진행되므로 창을 닫아도 계속됩니다. 등급은 분석이 끝나야 알 수 있어요.",
   },
 
   ecosystem: {
@@ -581,6 +648,36 @@ const EN: MiningTexts = {
       fossil: "A fossil",
       gone: "Gone",
     },
+  },
+
+  lab: {
+    eyebrow: "Sample analysis",
+    title: "Analysis lab",
+    close: "Close",
+    open: "Lab",
+    button: "Analysis lab",
+    badge: (held, done) => done > 0 ? `${en(done)} ready` : `${en(held)} in analysis`,
+    slots: "Analysis slots",
+    slotsOf: (busy, all) => `${en(busy)} / ${en(all)} running`,
+    held: (count, most) => `Unidentified samples ${en(count)} / ${en(most)}`,
+    queued: count => `${en(count)} waiting`,
+    empty: "Nothing to analyse. Mine a rock and it arrives here.",
+    full: "The store is full. Collect some results to make room.",
+    left: time => `${time} left`,
+    sample: "Unidentified sample",
+    results: "Results",
+    noResults: "No analysis has finished yet.",
+    collect: "Collect",
+    collectAll: count => `Collect all ${en(count)}`,
+    found: (kind, grade) => `${grade} ${kind}`,
+    upgrades: "Lab upgrades",
+    slotsUpgrade: "One more slot",
+    speedUpgrade: "Shorter analysis",
+    slotsNow: count => `${en(count)} now`,
+    speedNow: percent => `${percent}% now`,
+    most: "Max",
+    offline: "The lab could not be reached. The analysis keeps running on the server.",
+    note: "The analysis runs on the server, so it carries on with the page shut. A grade is known only once it is done.",
   },
 
   ecosystem: {

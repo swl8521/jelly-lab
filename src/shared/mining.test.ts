@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buyHold, buyArea, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
+import { buyHold, buyArea, collectAnalyses, harvest, harvestMany, harvestTargets, goneRocks, pruneHarvest,
+  specimenOf, type MiningSave,
   areaLimit, areaRadius, holdDuration, regrowMs, rockCycle, AREA_TIERS, HOLD_TIERS, REGROW_MS, PRIZE_ROCKS,
   readMiningSave, rockSites,
   ITEMS, MOST_FLAGS, TRAVEL_COST, autoPressing, boosting, buyTimed, plantFlag, pressDuration, refillRegion,
@@ -8,6 +9,22 @@ import { ROCK_KINDS } from "./rockCatalog";
 import { towards } from "../world/moon";
 import { bandCount, columnCount } from "./sphereCells";
 import { spherePartition } from "./partition";
+
+/**
+ * Mining a rock and collecting what the lab found, as one step.
+ *
+ * Since 2026-12-14 those are two halves: the ground gives an unidentified
+ * sample and the analysis pays for it. Tests that are about the money say
+ * so with this; tests that are about the ground use `harvestMany` alone.
+ */
+function mineAndCollect(save: MiningSave, ids: readonly string[], now?: number): MiningSave {
+  const dug = harvestMany(save, ids, now);
+  if (dug === save) return save;
+  // The same rule `harvestMany` uses: a rock still in its hole gives nothing.
+  const known = goneRocks(save, now ?? Date.now());
+  const mined = [...new Set(ids)].filter(id => !known.has(id));
+  return collectAnalyses(dug, mined.map(id => ({ id, grade: specimenOf(id)?.rarity ?? "common" })));
+}
 
 describe("mining progression", () => {
   it("reads a flag from an older save as the first level and keeps buying from there", () => {
@@ -74,11 +91,31 @@ describe("mining progression", () => {
   });
 
   it("counts unique new rocks in one batch and never regrants mined rocks", () => {
-    const first = harvestMany(readMiningSave(null), ["a", "b", "b", "c"]);
+    const first = mineAndCollect(readMiningSave(null), ["a", "b", "b", "c"]);
     expect(first).toMatchObject({ rocks: 3, lifetime: 3 });
-    const second = harvestMany(first, ["b", "d"]);
+    const second = mineAndCollect(first, ["b", "d"]);
     expect(second).toMatchObject({ rocks: 4, lifetime: 4 });
     expect(harvestMany(second, ["a", "b"])).toBe(second);
+  });
+
+  it("gives a sample rather than money, until the lab says what it was", () => {
+    const dug = harvestMany(readMiningSave(null), ["17:0/1", "17:0/2"]);
+    // The hole is here and the region's tally has grown; the wallet has not.
+    expect(dug.harvested.map(taken => taken.id)).toEqual(["17:0/1", "17:0/2"]);
+    expect(dug.regions["17:0"]).toBe(2);
+    expect(dug.rocks).toBe(0);
+    expect(dug.lifetime).toBe(0);
+    expect(dug.collection).toEqual({});
+
+    // What the lab found is what pays, and the grade is the lab's to say.
+    const paid = collectAnalyses(dug, [
+      { id: "17:0/1", grade: "common" },
+      { id: "17:0/2", grade: "hero" },
+    ]);
+    expect(paid.rocks).toBe(1 + PRIZE_ROCKS.hero);
+    expect(paid.lifetime).toBe(paid.rocks);
+    // The kind is the page's own; the grade came back from the server.
+    expect(paid.collection[`${specimenOf("17:0/2")!.kind}:hero`]).toBe(1);
   });
 
   it("collects only the clicked rock before unlock and up to five nearby rocks afterwards", () => {
@@ -96,7 +133,7 @@ describe("mining progression", () => {
   });
   it("collects once per persistent rock and retains depletion after reload", () => {
     const id = rockSites("17:0").find(site => site.specimen.rarity === "common")!.id;
-    const first = harvest(readMiningSave(null), id);
+    const first = mineAndCollect(readMiningSave(null), [id]);
     expect(first.rocks).toBe(1);
     expect(harvest(first, id)).toBe(first);
     const restored = readMiningSave(JSON.stringify(first));
@@ -107,7 +144,7 @@ describe("mining progression", () => {
     let save = readMiningSave(null);
     expect(buyHold(save)).toBe(save);
     const cost = HOLD_TIERS[0].cost;
-    for (let i = 0; i < cost; i++) save = harvest(save, `rock/${i}`);
+    for (let i = 0; i < cost; i++) save = mineAndCollect(save, [`rock/${i}`]);
     const upgraded = buyHold(save);
     expect(upgraded).toMatchObject({ rocks: 0, lifetime: cost, hold: 1 });
     expect(buyHold(upgraded)).toBe(upgraded);
@@ -148,10 +185,10 @@ describe("what a prized rock pays", () => {
 
   it("pays a plain rock for material and its grade's own count for a prized find", () => {
     const common = sites.filter(site => site.specimen.rarity === "common").slice(0, 3);
-    const earned = harvestMany(readMiningSave(null), common.map(site => site.id));
+    const earned = mineAndCollect(readMiningSave(null), common.map(site => site.id));
     expect(earned.rocks).toBe(3);
     const prized = pick("rare");
-    const richer = harvestMany(earned, [prized.id]);
+    const richer = mineAndCollect(earned, [prized.id]);
     expect(richer.rocks).toBe(3 + PRIZE_ROCKS.rare);
     // `lifetime` counts what the Moon paid, prizes included: it can never sit
     // below `rocks`, or the save is read as broken and thrown away.
@@ -191,8 +228,8 @@ describe("rocks growing back", () => {
     expect([...goneRocks(save, start + hold)]).toEqual([]);
     // Mining it again before it is back earns nothing.
     expect(harvest(save, plain[0], start + 10)).toBe(save);
-    // Once it is back it is a rock again, and pays again.
-    const second = harvest(save, plain[0], start + hold);
+    // Once it is back it is a rock again, and gives a sample again.
+    const second = mineAndCollect(mineAndCollect(readMiningSave(null), [plain[0]], start), [plain[0]], start + hold);
     expect(second.rocks).toBe(2);
     expect(second.lifetime).toBe(2);
     expect(second.harvested).toEqual([{ id: plain[0], until: start + 2 * hold }]);
@@ -235,7 +272,7 @@ describe("rocks growing back", () => {
   it("forgets what has grown back, but never what a region has given", () => {
     const start = 1_000_000;
     let save = readMiningSave(null);
-    for (const id of plain.slice(0, 3)) save = harvest(save, id, start);
+    for (const id of plain.slice(0, 3)) save = mineAndCollect(save, [id], start);
     expect(save.regions["17:0"]).toBe(3);
     expect(pruneHarvest(save, start + 1)).toBe(save);
     const grown = pruneHarvest(save, start + REGROW_MS.common);
@@ -394,8 +431,8 @@ describe("what a whole catalog row pays", () => {
   it("pays the rare row's tenth on every prized rock it takes", () => {
     const sites = rockSites("17:0");
     const rare = sites.find(site => site.specimen.rarity === "rare")!;
-    const plain = harvestMany(readMiningSave(null), [rare.id]);
-    const paid = harvestMany(withRow("rare"), [rare.id]);
+    const plain = mineAndCollect(readMiningSave(null), [rare.id]);
+    const paid = mineAndCollect(withRow("rare"), [rare.id]);
     expect(paid.rocks).toBe(Math.round(PRIZE_ROCKS.rare * 1.1));
     expect(paid.rocks).toBeGreaterThan(plain.rocks);
   });

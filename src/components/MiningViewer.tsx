@@ -7,14 +7,17 @@ import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rock
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
-  buyHold, buyArea, harvestMany, isShared, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
+  buyHold, buyArea, harvestMany, pruneHarvest, rockCycle, areaLimit, holdDuration, AREA_TIERS, HOLD_TIERS,
   MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
+  buyLabSlots, buyLabSpeed, collectAnalyses, labSlots, labSpeed,
   ITEMS, MOST_FLAGS, autoPressing, boosting, buyTimed, overtaken, plantFlag, pullFlag, refillRegion, stand, travelTo,
   setReach,
   type MiningSave
 } from "../shared/mining";
 
 import { MiningRoom } from "../shared/miningRoom";
+import { LabRoom, NO_LAB, type LabResult, type LabState } from "../shared/labRoom";
+import { AnalysisLab } from "./AnalysisLab";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
@@ -131,6 +134,20 @@ export default function MiningViewer() {
   >(null);
   /** The ecosystem board, and the server's clock when it opened. */
   const [life, setLife] = useState<{ now: number } | null>(null);
+  /** The analysis lab, as the server last described it, and whether it answers. */
+  const [lab, setLab] = useState<LabState>(NO_LAB);
+  const [labOnline, setLabOnline] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
+  const labRoom = useRef<LabRoom | null>(null);
+  /**
+   * Collecting results, as the scene's own effect left it.
+   *
+   * The panel is drawn outside the effect that built the room, so what it
+   * calls is kept here rather than rebuilt on every render.
+   */
+  const collect = useRef<(what: { ids?: readonly string[]; all?: boolean }) => void>(() => {});
+  /** When the lab last refused a rock for want of room. */
+  const [labFull, setLabFull] = useState(0);
   const creatureRoom = useRef<CreatureRoom | null>(null);
 
   /**
@@ -232,8 +249,9 @@ export default function MiningViewer() {
       }
     });
     creatureRoom.current = living;
-    // What is already mine stays mine: the room is told on the first answer.
-    let claimedOwn = false;
+    // A mined rock is no longer claimed as it is picked up: it is a sample,
+    // and the room is asked only once the analysis says it is worth asking
+    // about (`award` below).
     const seen = new Set<number>();
     const room = new MiningRoom((state, reachable) => {
       setOnline(reachable);
@@ -247,14 +265,29 @@ export default function MiningViewer() {
         seen.add(pile.seed);
         setEvent({ lat: pile.lat, lon: pile.lon, at: Date.now() });
       }
-      if (claimedOwn) return;
-      claimedOwn = true;
-      const already = current.current.harvested.map(taken => taken.id).filter(isShared);
-      if (already.length) void room.claim(already);
     });
-    /** Adds what is now ours, whether it came from a press or from the room. */
-    const award = (ids: string[]) => {
-      const next = harvestMany(current.current, ids);
+    const lab = new LabRoom(state => { setLab(state); setLabOnline(true); },
+      () => ({ slots: labSlots(current.current), speed: labSpeed(current.current) }));
+    labRoom.current = lab;
+    /**
+     * Writes down what the lab found, and pays for it.
+     *
+     * The grades arrive here and nowhere else now. A prized one is still the
+     * room's to give - that is what `claim` asks - so it is asked for at the
+     * moment it turns out to be prized rather than at the moment it was
+     * mined, which is the one moment the page no longer knows anything.
+     */
+    const award = async (results: readonly LabResult[]) => {
+      if (results.length === 0) return;
+      const prized = results.filter(result => result.grade !== "common");
+      let kept = results;
+      if (prized.length > 0) {
+        const granted = new Set(await room.claim(prized.map(result => result.id)));
+        kept = results.filter(result => result.grade === "common" || granted.has(result.id));
+        if (kept.length < results.length) setMissed(Date.now());
+        if (granted.size > 0) void countries.refresh();
+      }
+      const next = collectAnalyses(current.current, kept);
       if (next === current.current) return;
       setGainAmount(next.lifetime - current.current.lifetime);
       const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
@@ -262,27 +295,35 @@ export default function MiningViewer() {
       setDiscovery(discovered.map(specimen => specimen.id));
       persist(next); setGained(value => value + 1);
       // Seventeen of these exist on the whole Moon, so finding one is not an
-      // ordinary click: it gets its own notice and its own sound.
-      const prize = ids.map(specimenOf).find(specimen => specimen?.rarity === "legendary");
-      if (prize) { setLegendary({ id: prize.id, at: Date.now() }); effects.celebrate(); }
+      // ordinary result: it gets its own notice and its own sound.
+      const prize = kept.find(result => result.grade === "legendary");
+      if (prize) {
+        const kind = specimenOf(prize.id)?.kind;
+        if (kind) setLegendary({ id: `${kind}:legendary` as SpecimenId, at: Date.now() });
+        effects.celebrate();
+      }
       else effects.play();
     };
+    collect.current = what => { void lab.collect(what).then(award); };
     const start = requestAnimationFrame(() => {
       try {
         manager = new MiningScene(host.current!, () => current.current, ids => {
-          // Plain material is ours as we pick it up; rare and above is the room's to give.
-          const plain = ids.filter(id => !isShared(id));
-          const prized = ids.filter(isShared);
-          if (plain.length) award(plain);
-          if (!prized.length) return;
-          void room.claim(prized).then(granted => {
-            if (granted.length) award(granted);
-            // The country's score has just moved: ask the board now rather
-            // than leaving a stale rank up until the next round.
-            if (granted.length) void countries.refresh();
-            // Answered either way: what was ours stays gone, the rest stands again.
-            manager?.settle(prized);
-            if (granted.length < prized.length) setMissed(Date.now());
+          // A mined rock is an unidentified sample: the hole is the page's,
+          // and what was in it is the lab's to say (2026-12-14 기획).
+          const dug = harvestMany(current.current, ids);
+          if (dug !== current.current) persist(dug);
+          effects.play();
+          void lab.deposit(ids).then(taken => {
+            // A full lab takes nothing, and a rock it would not take is a
+            // rock that should still be standing there.
+            const refused = ids.filter(id => !taken.includes(id));
+            if (refused.length === 0) return;
+            persist({
+              ...current.current,
+              harvested: current.current.harvested.filter(rock => !refused.includes(rock.id)),
+            });
+            manager?.settle(refused);
+            setLabFull(Date.now());
           });
         }, (key, count, coords) => {
           setPlace({ key, count, ...coords }); setReady(true);
@@ -298,6 +339,7 @@ export default function MiningViewer() {
         manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
         room.start();
         countries.start();
+        lab.start();
         living.start();
       } catch {
         setError("scene");
@@ -306,6 +348,7 @@ export default function MiningViewer() {
     return () => {
       cancelAnimationFrame(start); room.stop(); countries.stop(); nationRoom.current = null;
       living.stop(); creatureRoom.current = null;
+      lab.stop(); labRoom.current = null; collect.current = () => {};
       manager?.dispose(); scene.current = null;
       effects.dispose(); feedback.current = null;
       board.removeEventListener("pointerdown", wake);
@@ -418,12 +461,18 @@ export default function MiningViewer() {
     return () => clearTimeout(timer);
   }, [missed]);
   useEffect(() => {
+    if (!labFull) return;
+    const timer = setTimeout(() => setLabFull(0), 4000);
+    return () => clearTimeout(timer);
+  }, [labFull]);
+  useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if ((event.code === "KeyI" || event.code === "KeyB") && !event.repeat) { event.preventDefault(); setCatalog(open => !open); }
       if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
       if (event.code === "KeyL" && !event.repeat) { event.preventDefault(); toggleLife(); }
-      if (event.code === "Escape") { setCatalog(false); setMap(null); setLife(null); }
+      if (event.code === "KeyR" && !event.repeat) { event.preventDefault(); setLabOpen(open => !open); }
+      if (event.code === "Escape") { setCatalog(false); setMap(null); setLife(null); setLabOpen(false); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -448,6 +497,9 @@ export default function MiningViewer() {
         <div className="mining-balance"><span>{text.plainRocks}</span>
           <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
         <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
+        {/* The lab is the loop now: a rock is worth nothing until it is read. */}
+        <button className="mining-bag is-lab" onClick={() => setLabOpen(true)}>{text.lab.button}
+          <span>{text.lab.badge(lab.held, lab.done.length)}</span></button>
         {affordable > 0 && <button className="mining-items-hint"
           onClick={() => itemsBox.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
           {text.itemsReady(affordable)}
@@ -590,6 +642,15 @@ export default function MiningViewer() {
     {met !== null && <CreatureReading
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
       now={met.now} lang={lang} onClose={() => setMet(null)} />}
+    {labFull > 0 && <div key={`labfull-${labFull}`} className="mining-missed" role="status">
+      {text.lab.full}
+    </div>}
+    {labOpen && <AnalysisLab lab={lab} save={save} online={labOnline} lang={lang}
+      now={() => labRoom.current?.now() ?? Date.now()}
+      onCollect={what => collect.current(what)}
+      onSlots={() => persist(buyLabSlots(current.current))}
+      onSpeed={() => persist(buyLabSpeed(current.current))}
+      onClose={() => setLabOpen(false)} />}
     {life && <EcosystemBoard creatures={creatures.creatures} events={creatures.events} past={creatures.past}
       now={life.now} lang={lang}
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}

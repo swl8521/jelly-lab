@@ -5,6 +5,7 @@ import { createSharedApi } from './server/shared-api.mjs'
 import { createRocks } from './server/rocks.mjs'
 import { createNations } from './server/nations.mjs'
 import { createCreatures } from './server/creatures.mjs'
+import { createLab } from './server/lab.mjs'
 
 /**
  * The registers the dev and preview servers share with the page.
@@ -15,19 +16,20 @@ function devRegisters() {
   const rocks = createRocks({ file: 'data/rocks.dev.json' });
   const nations = createNations({ file: 'data/nations.dev.json' });
   const creatures = createCreatures({ file: 'data/creatures.dev.json' });
+  const lab = createLab({ file: 'data/lab.dev.json' });
   // The dev server takes a fixed admin token when none is in the environment.
   // Only this server and `vite preview` do; the real one (server/start.mjs)
   // stays shut without `JELLY_ADMIN_TOKEN`. Hatching a creature by hand is
   // the only way to watch a birth, and a token that has to be exported into
   // the right window first is a footgun, not a safeguard, on localhost.
   const api = createSharedApi({
-    rocks, nations, creatures,
+    rocks, nations, creatures, lab,
     adminToken: process.env.JELLY_ADMIN_TOKEN || 'dev',
   });
   return {
     api,
     creatures,
-    close() { api.close(); rocks.close(); nations.close(); creatures.close(); },
+    close() { api.close(); rocks.close(); nations.close(); creatures.close(); lab.close(); },
   };
 }
 

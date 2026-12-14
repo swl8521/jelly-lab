@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { ROCK_KINDS, SPECIMENS, specimenAt, readRockCollection, rarityAt, wholeGrades } from "./rockCatalog";
-import { buyArea, buyHold, harvestMany, readMiningSave, rockSites, PRIZE_ROCKS } from "./mining";
+import { buyArea, buyHold, collectAnalyses, harvestMany, readMiningSave, rockSites, PRIZE_ROCKS } from "./mining";
 import { bandCount, columnCount } from "./sphereCells";
 
 it("keeps sixteen distinct combinations and stable rare deposits", () => {
@@ -46,7 +46,12 @@ it("pays a prized specimen its grade in rocks, and records batch finds once", ()
   const ordinary = sites.find(site => site.specimen.rarity === "common")!;
   // A rare rock, not a legendary one: legendary is too thin on the ground to rely on here.
   const prized = sites.find(site => site.specimen.rarity === "rare")!;
-  const save = harvestMany(readMiningSave(null), [ordinary.id, prized.id, prized.id]);
+  const dug = harvestMany(readMiningSave(null), [ordinary.id, prized.id, prized.id]);
+  // What the lab found: the grade is the server's word, the kind the page's.
+  const save = collectAnalyses(dug, [
+    { id: ordinary.id, grade: "common" },
+    { id: prized.id, grade: "rare" },
+  ]);
   expect(save.rocks).toBe(1 + PRIZE_ROCKS.rare);
   expect(save.lifetime).toBe(save.rocks);
   expect(save.collection[prized.specimen.id]).toBe(1);
@@ -65,7 +70,7 @@ it("preserves older progress without inventing historical specimen identities", 
   expect(readMiningSave(JSON.stringify(old)))
     .toEqual({
       ...old, hold: 1, area: 1, collection: {}, harvested: [], regions: { "17:0": 1 },
-      boostUntil: 0, autoUntil: 0, flags: [], stood: null,
+      boostUntil: 0, autoUntil: 0, flags: [], stood: null, labSlots: 0, labSpeed: 0,
     });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });

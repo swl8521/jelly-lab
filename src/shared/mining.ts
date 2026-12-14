@@ -91,6 +91,56 @@ export const ITEMS = {
 } as const;
 export type ItemName = keyof typeof ITEMS;
 
+/**
+ * The analysis lab, level by level (2026-12-14 사용자 기획).
+ *
+ * Two ladders, bought separately: how many samples can be under analysis at
+ * once, and how long one takes. They are what the rocks are now spent on,
+ * because a rock no longer pays the moment it is mined - it goes into the
+ * queue, and the queue is the game.
+ *
+ * The server holds the clock and clamps both (`server/lab.mjs`), so these
+ * numbers have to stay inside its own table: at most 12 slots, and never
+ * quicker than four tenths of the plain time.
+ */
+export const LAB_BASE_SLOTS = 5;
+export const LAB_SLOT_TIERS = [
+  { cost: 300, slots: 6 },
+  { cost: 700, slots: 7 },
+  { cost: 1_400, slots: 8 },
+  { cost: 2_500, slots: 10 },
+  { cost: 4_000, slots: 12 },
+] as const;
+export const LAB_SPEED_TIERS = [
+  { cost: 250, speed: 0.9 },
+  { cost: 600, speed: 0.8 },
+  { cost: 1_200, speed: 0.7 },
+  { cost: 2_200, speed: 0.55 },
+  { cost: 3_500, speed: 0.4 },
+] as const;
+
+/** How many samples this save's lab runs at once. */
+export function labSlots(save: MiningSave): number {
+  return save.labSlots > 0 ? LAB_SLOT_TIERS[save.labSlots - 1].slots : LAB_BASE_SLOTS;
+}
+
+/** How long an analysis takes here, as a share of the plain time. */
+export function labSpeed(save: MiningSave): number {
+  return save.labSpeed > 0 ? LAB_SPEED_TIERS[save.labSpeed - 1].speed : 1;
+}
+
+export function buyLabSlots(save: MiningSave): MiningSave {
+  const next = LAB_SLOT_TIERS[save.labSlots];
+  return !next || save.rocks < next.cost ? save
+    : { ...save, rocks: save.rocks - next.cost, labSlots: save.labSlots + 1 };
+}
+
+export function buyLabSpeed(save: MiningSave): MiningSave {
+  const next = LAB_SPEED_TIERS[save.labSpeed];
+  return !next || save.rocks < next.cost ? save
+    : { ...save, rocks: save.rocks - next.cost, labSpeed: save.labSpeed + 1 };
+}
+
 /** As many flags as a save keeps. A map of five hundred dots says nothing. */
 export const MOST_FLAGS = 50;
 
@@ -143,6 +193,9 @@ export interface MiningSave {
    * said, which starts at the Apollo 11 site as every save used to.
    */
   stood: { lat: number; lon: number } | null;
+  /** The analysis lab's two ladders, as levels into the tiers above. */
+  labSlots: number;
+  labSpeed: number;
 }
 
 /** Remembers where the view is standing, when it has actually moved. */
@@ -332,7 +385,8 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, hold: 0, area: 0, collection: {},
-    harvested: [], regions: {}, boostUntil: 0, autoUntil: 0, flags: [], stood: null };
+    harvested: [], regions: {}, boostUntil: 0, autoUntil: 0, flags: [], stood: null,
+    labSlots: 0, labSpeed: 0 };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -369,8 +423,13 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     const stood = spot && Number.isFinite(spot.lat) && Number.isFinite(spot.lon)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
       ? { lat: spot.lat as number, lon: spot.lon as number } : null;
+    // A save from before the lab has neither ladder, which reads as level 0:
+    // five slots at the plain speed, exactly as a new lab.
+    const labSlots = levelOf(value.labSlots, LAB_SLOT_TIERS.length, 0) ?? 0;
+    const labSpeed = levelOf(value.labSpeed, LAB_SPEED_TIERS.length, 0) ?? 0;
     return { rocks: value.rocks, lifetime, hold, area, collection: readRockCollection(value.collection),
-      harvested, regions, boostUntil: when(value.boostUntil), autoUntil: when(value.autoUntil), flags, stood };
+      harvested, regions, boostUntil: when(value.boostUntil), autoUntil: when(value.autoUntil), flags, stood,
+      labSlots, labSpeed };
   } catch { return fresh; }
 }
 
@@ -409,36 +468,59 @@ function readRegions(value: unknown, legacyIds: readonly string[]): Record<strin
   return regions;
 }
 
+/**
+ * Takes rocks out of the ground, and pays nothing for them.
+ *
+ * Mining used to be the whole transaction: the page read the grade off the
+ * id, paid itself and wrote the catalog. Since 2026-12-14 a rock is an
+ * **unidentified sample** - the hole is here, the tally of what this region
+ * has given is here, and what the rock was comes back from the analysis
+ * lab later ({@link collectAnalyses}).
+ */
 export function harvestMany(save: MiningSave, ids: readonly string[], now = Date.now()): MiningSave {
   const grown: TakenRock[] = [];
   const known = goneRocks(save, now);
   const added = [...new Set(ids)].filter(id => !known.has(id));
   if (!added.length) return save;
-  const collection = { ...save.collection };
   const regions = { ...save.regions };
-  let paid = 0;
-  // Read before the collection grows: the row that was whole is what pays.
-  const bonus = setPrize(save);
   for (const id of added) {
-    // An event pile's rocks carry their own ids, and keep their grade after a reload.
+    // The grade still sets how long the ground takes to fill in. It is the
+    // last thing the page reads a grade for, and it goes when the judging
+    // moves to the server (`docs/SAMPLE_ANALYSIS.md`, 3단계).
     const specimen = specimenOf(id);
-    if (!specimen || !isPrized(specimen.rarity)) paid++;
-    else paid += Math.round(PRIZE_ROCKS[specimen.rarity] * (1 + bonus));
-    if (specimen) collection[specimen.id] = (collection[specimen.id] ?? 0) + 1;
     const region = regionOf(id);
     if (region) regions[region] = (regions[region] ?? 0) + 1;
     grown.push({ id, until: now + regrowMs(specimen?.rarity) });
   }
   // What grew back is dropped here, so the list stays the size of a few hours' work.
   const standing = save.harvested.filter(taken => taken.until > now);
-  // `lifetime` counts every rock the Moon has paid, prizes included. It has
-  // to be at least `rocks`, or the save reads as broken, and it is what tells
-  // a newer save from an older one.
-  return { ...save, rocks: save.rocks + paid,
-    lifetime: save.lifetime + paid, collection, regions,
-    harvested: [...standing, ...grown] };
+  return { ...save, regions, harvested: [...standing, ...grown] };
 }
 export function harvest(save: MiningSave, id: string, now = Date.now()): MiningSave { return harvestMany(save, [id], now); }
+
+/**
+ * Writes down what the lab found, and pays for it.
+ *
+ * The grade comes from the server, which worked it out from the rock's id;
+ * the kind is the page's own and says nothing about worth. A result is
+ * handed over once, so this is where the rocks and the catalog grow.
+ */
+export function collectAnalyses(save: MiningSave,
+  results: readonly { id: string; grade: RockRarity }[]): MiningSave {
+  if (results.length === 0) return save;
+  const collection = { ...save.collection };
+  let paid = 0;
+  // Read before the collection grows: the row that was whole is what pays.
+  const bonus = setPrize(save);
+  for (const result of results) {
+    if (!isPrized(result.grade)) paid++;
+    else paid += Math.round(PRIZE_ROCKS[result.grade] * (1 + bonus));
+    const kind = specimenOf(result.id)?.kind;
+    if (kind) collection[`${kind}:${result.grade}`] = (collection[`${kind}:${result.grade}`] ?? 0) + 1;
+  }
+  // `lifetime` counts every rock the Moon has paid, prizes included.
+  return { ...save, rocks: save.rocks + paid, lifetime: save.lifetime + paid, collection };
+}
 export function buyArea(save: MiningSave): MiningSave {
   const next = AREA_TIERS[save.area];
   return !next || save.rocks < next.cost ? save : { ...save, rocks: save.rocks - next.cost, area: save.area + 1 };

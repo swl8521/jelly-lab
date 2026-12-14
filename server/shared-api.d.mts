@@ -22,6 +22,11 @@ export function createSharedApi(
      * the creature route answers 404 and the page draws none.
      */
     creatures?: import("./creatures.d.mts").CreatureRegister;
+    /**
+     * The analysis lab. Without it the page can mine but cannot find out
+     * what it has mined.
+     */
+    lab?: import("./lab.d.mts").LabRegister;
   },
 ): {
   handle(request: IncomingMessage, response: ServerResponse): boolean;

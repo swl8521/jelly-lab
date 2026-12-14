@@ -78,6 +78,11 @@ export function createSharedApi(options = {}) {
    * the creature route answers 404 and the page draws none.
    */
   const creatures = options.creatures ?? null;
+  /**
+   * The analysis lab. Without it the page can mine but cannot find out what
+   * it has mined, which is why the panel says so rather than guessing.
+   */
+  const lab = options.lab ?? null;
 
   /**
    * Whether this is our own page asking, rather than another site.
@@ -85,6 +90,14 @@ export function createSharedApi(options = {}) {
    * The header is one a form or an image cannot set, so a cross-site request
    * that reaches here at all is refused before it can claim anything.
    */
+  /** The lab upgrades the page says it has bought. The register clamps them. */
+  function upgradesIn(url) {
+    return {
+      slots: Number(url.searchParams.get("slots")),
+      speed: Number(url.searchParams.get("speed")),
+    };
+  }
+
   function sameOrigin(request, action) {
     return request.headers["x-jelly-action"] === action
       && request.headers["sec-fetch-site"] !== "cross-site";
@@ -151,6 +164,88 @@ export function createSharedApi(options = {}) {
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify(reply));
+        });
+
+        return true;
+      }
+
+      /**
+       * This browser's analysis lab, run forward to now.
+       *
+       * The upgrades ride in the query, because they are still the page's
+       * (`server/lab.mjs` says why) and the register clamps them.
+       */
+      if (path === "/api/shared/lab" && request.method === "GET") {
+        if (!lab) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        const headers = { "content-type": "application/json", "cache-control": "no-store" };
+        const token = readToken(request);
+        if (!token) headers["set-cookie"] = freshCookie();
+
+        // A browser with no token yet has no lab either; it is given one on
+        // the next ask, with the cookie it has just been handed.
+        response.writeHead(200, headers).end(JSON.stringify(token
+          ? lab.state(token, upgradesIn(url))
+          : lab.empty(upgradesIn(url))));
+        return true;
+      }
+
+      /**
+       * Hands the lab what has just come out of the ground.
+       *
+       * The answer says which ids it took. A full lab takes none, and the
+       * page leaves those rocks standing rather than losing them.
+       */
+      if (path === "/api/shared/lab" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request, 8 * 1024).then((value) => {
+          if (!Array.isArray(value?.ids)) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.deposit(token, value.ids, upgradesIn(url))));
+        });
+
+        return true;
+      }
+
+      /**
+       * Collects finished analyses: these ids, or everything that is done.
+       *
+       * The grade comes back here and nowhere else, worked out from the
+       * rock's id by the server. It is handed over once.
+       */
+      if (path === "/api/shared/lab/collect" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request, 8 * 1024).then((value) => {
+          const ids = Array.isArray(value?.ids) ? value.ids : [];
+          const all = value?.all === true;
+          if (!all && ids.length === 0) {
+            response.writeHead(400).end();
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.collect(token, { ids, all }, upgradesIn(url))));
         });
 
         return true;
