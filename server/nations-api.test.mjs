@@ -7,7 +7,6 @@ import { createSharedApi } from "./shared-api.mjs";
 import { createNations } from "./nations.mjs";
 import { createRocks } from "./rocks.mjs";
 import { seasonEnd, seasonOf } from "./season.mjs";
-import { SharedWorld } from "../src/shared/SharedWorld";
 import { rockSites } from "../src/shared/mining";
 
 const sites = rockSites("17:0");
@@ -28,7 +27,7 @@ async function start() {
   folder = mkdtempSync(join(tmpdir(), "nations-api-"));
   nations = createNations({ file: join(folder, "nations.json"), saveAfterMs: 1 });
   rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, seed: () => 7 });
-  api = createSharedApi(new SharedWorld(), { nations, rocks });
+  api = createSharedApi({ nations, rocks });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;
@@ -92,7 +91,7 @@ it("refuses a choice without a token, without the action header, or of no countr
 
 it("says there is no board at all when the room keeps no score", async () => {
   folder = mkdtempSync(join(tmpdir(), "nations-api-"));
-  api = createSharedApi(new SharedWorld(), {});
+  api = createSharedApi({});
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;

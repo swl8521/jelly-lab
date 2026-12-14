@@ -7,7 +7,12 @@ import {
   distanceToCell,
   isWithinInterest,
 } from "./aoi";
-import { DEFAULT_INTEREST_RADIUS } from "../physics/WorldBounds";
+
+/**
+ * A sample radius, in units, for the interest tests. Any distance will do:
+ * what is being checked is the edge of a cell, not how far the page looks.
+ */
+const DEFAULT_INTEREST_RADIUS = 24;
 
 describe("rounding a viewpoint to a cell", () => {
   it("gives everyone in the same square the same key", () => {

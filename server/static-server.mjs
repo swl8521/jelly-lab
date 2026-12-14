@@ -118,11 +118,8 @@ export function createStaticServer(root, api, watch) {
     createReadStream(file.filePath).pipe(response);
   });
 
-  // 스냅샷을 바이트로 보내는 소켓. 공유방 경로가 아닌 업그레이드는 거절한다.
-  server.on("upgrade", (request, socket, head) => {
-    if (api?.upgrade?.(request, socket, head)) return;
-    socket.destroy();
-  });
+  // 이 서버는 소켓을 쓰지 않는다. 업그레이드 요청은 모두 거절한다.
+  server.on("upgrade", (_request, socket) => socket.destroy());
 
   return server;
 }

@@ -1,60 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell } from "./aoi";
-import { flatPartition, hasLeftRoom, isWithinRoom, spherePartition } from "./partition";
+import { hasLeftRoom, spherePartition } from "./partition";
 import { bandCount, columnCount, sphereCellCount, groundDistance } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, latLonOf } from "../world/moon";
-
-describe("the plane, through the partition", () => {
-  const flat = flatPartition();
-
-  it("gives the same room as the function it stands in for", () => {
-    // The point of the parity: the abstraction replaced live code in the
-    // shared room, and a room that moved by half a cell would move every
-    // jelly, room code and morsel stock with it.
-    for (let x = -40; x <= 40; x += 2.5) {
-      for (let z = -40; z <= 40; z += 7) {
-        expect(flat.keyOf({ x, z })).toBe(cellKeyOf(x, z));
-      }
-    }
-  });
-
-  it("gives the same distance, middle and neighbours", () => {
-    for (const key of ["0:0", "-1:2", "3:-4"]) {
-      const cell = cellOf(key);
-
-      expect(flat.centreOf(key)).toEqual({
-        x: (cell.minX + cell.maxX) / 2, y: 0, z: (cell.minZ + cell.maxZ) / 2,
-      });
-      expect(flat.within(key, 20).sort()).toEqual(cellsWithinInterest(key, 20).sort());
-
-      for (const point of [{ x: 0, z: 0 }, { x: 30, z: -11 }, { x: -7.5, z: 44 }]) {
-        expect(flat.distanceTo(key, point)).toBeCloseTo(
-          distanceToCell(cell, point.x, point.z), 12,
-        );
-      }
-    }
-  });
-
-  it("does not care how high something is", () => {
-    // Which room a jelly is in has never depended on it, and the plane keeps
-    // it that way now that height is carried: a jumping jelly stays put.
-    expect(flat.keyOf({ x: 5, y: 900, z: 5 })).toBe(flat.keyOf({ x: 5, y: -900, z: 5 }));
-  });
-
-  it("puts a place that is not a number infinitely far off, not nowhere", () => {
-    // It used to come out NaN, which answered "is it near" correctly by
-    // accident and sorted bodies in no defined order at all.
-    expect(flat.distanceTo("0:0", { x: Number.NaN, z: 0 })).toBe(Infinity);
-    expect(isWithinRoom(flat, "0:0", { x: Number.NaN, z: 0 }, 1e9)).toBe(false);
-  });
-
-  it("can be cut into rooms of another size", () => {
-    const wide = flatPartition(AOI_CELL_SIZE * 2);
-
-    expect(wide.size).toBe(AOI_CELL_SIZE * 2);
-    expect(wide.keyOf({ x: 20, z: 0 })).toBe(cellKeyOf(20, 0, AOI_CELL_SIZE * 2));
-  });
-});
 
 describe("the ball, through the partition", () => {
   const ball = spherePartition();

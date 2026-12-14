@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createCreatures, GONE_MS, LEVELS } from "./creatures.mjs";
-import { SharedWorld } from "../src/shared/SharedWorld";
 import { readCreatureReply } from "../src/shared/creatureRoom";
 import { STAGES } from "../src/shared/creatures";
 
@@ -27,7 +26,7 @@ async function start(options = {}) {
     file: join(folder, "creatures.json"), saveAfterMs: 1, timer: false, lookup: NO_DNS,
     secret: "a-key-for-the-tests-only-0123456789",
   });
-  api = createSharedApi(new SharedWorld(), { creatures, ...options });
+  api = createSharedApi({ creatures, ...options });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;
@@ -134,7 +133,7 @@ it("agrees with the page about when a creature is gone", () => {
 });
 
 it("is not there at all in a build that watches no traffic", async () => {
-  api = createSharedApi(new SharedWorld(), {});
+  api = createSharedApi({});
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;

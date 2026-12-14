@@ -1,28 +1,20 @@
-import { AOI_CELL_SIZE, cellKeyOf, cellOf, cellsWithinInterest, distanceToCell } from "./aoi";
 import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 import {
   SPHERE_CELL_SIZE, distanceToSphereCell, sphereCellKeyOf, sphereCellOf, sphereCellsWithin,
 } from "./sphereCells";
 
 /**
- * How the world is cut into rooms, as one thing the room can be handed.
+ * How the Moon is cut into rooms, as one thing the page can be handed.
  *
- * The shared room has been a plane since it began, and a plane's rooms are
- * squares of it: `cellKeyOf(x, z)` and a box with four edges. The Moon as a
- * ball has rooms too - bands of latitude, see `sphereCells.ts` - but it has
- * no plane to cut them out of, and the two share almost nothing beyond the
- * fact that a place is in exactly one room and a room has neighbours.
+ * Everything that asks which room a place is in, which rooms a watcher can
+ * see, and how far outside a room something lies goes through this, so the
+ * room code is written once rather than copied wherever a room is needed.
  *
- * That "almost nothing" is this interface. Everything in `SharedWorld` that
- * asks which room a jelly is in, which rooms a watcher can see, and how far
- * outside a room something lies goes through it, so the flat world and the
- * ball are two implementations rather than two copies of the room code.
- *
- * Keys are strings and stay opaque: a flat key is `column:row`, a sphere key
- * is `band:column`, and no caller is allowed to know which. Room codes, the
- * visited list and the morsel stock are all held by key, so a key that meant
- * one room under one partition and another under the next would be a room
- * swapping its contents - which is why a world keeps one partition for life.
+ * Keys are strings and stay opaque - a sphere key is `band:column` - and no
+ * caller is allowed to know the shape. Room codes and what has been dug out
+ * of a room are held by key, so a key that meant one room under one
+ * partition and another under the next would be a room swapping its
+ * contents: which is why the Moon keeps one partition for life.
  */
 export interface RoomPartition {
   /** How wide a room is meant to be, along the ground, in units. */
@@ -46,7 +38,7 @@ export interface RoomPartition {
   centreOf(key: string): Place;
 }
 
-/** A place in the world. `y` is optional for the plane, which ignores it. */
+/** A place in the world. */
 export interface Place {
   readonly x: number;
   readonly y?: number;
@@ -54,62 +46,13 @@ export interface Place {
 }
 
 /**
- * Whether a place is close enough to a room that everyone in the room should
- * be told about it. Measured from the room rather than from one person, so
- * the answer is the same for everyone sharing the payload.
- */
-export function isWithinRoom(
-  partition: RoomPartition,
-  key: string,
-  point: Place,
-  reach: number,
-): boolean {
-  return partition.distanceTo(key, point) <= reach;
-}
-
-/**
- * The plane the shared room has always been.
- *
- * Parsed cells are kept rather than re-read, because `distanceTo` is asked
- * once per jelly per tick and splitting a string to get there would be the
- * same work over and over. Bounded by the rooms that have been asked about.
- */
-export function flatPartition(size: number = AOI_CELL_SIZE): RoomPartition {
-  const boxes = new Map<string, ReturnType<typeof cellOf>>();
-  const box = (key: string) => {
-    const held = boxes.get(key);
-    if (held) return held;
-
-    const made = cellOf(key, size);
-    boxes.set(key, made);
-    return made;
-  };
-
-  return {
-    size,
-    keyOf: (point) => cellKeyOf(point.x, point.z, size),
-    within: (key, reach) => cellsWithinInterest(key, reach, size),
-    distanceTo: (key, point) => {
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.z)) return Infinity;
-
-      return distanceToCell(box(key), point.x, point.z);
-    },
-    centreOf: (key) => {
-      const cell = box(key);
-
-      return { x: (cell.minX + cell.maxX) / 2, y: 0, z: (cell.minZ + cell.maxZ) / 2 };
-    },
-  };
-}
-
-/**
  * The Moon as a ball, cut into bands of latitude.
  *
  * A place arrives as a point in space rather than a latitude and longitude,
- * because that is what a jelly's particles give: the direction from the
- * Moon's centre is what says where on the ball it stands, and its distance
- * from the centre - how high it is - says nothing about which room it is in.
- * A jelly in the air over a room is in that room.
+ * because that is what the page has to hand: the direction from the Moon's
+ * centre is what says where on the ball it stands, and its distance from the
+ * centre - how high it is - says nothing about which room it is in. A place
+ * in the air over a room is in that room.
  */
 export function spherePartition(
   size: number = SPHERE_CELL_SIZE,
@@ -171,27 +114,4 @@ export function hasLeftRoom(
   if (!reported) return true;
 
   return partition.keyOf(reported) !== partition.keyOf(now);
-}
-
-/**
- * Where somebody with nowhere of their own is put, and looks.
- *
- * A ball has no middle of its surface, so one is chosen: the **middle of the
- * room** that holds the point where the equator meets the prime meridian.
- *
- * The middle of that room rather than the crossing itself, which is a corner
- * where four rooms meet: the first jellies a world holds would be split
- * between them, and each would see only some of the others. The flat world
- * laid its grid out for the same reason - cell `0:0` was the square the
- * origin sat in the middle of, not the corner four squares shared. The origin
- * itself will not do at all: on a ball that is the Moon's own centre, which
- * is not a place anybody can stand or look from.
- *
- * **The page reads this too.** The room puts a newcomer's jelly here, and a
- * page that aimed its camera at the crossing instead would be pointing twelve
- * units away - which, at the distance the camera stands, is a jelly off the
- * side of the screen. One definition, so there is nothing to keep in step.
- */
-export function homePlace(partition: RoomPartition = spherePartition()): Place {
-  return partition.centreOf(partition.keyOf({ x: 0, y: 0, z: MOON_SPHERE_RADIUS }));
 }

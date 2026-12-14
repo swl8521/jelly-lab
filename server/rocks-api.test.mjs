@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createRocks } from "./rocks.mjs";
-import { SharedWorld } from "../src/shared/SharedWorld";
 import { rockSites } from "../src/shared/mining";
 
 const prized = rockSites("17:0").filter(site => site.specimen.rarity !== "common").map(site => site.id);
@@ -23,7 +22,7 @@ afterEach(async () => {
 async function start(options = {}) {
   folder = mkdtempSync(join(tmpdir(), "rocks-api-"));
   rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, ...options });
-  api = createSharedApi(new SharedWorld(), { rocks });
+  api = createSharedApi({ rocks });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;
@@ -73,7 +72,7 @@ it("refuses a claim without a token or without the room's own header", async () 
 });
 
 it("is not there at all in a build that keeps no register", async () => {
-  api = createSharedApi(new SharedWorld(), {});
+  api = createSharedApi({});
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
