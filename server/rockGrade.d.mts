@@ -1,17 +1,12 @@
-/** Rolls below this are rare, hero or legendary; above it, plain material. */
-export const PRIZED_BELOW: number;
+/** What a rock's id says about it without a key. The grade is in judge.d.mts. */
 
-/** The seed of the pile a rock id belongs to, or null for an ordinary rock. */
+export const ROCK_KINDS: readonly string[];
+
+/** Whether this is an id the Moon could have made at all. */
+export function isRockId(id: unknown): boolean;
+/** The seed of the pile an id belongs to, or null for an ordinary rock. */
 export function eventSeedOf(id: unknown): number | null;
-
-/** The grade a rock id stands for; anything unreadable is common. */
-export function gradeOf(id: unknown): "common" | "rare" | "hero" | "legendary";
-
-/** What one rock of each grade is worth to its country on the board. */
-export const SCORE_VALUE: Record<"common" | "rare" | "hero" | "legendary", number>;
-
-/** What these rock ids are worth to a country, read from the ids themselves. */
-export function worthOf(ids: unknown): number;
-
-/** Whether a rock id is one the room shares: rare and above, or any pile rock. */
-export function isPrized(id: unknown): boolean;
+/** What kind of rock an id stands for, or null for an id we cannot read. */
+export function kindOf(id: unknown): string | null;
+/** Which region a rock came from, or null for a pile's rock. */
+export function regionOf(id: unknown): string | null;

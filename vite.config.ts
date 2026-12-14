@@ -6,6 +6,7 @@ import { createRocks } from './server/rocks.mjs'
 import { createNations } from './server/nations.mjs'
 import { createCreatures } from './server/creatures.mjs'
 import { createLab } from './server/lab.mjs'
+import { createJudge } from './server/judge.mjs'
 
 /**
  * The registers the dev and preview servers share with the page.
@@ -13,17 +14,20 @@ import { createLab } from './server/lab.mjs'
  * 개발 기록은 서비스 파일과 섞지 않는다.
  */
 function devRegisters() {
-  const rocks = createRocks({ file: 'data/rocks.dev.json' });
+  // 무엇이 희귀한지는 이 키가 정한다. 등록부마다 따로 만들면 서로 다른 달을 보게 되므로
+  // 하나를 만들어 모두에게 넘긴다. 개발용 키는 서비스 키와 섞지 않는다.
+  const judge = createJudge({ file: 'data/judge.dev.json' });
+  const rocks = createRocks({ file: 'data/rocks.dev.json', judge });
   const nations = createNations({ file: 'data/nations.dev.json' });
   const creatures = createCreatures({ file: 'data/creatures.dev.json' });
-  const lab = createLab({ file: 'data/lab.dev.json' });
+  const lab = createLab({ file: 'data/lab.dev.json', judge });
   // The dev server takes a fixed admin token when none is in the environment.
   // Only this server and `vite preview` do; the real one (server/start.mjs)
   // stays shut without `JELLY_ADMIN_TOKEN`. Hatching a creature by hand is
   // the only way to watch a birth, and a token that has to be exported into
   // the right window first is a footgun, not a safeguard, on localhost.
   const api = createSharedApi({
-    rocks, nations, creatures, lab,
+    rocks, nations, creatures, lab, judge,
     adminToken: process.env.JELLY_ADMIN_TOKEN || 'dev',
   });
   return {

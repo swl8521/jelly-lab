@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
-import { gradeOf, regionOf, specimenOf } from "./rockGrade.mjs";
+import { regionOf } from "./rockGrade.mjs";
+import { createJudge } from "./judge.mjs";
 import { hashCode, makeCode, normaliseCode } from "./explorerCode.mjs";
 
 /**
@@ -97,6 +98,14 @@ export const KEEP_MS = 400 * 24 * 60 * 60_000;
 export const KEEP_EMPTY_MS = 7 * 24 * 60 * 60_000;
 /** How long the register waits before writing itself out. */
 const SAVE_AFTER_MS = 5_000;
+/**
+ * The file this register writes.
+ *
+ * 1: one row a browser, named by the browser's token. 2: rows with ids of
+ * their own, `owners`, and the record. 3: the grades moved behind the
+ * judge's key, so nothing written before it can be read.
+ */
+const FORMAT = 3;
 
 function hash(text) {
   let value = 2166136261;
@@ -150,6 +159,14 @@ export function createLab(options = {}) {
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const keepMs = options.keepMs ?? KEEP_MS;
   const keepEmptyMs = options.keepEmptyMs ?? KEEP_EMPTY_MS;
+  /**
+   * Who says what a sample turned out to be.
+   *
+   * The grade is worked out from the rock's id with a key this register does
+   * not hold (`server/judge.mjs`), which is what the wait in front of a
+   * result is for: before 2026-12-14 the page could roll the same hash.
+   */
+  const judge = options.judge ?? createJudge();
   const mostHeld = options.mostHeld ?? MOST_HELD;
   /** id -> lab. The id is the row's own name and belongs to no browser. */
   const labs = new Map();
@@ -167,14 +184,26 @@ export function createLab(options = {}) {
   try {
     const read = JSON.parse(readFileSync(file, "utf8"));
     if (typeof read?.secret === "string" && read.secret.length >= 32 && !secret) secret = read.secret;
-    for (const row of Array.isArray(read?.labs) ? read.labs : []) {
+    /**
+     * A file from before the grades went behind the key is not read.
+     *
+     * Every catalog row in it says a kind and a grade, and the grades have
+     * all just changed: a record written then describes a Moon that no
+     * longer exists, and there is no honest way to convert it
+     * (2026-12-14 사용자 결정 — "기존 기록 모두 초기화 해도 상관없음").
+     * The token keys and the explorer codes go with it: they named rows that
+     * are not there any more.
+     */
+    const rows = read?.format === FORMAT ? read.labs : [];
+    if (read?.format !== FORMAT) console.log("lab: 판정 키 이전의 기록을 비웁니다");
+    for (const row of Array.isArray(rows) ? rows : []) {
       const one = readLab(row);
       if (one) labs.set(one.id, one);
     }
     // A file from before the rows had ids of their own (`format: 1`) is read
     // as one row a browser, which is what it was: the key becomes the id and
     // the browser that wrote it is its first owner. No migration step.
-    const told = read?.owners;
+    const told = rows.length === 0 ? {} : read?.owners;
     if (told && typeof told === "object") {
       for (const [key, id] of Object.entries(told)) {
         if (typeof id === "string" && labs.has(id)) owners.set(key.slice(0, 64), id);
@@ -241,7 +270,7 @@ export function createLab(options = {}) {
       running: running.slice(0, MOST_SLOTS),
       done: (Array.isArray(row.done) ? row.done : [])
         .filter(one => readable(one?.id))
-        .map(one => ({ id: one.id, grade: gradeOf(one.id), at: count(one.at) }))
+        .map(one => ({ id: one.id, grade: judge.gradeOf(one.id), at: count(one.at) }))
         .slice(-MOST_DONE),
       learned: row.learned === true,
       seen: count(row.seen),
@@ -255,7 +284,7 @@ export function createLab(options = {}) {
     const alone = new Map();
     for (const [key, id] of owners) alone.set(id, alone.has(id) ? null : key);
     const body = JSON.stringify({
-      format: 2,
+      format: FORMAT,
       saved: now(),
       // Keys the browser tokens so a copy of this file is not a pile of
       // cookies, and keys the explorer codes so a copy is not a pile of
@@ -354,7 +383,7 @@ export function createLab(options = {}) {
       const first = one.running[0];
       if (first && first.endsAt <= at) {
         one.running.shift();
-        one.done.push({ id: first.id, grade: gradeOf(first.id), at: first.endsAt });
+        one.done.push({ id: first.id, grade: judge.gradeOf(first.id), at: first.endsAt });
         one.learned = true;
         if (one.done.length > MOST_DONE) one.done.splice(0, one.done.length - MOST_DONE);
         // The freed slot takes the next sample at the moment it freed.
@@ -495,7 +524,7 @@ export function createLab(options = {}) {
       let paid = 0;
       for (const sample of kept) {
         paid += sample.grade === "common" ? 1 : Math.round(PRIZE_ROCKS[sample.grade] * (1 + bonus));
-        const specimen = specimenOf(sample.id);
+        const specimen = judge.specimenOf(sample.id);
         if (specimen) one.record.collection[specimen] = (one.record.collection[specimen] ?? 0) + 1;
       }
       one.record.rocks += paid;
@@ -539,12 +568,14 @@ export function createLab(options = {}) {
     },
 
     /**
-     * Fills an empty record once, from the copy the page has been keeping.
+     * Fills an empty record once, from numbers handed in.
      *
-     * The one time a number from a page is written. A browser that mined
-     * before the record moved here holds the only copy of what it earned,
-     * and refusing it would be taking it away; after that first time the
-     * record is this register's and the page's copy is only a copy.
+     * **No page can reach this.** It existed for the browsers that mined
+     * before the record moved to the server (4-b단계) and its route was
+     * closed on the same day the grades went behind the key: every record
+     * started again then, and a page that could hand its old copy up could
+     * hand back what had just been cleared. It stays for the tests, which
+     * need a record with rocks in it and have no other way to make one.
      *
      * A record that has anything in it at all is not seeded again.
      */

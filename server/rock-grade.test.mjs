@@ -1,70 +1,50 @@
 import { expect, it } from "vitest";
-import { gradeOf, isPrized, eventSeedOf, worthOf, SCORE_VALUE, PRIZED_BELOW } from "./rockGrade.mjs";
+import { eventSeedOf, isRockId, kindOf, regionOf, ROCK_KINDS } from "./rockGrade.mjs";
 import { rockSites } from "../src/shared/mining";
-import { rarityAt } from "../src/shared/rockCatalog";
-import { bandCount, columnCount } from "../src/shared/sphereCells";
-import { SCORE_VALUE as PAGE_SCORE, PRIZE_ROCKS } from "../src/shared/mining";
+import { kindAt, ROCK_KINDS as PAGE_KINDS } from "../src/shared/rockCatalog";
+import { regionOf as pageRegionOf } from "../src/shared/miningRegions";
+import { eventAt } from "../src/shared/miningEvents";
+import { columnCount } from "../src/shared/sphereCells";
 
-/**
- * Rocks from several cells, as one sample.
- *
- * A cell holds a few dozen rocks and one in twenty is prized, so a single
- * cell is a lucky cell rather than a sample, and a hero rock (one in two
- * hundred) is not in one at all.
- */
-function sample(cells = 40) {
+/** Rocks from a band, as one sample. */
+function sample() {
   const rocks = [];
-  for (let band = 0; band < bandCount() && rocks.length < cells * 40; band++) {
-    for (let column = 0; column < columnCount(band) && rocks.length < cells * 40; column += 7) {
-      rocks.push(...rockSites(`${band}:${column}`));
-    }
-  }
+  for (let column = 0; column < columnCount(17); column++) rocks.push(...rockSites(`17:${column}`));
   return rocks;
 }
 
-it("agrees with the page about which rocks the room shares", () => {
-  let prized = 0;
-  {
-    for (const site of sample()) {
-      const shared = site.specimen.rarity !== "common";
-      expect(isPrized(site.id)).toBe(shared);
-      // The grade itself has to match too: it is what decides how long the
-      // room holds a claim on the rock.
-      expect(gradeOf(site.id)).toBe(site.specimen.rarity);
-      if (shared) prized++;
-    }
+it("reads a rock's kind exactly as the page does", () => {
+  // The kind is a name, not a prize, so both sides still work it out from the
+  // id - and the order of the four is the data. What a rock is *worth* is in
+  // `server/judge.test.mjs`, behind a key this side of the line never sees.
+  expect(ROCK_KINDS).toEqual(PAGE_KINDS.map(kind => kind.id));
+  for (let column = 0; column < columnCount(17); column++) {
+    const key = `17:${column}`;
+    rockSites(key).forEach((site, index) => {
+      expect(kindOf(site.id)).toBe(site.kind);
+      expect(kindOf(site.id)).toBe(kindAt(key, index));
+    });
   }
-  expect(prized).toBeGreaterThan(20);
-  // The threshold is the page's own common boundary.
-  expect(rarityAt(PRIZED_BELOW - 1e-9)).not.toBe("common");
-  expect(rarityAt(PRIZED_BELOW)).toBe("common");
+  // A pile's rocks are rolled from the pile, and the page agrees there too.
+  for (const site of eventAt(4242).sites) expect(kindOf(site.id)).toBe(site.kind);
 });
 
-it("counts every rock of an event pile, and nothing it cannot read", () => {
-  expect(isPrized("e:12345/7")).toBe(true);
-  expect(gradeOf("e:12345/7")).toBe("rare");
+it("reads which region a rock came from, and gives a pile none", () => {
+  for (const site of sample().slice(0, 50)) {
+    expect(regionOf(site.id)).toBe(pageRegionOf(site.id));
+  }
+  expect(regionOf("17:3/12")).toBe("17:3");
+  expect(regionOf("e:12345/7")).toBe(null);
+  expect(pageRegionOf("e:12345/7")).toBe(null);
+});
+
+it("knows an id the Moon could have made from one it could not", () => {
+  expect(isRockId("17:0/3")).toBe(true);
+  expect(isRockId("e:12345/7")).toBe(true);
   expect(eventSeedOf("e:12345/7")).toBe(12345);
   expect(eventSeedOf("17:0/3")).toBe(null);
-  for (const nonsense of ["", "rock", "17:0", "e:x/1", null, 7, "1:1/" + "9".repeat(40)]) {
-    expect(isPrized(nonsense)).toBe(false);
-    expect(gradeOf(nonsense)).toBe("common");
+  for (const nonsense of ["", "rock", "17:0", "e:x/1", null, 7, `1:1/${"9".repeat(40)}`]) {
+    expect(isRockId(nonsense)).toBe(false);
+    expect(kindOf(nonsense)).toBe(null);
   }
-});
-
-it("scores a claim the way the page says it will", () => {
-  expect(SCORE_VALUE).toEqual(PAGE_SCORE);
-  // The board and what the player is paid are different tables on purpose: a
-  // legendary rock is a hundred points to its country and 400 rocks to the
-  // player who took it.
-  expect(SCORE_VALUE.legendary).toBe(100);
-  expect(PRIZE_ROCKS.legendary).toBe(400);
-  const sites = sample();
-  const rare = sites.find(site => site.specimen.rarity === "rare").id;
-  const hero = sites.find(site => site.specimen.rarity === "hero").id;
-  const plain = sites.find(site => site.specimen.rarity === "common").id;
-  expect(worthOf([rare, hero, plain])).toBe(SCORE_VALUE.rare + SCORE_VALUE.hero);
-  // A pile rock is rare throughout, and nonsense is worth nothing.
-  expect(worthOf(["e:12345/7"])).toBe(SCORE_VALUE.rare);
-  expect(worthOf(["rock", null, 7])).toBe(0);
-  expect(worthOf("rare")).toBe(0);
 });

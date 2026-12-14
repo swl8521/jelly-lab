@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applyRecord, harvest, harvestMany, goneRocks, pruneHarvest,
-  specimenFound, specimenOf, type MiningSave,
-  regrowMs, rockCycle, REGROW_MS, PRIZE_ROCKS,
-  readMiningSave, rockSites, worthSeeding,
+  specimenFound, kindOf, type MiningSave,
+  rockCycle, REGROW_MS, PRIZE_ROCKS,
+  readMiningSave, rockSites,
   labSlots, labSpeed, LAB_BASE_SLOTS, LAB_SLOT_TIERS, LAB_SPEED_TIERS,
   overtaken, setSlots, setSpeed, setPrize, stand, wholeGrade } from "./mining";
 import { NO_RECORD } from "./labRoom";
@@ -83,9 +83,10 @@ describe("mining progression", () => {
     expect(dug.collection).toEqual({});
 
     // What a result turned out to be, for the notice the page shows. The
-    // grade came from the server; the kind is read from the id.
+    // grade came from the server; the kind is read from the id, and the kind
+    // is the only thing about a rock this side can read at all.
     expect(specimenFound({ id: "17:0/2", grade: "hero" }))
-      .toBe(`${specimenOf("17:0/2")!.kind}:hero`);
+      .toBe(`${kindOf("17:0/2")}:hero`);
     expect(specimenFound({ id: "not-a-rock", grade: "hero" })).toBe(null);
   });
 
@@ -106,15 +107,8 @@ describe("mining progression", () => {
     expect(readMiningSave(JSON.stringify(told))).toEqual(told);
   });
 
-  it("offers a copy from before the record moved, and only into an empty one", () => {
-    const mined = paid(readMiningSave(null), 12, { "basalt:rare": 1 });
-    expect(worthSeeding(mined, NO_RECORD)).toBe(true);
-    expect(worthSeeding(readMiningSave(null), NO_RECORD)).toBe(false);
-    expect(worthSeeding(mined, { ...NO_RECORD, rocks: 1, lifetime: 1 })).toBe(false);
-  });
-
   it("digs a standing hole once, and still knows it after a reload", () => {
-    const id = rockSites("17:0").find(site => site.specimen.rarity === "common")!.id;
+    const id = rockSites("17:0")[0].id;
     const first = harvest(readMiningSave(null), id);
     expect(harvest(first, id)).toBe(first);
     const restored = readMiningSave(JSON.stringify(first));
@@ -150,17 +144,12 @@ it("places a few dozen stable rocks inside every cell, including poles and seam"
 
 // Shards: what the rarer finds pay, since they are no use as material.
 describe("what a prized rock pays", () => {
-  const sites = rockSites("17:0");
-  const pick = (rarity: string, skip = 0) =>
-    sites.filter(site => site.specimen.rarity === rarity)[skip];
-
   it("keeps the table a prized find is paid from, in the order it is paid in", () => {
     // The paying is the lab's (`server/lab.test.mjs` holds the two tables to
     // each other). What a page still does is draw these numbers.
     expect(PRIZE_ROCKS.hero).toBeGreaterThan(PRIZE_ROCKS.rare);
     expect(PRIZE_ROCKS.legendary).toBeGreaterThan(PRIZE_ROCKS.hero);
-    const prized = pick("rare");
-    const richer = paid(readMiningSave(null), PRIZE_ROCKS.rare, { [prized.specimen.id]: 1 });
+    const richer = paid(readMiningSave(null), PRIZE_ROCKS.rare, { "basalt:rare": 1 });
     // `lifetime` counts what the Moon paid, prizes included: it can never sit
     // below `rocks`, or the save is read as broken and thrown away.
     expect(richer.lifetime).toBe(richer.rocks);
@@ -184,13 +173,13 @@ describe("what a prized rock pays", () => {
 
 // A mined rock is gone for a while, not for good - and it comes back elsewhere.
 describe("rocks growing back", () => {
-  const sites = rockSites("17:0");
-  const plain = sites.filter(site => site.specimen.rarity === "common").map(site => site.id);
-  const prized = sites.find(site => site.specimen.rarity !== "common")!;
+  // Any rocks at all: this side cannot tell one from another any more, which
+  // is the point of the change that made them all take the same two hours.
+  const plain = rockSites("17:0").map(site => site.id);
 
-  it("keeps a rock out of the ground for its grade's time, then puts it back", () => {
+  it("keeps a rock out of the ground for its two hours, then puts it back", () => {
     const start = 1_000_000;
-    const hold = REGROW_MS.common;
+    const hold = REGROW_MS;
     const save = harvest(readMiningSave(null), plain[0], start);
     expect([...goneRocks(save, start)]).toEqual([plain[0]]);
     expect([...goneRocks(save, start + hold - 1)]).toEqual([plain[0]]);
@@ -202,38 +191,30 @@ describe("rocks growing back", () => {
     expect(second.harvested).toEqual([{ id: plain[0], until: start + 2 * hold }]);
   });
 
-  it("makes the Moon slower to replace the rarer grades", () => {
-    expect(regrowMs("common")).toBe(2 * 60 * 60_000);
-    expect(regrowMs("rare")).toBe(3 * 60 * 60_000);
-    expect(regrowMs("hero")).toBe(5 * 60 * 60_000);
-    expect(regrowMs("legendary")).toBe(12 * 60 * 60_000);
+  it("gives every rock on the Moon the same two hours, whatever it turns out to be", () => {
+    // Four clocks, one a grade, until 2026-12-14. A hole that outlasts the
+    // others is a hole that says what was in it, and this side does not even
+    // know - the grade is worked out on the server now.
+    expect(REGROW_MS).toBe(2 * 60 * 60_000);
     const start = 1_000_000;
-    const save = harvest(readMiningSave(null), prized.id, start);
-    const hold = regrowMs(prized.specimen.rarity);
-    expect(hold).toBeGreaterThan(REGROW_MS.common);
-    expect([...goneRocks(save, start + REGROW_MS.common)]).toEqual([prized.id]);
-    expect([...goneRocks(save, start + hold)]).toEqual([]);
+    const save = harvestMany(readMiningSave(null), plain.slice(0, 5), start);
+    expect(new Set(save.harvested.map(taken => taken.until - start))).toEqual(new Set([REGROW_MS]));
   });
 
   it("stands a regrown rock somewhere else, never in the hole it left", () => {
     const start = 1_000_000;
     const before = rockSites("17:0", start);
     expect(rockSites("17:0", start + 1000)).toBe(before);
-    const after = rockSites("17:0", start + REGROW_MS.common);
-    // The same rocks, in the same order, of the same grades.
+    const after = rockSites("17:0", start + REGROW_MS);
+    // The same rocks, in the same order, of the same kinds.
     expect(after.map(site => site.id)).toEqual(before.map(site => site.id));
-    expect(after.map(site => site.specimen.id)).toEqual(before.map(site => site.specimen.id));
-    // Standing somewhere new: every common rock has moved.
-    const moved = after.filter((site, index) =>
-      site.specimen.rarity === "common" && site.direction.x !== before[index].direction.x);
-    expect(moved).toHaveLength(after.filter(site => site.specimen.rarity === "common").length);
-    // A rarer rock keeps its place until its own clock comes round.
-    const stillThere = after.find(site => site.specimen.rarity === "legendary" || site.specimen.rarity === "hero");
-    if (stillThere) {
-      const was = before.find(site => site.id === stillThere.id)!;
-      expect(stillThere.direction).toEqual(was.direction);
-    }
-    expect(rockCycle(start)).not.toBe(rockCycle(start + REGROW_MS.legendary));
+    expect(after.map(site => site.kind)).toEqual(before.map(site => site.kind));
+    // Standing somewhere new: every rock has moved, because every rock in
+    // the ground grew back at the same moment.
+    const moved = after.filter((site, index) => site.direction.x !== before[index].direction.x);
+    expect(moved).toHaveLength(after.length);
+    expect(rockCycle(start)).not.toBe(rockCycle(start + REGROW_MS));
+    expect(rockCycle(start)).toBe(rockCycle(start + 1000));
   });
 
   it("forgets what has grown back, but never what a region has given", () => {
@@ -243,7 +224,7 @@ describe("rocks growing back", () => {
     // The tally is the lab's; a page holds the copy it was last sent.
     save = applyRecord(save, { ...NO_RECORD, regions: { "17:0": 3 } });
     expect(pruneHarvest(save, start + 1)).toBe(save);
-    const grown = pruneHarvest(save, start + REGROW_MS.common);
+    const grown = pruneHarvest(save, start + REGROW_MS);
     expect(grown.harvested).toEqual([]);
     // The tally that earns a region its name is untouched.
     expect(grown.regions["17:0"]).toBe(3);
@@ -253,8 +234,8 @@ describe("rocks growing back", () => {
   it("drops what has grown back as it writes the next rock down", () => {
     const start = 1_000_000;
     const first = harvest(readMiningSave(null), plain[0], start);
-    const later = harvest(first, plain[1], start + REGROW_MS.common + 1);
-    expect(later.harvested).toEqual([{ id: plain[1], until: start + 2 * REGROW_MS.common + 1 }]);
+    const later = harvest(first, plain[1], start + REGROW_MS + 1);
+    expect(later.harvested).toEqual([{ id: plain[1], until: start + 2 * REGROW_MS + 1 }]);
   });
 });
 

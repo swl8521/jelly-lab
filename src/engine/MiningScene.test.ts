@@ -5,9 +5,6 @@ import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
 import { towards } from "../world/moon";
 import { eventAt } from "../shared/miningEvents";
 import { rockSites } from "../shared/mining";
-
-/** A real rare rock, so the scene reads its grade the way the page does. */
-const prizedSite = rockSites("17:0").find(site => site.specimen.rarity !== "common")!;
 import * as THREE from "three";
 
 // Exercise input handlers without creating a WebGL renderer or a browser window.
@@ -174,20 +171,18 @@ describe("what the room says", () => {
     expect(manager.taken.has(sites[0].id)).toBe(true);
   });
 
-  it("takes a rare rock out of the ground while the room is being asked", () => {
+  it("draws the ground again for a rock the lab would not take", () => {
     const { manager, collect } = roomScene();
     const rebuild = vi.fn();
-    Object.assign(manager, { rebuild, sites: [...manager.sites, prizedSite] });
-    // A press that empties a rare rock: it stops being drawn before the answer.
-    (manager as unknown as { hold: (ids: string[]) => void }).hold([prizedSite.id, manager.sites[0].id]);
-    expect(manager.pending.has(prizedSite.id)).toBe(true);
-    // A common rock is ours as it is picked up, so it never waits.
-    expect(manager.pending.has(manager.sites[0].id)).toBe(false);
-    manager.settle([prizedSite.id]);
-    expect(manager.pending.size).toBe(0);
+    const standing = rockSites("17:0")[0];
+    Object.assign(manager, { rebuild, sites: [...manager.sites, standing] });
+    // The page has already taken the hole out of the save; all this does is
+    // put the rock back on screen. The scene no longer holds rare rocks
+    // back on its own - it cannot tell which they are (2026-12-14, 3단계).
+    manager.settle([standing.id]);
     expect(rebuild).toHaveBeenCalledTimes(1);
-    // Nothing to settle is nothing to redraw.
-    manager.settle([prizedSite.id]);
+    // Nothing refused is nothing to redraw.
+    manager.settle([]);
     expect(rebuild).toHaveBeenCalledTimes(1);
     expect(collect).not.toHaveBeenCalled();
   });

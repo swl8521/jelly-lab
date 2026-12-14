@@ -3,23 +3,28 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRocks, REGROW_MS } from "./rocks.mjs";
+import { createJudge } from "./judge.mjs";
 import { rockSites } from "../src/shared/mining";
 
 /**
- * Rocks from several cells. One cell holds a few dozen, one in twenty is
- * prized and one in two hundred is a hero, so a single cell is a lucky cell
- * rather than a sample.
+ * Which rocks are prized is the judge's to say, under this test's own key
+ * (`server/judge.mjs`): nothing on the page's side can work it out any more.
+ * One cell holds a few dozen rocks and one in twenty is prized, so a single
+ * cell is a lucky cell rather than a sample.
  */
-const sites = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9",
-  "16:0", "16:1", "16:2", "16:3", "16:4", "18:0", "18:1", "18:2", "18:3", "18:4"].flatMap(key => rockSites(key));
-const prized = sites.filter(site => site.specimen.rarity !== "common").map(site => site.id);
-const plain = sites.find(site => site.specimen.rarity === "common").id;
+const judge = createJudge({ secret: "a-key-for-the-tests-only-0123456789" });
+const ids = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9",
+  "16:0", "16:1", "16:2", "16:3", "16:4", "18:0", "18:1", "18:2", "18:3", "18:4"]
+  .flatMap(key => rockSites(key)).map(site => site.id);
+const prized = ids.filter(id => judge.isPrized(id));
+const plain = ids.find(id => !judge.isPrized(id));
 
 let folder;
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), "rocks-")); });
 afterEach(() => { rmSync(folder, { recursive: true, force: true }); });
 
-const store = (options = {}) => createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, ...options });
+const store = (options = {}) =>
+  createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, judge, ...options });
 
 it("gives a rare rock to whoever asks first, and says no to the next", () => {
   const rocks = store();
@@ -63,18 +68,20 @@ it("keeps one pile standing, and forgets the rocks of piles that have gone", () 
   rocks.close();
 });
 
-it("keeps the rarer grades out of the ground for longer", () => {
+it("holds every grade for the same two hours, and then lets it go", () => {
+  // Four clocks until 2026-12-14, the rarer the longer. With the grade a
+  // secret that cannot stand: the page keeps its own hole, and a hole that
+  // outlasts the others would say what had been in it.
+  expect(REGROW_MS).toBe(2 * 60 * 60_000);
   let clock = 1_000;
   const rocks = store({ now: () => clock, life: 1_000_000 });
-  const rare = sites.find(site => site.specimen.rarity === "rare").id;
-  const hero = sites.find(site => site.specimen.rarity === "hero").id;
-  expect(rocks.claim([rare, hero], "ada").granted.sort()).toEqual([rare, hero].sort());
-  clock = 1_000 + REGROW_MS.rare + 1;
-  // The rare rock is back for everyone; the hero one is still Ada's.
-  expect(rocks.claim([rare], "bob").granted).toEqual([rare]);
-  expect(rocks.claim([hero], "bob").denied).toEqual([hero]);
-  clock = 1_000 + REGROW_MS.hero + 1;
-  expect(rocks.claim([hero], "bob").granted).toEqual([hero]);
+  expect(rocks.claim([prized[0], prized[1]], "ada").granted.sort())
+    .toEqual([prized[0], prized[1]].sort());
+  clock = 1_000 + REGROW_MS - 1;
+  expect(rocks.claim([prized[0]], "bob").denied).toEqual([prized[0]]);
+  clock = 1_000 + REGROW_MS + 1;
+  expect(rocks.claim([prized[0]], "bob").granted).toEqual([prized[0]]);
+  expect(rocks.claim([prized[1]], "bob").granted).toEqual([prized[1]]);
   rocks.close();
 });
 

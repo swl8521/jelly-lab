@@ -5,10 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createRocks } from "./rocks.mjs";
+import { createJudge } from "./judge.mjs";
 import { rockSites } from "../src/shared/mining";
 
-const prized = rockSites("17:0").filter(site => site.specimen.rarity !== "common").map(site => site.id);
-const plain = rockSites("17:0").find(site => site.specimen.rarity === "common").id;
+// Which rocks the room shares is the judge's to say, under this test's key.
+const judge = createJudge({ secret: "a-key-for-the-tests-only-0123456789" });
+const ids = ["17:0", "17:1", "17:2"].flatMap(key => rockSites(key)).map(site => site.id);
+const prized = ids.filter(id => judge.isPrized(id));
+const plain = ids.find(id => !judge.isPrized(id));
 
 let server, api, rocks, folder;
 
@@ -21,8 +25,8 @@ afterEach(async () => {
 
 async function start(options = {}) {
   folder = mkdtempSync(join(tmpdir(), "rocks-api-"));
-  rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, ...options });
-  api = createSharedApi({ rocks });
+  rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, judge, ...options });
+  api = createSharedApi({ rocks, judge });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;

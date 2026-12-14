@@ -1,4 +1,4 @@
-import { ROCK_KINDS, type RockSpecimen } from "./rockCatalog";
+import { ROCK_KINDS, type RockKind } from "./rockCatalog";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 
 /**
@@ -18,7 +18,7 @@ export interface RockEvent {
   lon: number;
   /** When the pile goes, as a wall clock reading, or 0 for one built to be read. */
   endsAt: number;
-  sites: { id: string; direction: { x: number; y: number; z: number }; size: number; turn: number; specimen: RockSpecimen }[];
+  sites: { id: string; direction: { x: number; y: number; z: number }; size: number; turn: number; kind: RockKind }[];
 }
 
 function hash(text: string): number {
@@ -55,8 +55,9 @@ export function eventAt(seed: number, endsAt = 0): RockEvent {
       id: eventRockId(seed, index),
       direction: { x: point.x / length, y: point.y / length, z: point.z / length },
       size: 0.75 + random() * 0.8, turn: random() * Math.PI * 2,
-      // Rare throughout for now; the other grades get events of their own later.
-      specimen: { kind, rarity: "rare", id: `${kind}:rare` } as RockSpecimen,
+      // The kind, and not what it is worth: a pile is rare throughout and the
+      // server knows it from the id, but this side is told no grade at all.
+      kind,
     };
   });
   return { seed, lat, lon, endsAt, sites };
@@ -64,10 +65,10 @@ export function eventAt(seed: number, endsAt = 0): RockEvent {
 
 export function eventRockId(seed: number, index: number): string { return `e:${seed}/${index}`; }
 
-/** The specimen behind an event rock's id, or undefined when it is an ordinary rock. */
-export function eventSpecimenOf(id: string): RockSpecimen | undefined {
+/** Which kind an event rock's id stands for, or undefined for an ordinary rock. */
+export function eventKindOf(id: string): RockKind | undefined {
   const match = /^e:(\d+)\/(\d+)$/.exec(id);
-  return match ? eventAt(Number(match[1])).sites[Number(match[2])]?.specimen : undefined;
+  return match ? eventAt(Number(match[1])).sites[Number(match[2])]?.kind : undefined;
 }
 
 /** What is left of a pile's time, written as 9:05. Never negative. */

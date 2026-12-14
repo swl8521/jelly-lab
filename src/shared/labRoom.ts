@@ -316,14 +316,6 @@ export class LabRoom {
   }
 
   /**
-   * Hands over the copy a browser kept from before the record moved to the
-   * server. Written once, and only into a record with nothing in it.
-   */
-  async seed(record: LabRecord): Promise<boolean> {
-    return (await this.ask("/seed", { record }))?.seeded === true;
-  }
-
-  /**
    * Asks for this record's explorer code.
    *
    * The plain code is in this one answer and in no other: a record that

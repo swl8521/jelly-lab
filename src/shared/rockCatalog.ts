@@ -47,13 +47,21 @@ function hash(text: string): number {
   for (const letter of text) value = Math.imul(value ^ letter.charCodeAt(0), 16777619) >>> 0;
   return value;
 }
-/** Stable per-rock roll: 0.01% legendary, 0.5% hero, 5% rare, 94.49% common. */
-export function specimenAt(key: string, index: number, count: number): RockSpecimen {
-  const kind = ROCK_KINDS[hash(`${key}/${index}:kind`) % ROCK_KINDS.length].id;
-  void count;
-  const roll = hash(`${key}/${index}:rarity:v2`) / 4294967296;
-  const rarity = rarityAt(roll);
-  return { kind, rarity, id: `${kind}:${rarity}` };
+/**
+ * Which of the four kinds a rock in the ground is.
+ *
+ * The kind and **only** the kind. What grade it is was worked out here too
+ * until 2026-12-14, from the same hash, which meant the answer the analysis
+ * lab makes a player wait for was in the bundle all along: a console and one
+ * line of code read the whole Moon. The grade is the server's now, keyed
+ * (`server/judge.mjs`), and nothing on this side can tell a legendary rock
+ * from a lump of basalt until the lab says.
+ *
+ * A kind is not worth anything, so it can stay: it is a name for the shape
+ * in the catalog, and the ground is one grey shape whatever it holds.
+ */
+export function kindAt(key: string, index: number): RockKind {
+  return ROCK_KINDS[hash(`${key}/${index}:kind`) % ROCK_KINDS.length].id;
 }
 /**
  * The grades whose four kinds have all been found.
@@ -95,6 +103,12 @@ export function readRockCollection(value: unknown): RockCollection {
 export const UNSEEN_SHAPE = [1, 0.85, 1.05] as const;
 export const UNSEEN_COLOR = "#d9d3c9";
 
+/**
+ * How a specimen is drawn **in the catalog**, where it is already known.
+ *
+ * Not in the ground: a rock standing in the ground wears `UNSEEN_COLOR` and
+ * nothing else, because its grade is not known to this browser at all.
+ */
 export function specimenAppearance(specimen: RockSpecimen) {
   const kind = ROCK_KINDS.find(kind => kind.id === specimen.kind)!;
   const rarity = ROCK_RARITIES.find(rarity => rarity.id === specimen.rarity)!;
@@ -116,6 +130,3 @@ export function kindAbout(kind: RockKind, lang: Lang): string {
   return pick(ROCK_KINDS.find(one => one.id === kind)!.description, lang);
 }
 
-export function rarityAt(roll: number): RockRarity {
-  return roll < 0.0001 ? "legendary" : roll < 0.0051 ? "hero" : roll < 0.0551 ? "rare" : "common";
-}

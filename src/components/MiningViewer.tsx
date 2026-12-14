@@ -7,8 +7,8 @@ import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rock
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
-  harvestMany, pruneHarvest, rockCycle, MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  applyRecord, overtaken, stand, worthSeeding,
+  harvestMany, pruneHarvest, rockCycle, MINING_KEY, SCORE_VALUE, readMiningSave, kindOf,
+  applyRecord, overtaken, stand,
   type MiningSave
 } from "../shared/mining";
 
@@ -262,20 +262,19 @@ export default function MiningViewer() {
      * The lab answers with the record, and the record is the original.
      *
      * So this is where the wallet, the catalog and the region tallies change:
-     * the page is told, it is never the one deciding. A browser that mined
-     * before the record moved to the server hands its copy over once, and
-     * after that the copy follows.
+     * the page is told, it is never the one deciding - what is in
+     * `localStorage` is a copy, and an answer overwrites it.
+     *
+     * There was a path for handing this browser's copy *up* to a record that
+     * had nothing in it, for the browsers that mined before the record moved
+     * to the server. It is gone (2026-12-14, 3단계): the grades all changed
+     * with the judge's key and every record started again, so a copy from
+     * before is a copy of a Moon that is not there - and a page that could
+     * hand its numbers up could hand back the record that was just cleared.
      */
     const lab = new LabRoom(state => {
       setLab(state); setLabOnline(true);
       const was = current.current;
-      if (worthSeeding(was, state.record)) {
-        void lab.seed({
-          rocks: was.rocks, lifetime: was.lifetime, collection: was.collection,
-          regions: was.regions, labSlots: was.labSlots, labSpeed: was.labSpeed,
-        });
-        return;
-      }
       const next = applyRecord(was, state.record);
       if (next === was) return;
       // `lifetime` only ever grows, and only collecting grows it: what it
@@ -305,7 +304,7 @@ export default function MiningViewer() {
       // ordinary result: it gets its own notice and its own sound.
       const prize = collected.find(result => result.grade === "legendary");
       if (prize) {
-        const kind = specimenOf(prize.id)?.kind;
+        const kind = kindOf(prize.id);
         if (kind) setLegendary({ id: `${kind}:legendary` as SpecimenId, at: Date.now() });
         effects.celebrate();
       }

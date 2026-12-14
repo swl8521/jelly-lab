@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createNations } from "./nations.mjs";
 import { createRocks } from "./rocks.mjs";
+import { createJudge } from "./judge.mjs";
 import { seasonEnd, seasonOf } from "./season.mjs";
 import { rockSites } from "../src/shared/mining";
 
@@ -13,8 +14,10 @@ import { rockSites } from "../src/shared/mining";
 // two hundred.
 const sites = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9",
   "16:0", "16:1", "16:2", "16:3", "16:4", "18:0", "18:1", "18:2", "18:3", "18:4"].flatMap(key => rockSites(key));
-const hero = sites.find(site => site.specimen.rarity === "hero").id;
-const rare = sites.find(site => site.specimen.rarity === "rare").id;
+// What a rock is worth is the judge's to say, under this test's own key.
+const judge = createJudge({ secret: "a-key-for-the-tests-only-0123456789" });
+const hero = sites.map(site => site.id).find(id => judge.gradeOf(id) === "hero");
+const rare = sites.map(site => site.id).find(id => judge.gradeOf(id) === "rare");
 
 let server, api, nations, rocks, folder;
 
@@ -28,8 +31,8 @@ afterEach(async () => {
 async function start() {
   folder = mkdtempSync(join(tmpdir(), "nations-api-"));
   nations = createNations({ file: join(folder, "nations.json"), saveAfterMs: 1 });
-  rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, seed: () => 7 });
-  api = createSharedApi({ nations, rocks });
+  rocks = createRocks({ file: join(folder, "rocks.json"), saveAfterMs: 1, seed: () => 7, judge });
+  api = createSharedApi({ nations, rocks, judge });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;

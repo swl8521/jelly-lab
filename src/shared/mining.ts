@@ -1,11 +1,11 @@
-import { specimenAt, readRockCollection, wholeGrades,
-  type RockCollection, type RockRarity, type RockSpecimen, type SpecimenId } from "./rockCatalog";
+import { kindAt, readRockCollection, wholeGrades,
+  type RockCollection, type RockKind, type RockRarity, type SpecimenId } from "./rockCatalog";
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
 import { regionOf } from "./miningRegions";
 import type { LabRecord } from "./labRoom";
-import { eventSpecimenOf } from "./miningEvents";
+import { eventKindOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
 
@@ -112,33 +112,19 @@ export function applyRecord(save: MiningSave, record: LabRecord): MiningSave {
   };
 }
 
-/** Whether this browser's copy holds something the server's record does not. */
-export function worthSeeding(save: MiningSave, record: LabRecord): boolean {
-  const empty = record.lifetime === 0 && record.rocks === 0
-    && Object.keys(record.collection).length === 0
-    && Object.keys(record.regions).length === 0
-    && record.labSlots === 0 && record.labSpeed === 0;
-  const held = save.lifetime > 0 || save.rocks > 0
-    || Object.keys(save.collection).length > 0 || Object.keys(save.regions).length > 0
-    || save.labSlots > 0 || save.labSpeed > 0;
-  return empty && held;
-}
-
 /**
- * How long a mined rock stays gone before it grows back, by grade.
+ * How long a mined rock stays gone before it grows back.
  *
- * The rarer the rock the longer the Moon takes to make another (2026-12-12
- * 사용자 결정). Plain material is every browser's own and comes back on its
- * own clock; rare and above is the room's, and `server/rockGrade.mjs` holds
- * the same numbers so both sides let go of a rock at the same moment.
+ * **Two hours, for every rock on the Moon** (2026-12-14, 3단계). It used to
+ * be four clocks, the rarer the longer (2026-12-12 사용자 결정), and that
+ * cannot survive the grade becoming a secret: this browser does not know
+ * what it just mined, and if it did, a hole that lasts twelve hours would
+ * announce a legendary rock to anybody watching the save.
+ *
+ * `server/rocks.mjs` holds the same number, so a rock the room is keeping
+ * for somebody and the hole in this browser's ground end at the same moment.
  */
-export const REGROW_MS: Record<RockRarity, number> = {
-  common: 2 * 60 * 60_000,
-  rare: 3 * 60 * 60_000,
-  hero: 5 * 60 * 60_000,
-  legendary: 12 * 60 * 60_000,
-};
-export function regrowMs(rarity: RockRarity = "common"): number { return REGROW_MS[rarity]; }
+export const REGROW_MS = 2 * 60 * 60_000;
 
 /** A rock taken out of the ground, and when the ground has it again. */
 export interface TakenRock { id: string; until: number }
@@ -190,15 +176,14 @@ export function pruneHarvest(save: MiningSave, now: number): MiningSave {
 }
 
 /**
- * Which turn of each grade's clock it is.
+ * Which turn of the clock it is.
  *
  * A rock that grows back stands somewhere else - the Moon does not put it
- * where the last one was. Each grade keeps its own turn, so the view only
- * rearranges as often as that grade comes back.
+ * where the last one was - so the view rearranges once every two hours, when
+ * the ground fills in. One turn for every rock, as the one clock there is.
  */
 export function rockCycle(now: number): string {
-  return `${Math.floor(now / REGROW_MS.common)}.${Math.floor(now / REGROW_MS.rare)}` +
-    `.${Math.floor(now / REGROW_MS.hero)}.${Math.floor(now / REGROW_MS.legendary)}`;
+  return String(Math.floor(now / REGROW_MS));
 }
 
 /**
@@ -289,7 +274,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
         id: taken.id,
         // A save written before the grades had their own clocks holds the hour it was mined.
         until: Number.isFinite(taken.until) ? taken.until as number
-          : Number.isFinite(taken.at) ? (taken.at as number) + REGROW_MS.common : 0,
+          : Number.isFinite(taken.at) ? (taken.at as number) + REGROW_MS : 0,
       }))
       .filter(taken => Number.isFinite(taken.until));
     const regions = readRegions(value.regions, legacyIds);
@@ -310,23 +295,21 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
 }
 
 /** The specimen a rock id stands for, or undefined for an id we cannot read. */
-export function specimenOf(id: string): RockSpecimen | undefined {
-  const fromEvent = eventSpecimenOf(id);
+/**
+ * Which of the four kinds a rock id stands for, or undefined for a bad id.
+ *
+ * This used to be `specimenOf` and used to answer the grade as well. It does
+ * not any more, and cannot: the grade is worked out on the server with a key
+ * (`server/judge.mjs`, 2026-12-14). A kind is a name and says nothing about
+ * worth, so it is still read here - for saying what a finished analysis
+ * turned out to be, in the language the page is speaking.
+ */
+export function kindOf(id: string): RockKind | undefined {
+  const fromEvent = eventKindOf(id);
   if (fromEvent) return fromEvent;
   const match = /^(\d+:\d+)\/(\d+)$/.exec(id);
   if (!match) return undefined;
-  try { return rockSites(match[1])[Number(match[2])]?.specimen; } catch { return undefined; }
-}
-
-/**
- * Whether a rock is one the whole Moon competes for.
- *
- * Plain material is every browser's own; rare and above exists once, so the
- * room decides who took it. An id nobody can read is nobody's business.
- */
-export function isShared(id: string): boolean {
-  const grade = specimenOf(id);
-  return !!grade && grade.rarity !== "common";
+  try { return rockSites(match[1])[Number(match[2])]?.kind; } catch { return undefined; }
 }
 
 /** The region tally as it is stored, counting an older save's rocks once. */
@@ -358,13 +341,10 @@ export function harvestMany(save: MiningSave, ids: readonly string[], now = Date
   const known = goneRocks(save, now);
   const added = [...new Set(ids)].filter(id => !known.has(id));
   if (!added.length) return save;
-  for (const id of added) {
-    // The grade still sets how long the ground takes to fill in. It is the
-    // last thing the page reads a grade for, and it goes when the judging
-    // moves to the server (`docs/SAMPLE_ANALYSIS.md`, 3단계).
-    const specimen = specimenOf(id);
-    grown.push({ id, until: now + regrowMs(specimen?.rarity) });
-  }
+  // Every rock is gone for the same two hours, whatever it turns out to be.
+  // The grade used to set this, which is no longer possible and was never
+  // safe: a hole that lasts twelve hours says what was in it.
+  for (const id of added) grown.push({ id, until: now + REGROW_MS });
   // What grew back is dropped here, so the list stays the size of a few hours' work.
   const standing = save.harvested.filter(taken => taken.until > now);
   // The region tally is the lab's now: it counts a sample when the lab takes
@@ -382,7 +362,7 @@ export function harvest(save: MiningSave, id: string, now = Date.now()): MiningS
  * is speaking.
  */
 export function specimenFound(result: { id: string; grade: RockRarity }): SpecimenId | null {
-  const kind = specimenOf(result.id)?.kind;
+  const kind = kindOf(result.id);
   return kind ? `${kind}:${result.grade}` : null;
 }
 /** How far apart two rocks stand, in world units. */
@@ -410,13 +390,13 @@ function buildSites(key: string, now: number) {
   // packed with them read as work rather than as a place.
   const count = 18 + Math.floor(random() * 17);
   return Array.from({ length: count }, (_, index) => {
-    const specimen = specimenAt(key, index, count);
-    // Where it stands does, every time its grade comes back round.
-    let place = fnv(`${key}/${index}:place:${Math.floor(now / regrowMs(specimen.rarity))}`);
+    const kind = kindAt(key, index);
+    // Where it stands does, every time the ground fills in.
+    let place = fnv(`${key}/${index}:place:${Math.floor(now / REGROW_MS)}`);
     const roll = () => { place = (Math.imul(place, 1664525) + 1013904223) >>> 0; return place / 4294967296; };
     const lat = cell.minLat + (cell.maxLat - cell.minLat) * (0.02 + roll() * 0.96);
     const lon = cell.minLon + (cell.maxLon - cell.minLon) * (0.02 + roll() * 0.96);
-    return { id: `${key}/${index}`, direction: towards(lat, lon), size: 0.65 + roll() * 0.8, turn: roll() * Math.PI * 2, specimen };
+    return { id: `${key}/${index}`, direction: towards(lat, lon), size: 0.65 + roll() * 0.8, turn: roll() * Math.PI * 2, kind };
   });
 }
 

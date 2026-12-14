@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createLab, FIRST_MS, LAB_SLOT_TIERS, MOST_SLOTS } from "./lab.mjs";
 import { CODE_LENGTH, codeGroups } from "./explorerCode.mjs";
+import { createJudge } from "./judge.mjs";
+
+const judge = createJudge({ secret: "a-key-for-the-tests-only-0123456789" });
 import { readLabState } from "../src/shared/labRoom";
 
 let server, api, lab, folder;
@@ -23,9 +26,9 @@ async function start(options = {}) {
   clock = 1_700_000_000_000;
   lab = createLab({
     file: join(folder, "lab.json"), saveAfterMs: 1, now: () => clock,
-    secret: "a-key-for-the-tests-only-0123456789",
+    secret: "a-key-for-the-tests-only-0123456789", judge,
   });
-  api = createSharedApi({ lab, ...options });
+  api = createSharedApi({ lab, judge, ...options });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;

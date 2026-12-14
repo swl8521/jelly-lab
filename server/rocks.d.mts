@@ -1,7 +1,7 @@
 /** A pile of rare rocks drops this often and stands exactly as long. */
 export const EVENT_INTERVAL_MS: number;
 /** How long a rock of each grade stays somebody's before it grows back. */
-export const REGROW_MS: Record<"common" | "rare" | "hero" | "legendary", number>;
+export const REGROW_MS: number;
 /** At most this many ids in one claim. */
 export const MOST_CLAIMED: number;
 
@@ -29,7 +29,9 @@ export function createRocks(options?: {
   life?: number;
   /** How long a claim is held before the rock grows back: one time for every
    * grade, or a time per grade. */
-  regrow?: number | Partial<Record<"common" | "rare" | "hero" | "legendary", number>>;
+  regrow?: number;
+  /** Who says what a rock is. Shared with every other register. */
+  judge?: import("./judge.d.mts").Judge;
   /** The seed of the next pile. Tests fix it; service rolls it. */
   seed?: () => number;
 }): RockRegister;

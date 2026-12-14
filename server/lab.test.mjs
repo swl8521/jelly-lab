@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { analysisMs, createLab, BASE_SLOTS, FIRST_MS, LAB_SLOT_TIERS, LAB_SPEED_TIERS,
   MOST_HELD, MOST_SLOTS, PLAIN_MIN_MS, PLAIN_MOST_MS, PRIZE_ROCKS, QUICKEST,
   slotsOf, speedOf, wholeGrades } from "./lab.mjs";
-import { gradeOf, specimenOf } from "./rockGrade.mjs";
+import { createJudge } from "./judge.mjs";
 import { CODE_ALPHABET, CODE_LENGTH, codeGroups } from "./explorerCode.mjs";
 import { rockSites, LAB_BASE_SLOTS as PAGE_BASE_SLOTS, LAB_SLOT_TIERS as PAGE_SLOT_TIERS,
   LAB_SPEED_TIERS as PAGE_SPEED_TIERS, PRIZE_ROCKS as PAGE_PRIZE } from "../src/shared/mining";
@@ -18,8 +18,9 @@ const OTHER = "vutsrqponmlkjihgfedcba";
 /** Rocks from several cells, so there are enough ids to fill a lab. */
 const sites = ["17:0", "17:1", "17:2", "17:3", "17:4", "17:5", "17:6", "17:7", "17:8", "17:9"]
   .flatMap(key => rockSites(key));
+const judge = createJudge({ secret: "a-key-for-the-tests-only-0123456789" });
 const ids = sites.map(site => site.id);
-const rare = sites.find(site => site.specimen.rarity === "rare").id;
+const rare = ids.find(id => judge.gradeOf(id) === "rare");
 
 let lab, folder;
 let clock = 1_700_000_000_000;
@@ -38,6 +39,7 @@ function start(options = {}) {
     now: () => clock,
     saveAfterMs: 1,
     secret: "a-key-for-the-tests-only-0123456789",
+    judge,
     ...options,
   });
   return lab;
@@ -133,7 +135,7 @@ it("remembers the labs across a restart, and writes no cookies", () => {
   const written = readFileSync(file, "utf8");
   expect(written).not.toContain(TOKEN);
 
-  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret: "a-key-for-the-tests-only-0123456789" });
+  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret: "a-key-for-the-tests-only-0123456789", judge });
   expect(lab.state(TOKEN).held).toBe(3);
 });
 
@@ -189,7 +191,7 @@ it("gives an analysis a time of its own, inside the table", () => {
  */
 it("pays a plain sample one rock and a prized one its grade, and writes the catalog", () => {
   start();
-  const plain = ids.find(id => gradeOf(id) === "common");
+  const plain = ids.find(id => judge.gradeOf(id) === "common");
   lab.deposit(TOKEN, [plain, rare]);
   clock += PLAIN_MOST_MS * 2;
   const got = lab.collect(TOKEN, { all: true });
@@ -198,7 +200,7 @@ it("pays a plain sample one rock and a prized one its grade, and writes the cata
   expect(got.record.rocks).toBe(got.paid);
   // `lifetime` counts every rock the Moon has ever paid, and only grows.
   expect(got.record.lifetime).toBe(got.paid);
-  expect(got.record.collection[specimenOf(rare)]).toBe(1);
+  expect(got.record.collection[judge.specimenOf(rare)]).toBe(1);
   // Collecting again pays nothing: a result is handed over once.
   expect(lab.collect(TOKEN, { all: true }).paid).toBe(0);
   expect(lab.peek(TOKEN).record.rocks).toBe(got.paid);
@@ -238,7 +240,7 @@ it("counts what a region has given as the sample is taken, and never for a pile"
   // A full lab turns a rock away, and a rock it turned away earns nothing.
   const full = createLab({
     file: join(folder, "full.json"), now: () => clock, saveAfterMs: 1,
-    mostHeld: 1, secret: "a-key-for-the-tests-only-0123456789",
+    mostHeld: 1, secret: "a-key-for-the-tests-only-0123456789", judge,
   });
   try {
     const some = full.deposit(TOKEN, ["17:5/0", "17:5/1"]);
@@ -350,32 +352,42 @@ it("hands a record to another browser, and leaves the one it left behind reachab
   expect(lab.state(OTHER).held).toBe(3);
 });
 
-it("reads a file from before the rows had ids, and writes one an old server can read", () => {
+it("forgets everything written before the judge's key, and keeps what it writes after", () => {
   const file = join(mkdtempSync(join(tmpdir(), "lab-old-")), "lab.json");
   const secret = "a-key-for-the-tests-only-0123456789";
-  // What `format: 1` wrote: one row a browser, named by the keyed hash of
-  // the browser's token - which is what `keyOf` still works out, and what a
-  // row's id is no longer.
+  // What a server wrote before 2026-12-14: rows named by the browser's token
+  // hash (`format: 1`) or by an id of their own (`format: 2`). Both describe
+  // a Moon whose grades were a plain hash of the id, and every one of those
+  // grades has just changed - so there is nothing to carry over
+  // (2026-12-14 사용자 결정: "기존 기록 모두 초기화 해도 상관없음").
   const key = createHmac("sha256", secret).update(TOKEN).digest("base64url").slice(0, 32);
-  writeFileSync(file, JSON.stringify({
-    format: 1, saved: clock, secret,
-    labs: [{ key, queue: [rare], running: [], done: [], learned: false, seen: clock }],
-  }), "utf8");
+  for (const format of [1, 2]) {
+    writeFileSync(file, JSON.stringify({
+      format, saved: clock, secret,
+      labs: [{ key, id: key, queue: [rare], running: [], done: [], learned: true, seen: clock,
+        codeHash: "whatever-it-was", record: { rocks: 9_000, lifetime: 9_000 } }],
+      owners: { [key]: key },
+    }), "utf8");
+    const read = createLab({ file, now: () => clock, saveAfterMs: 1, secret, judge });
+    try {
+      expect(read.size()).toBe(0);
+      expect(read.state(TOKEN)).toMatchObject({ held: 0, named: false });
+      expect(read.state(TOKEN).record.rocks).toBe(0);
+    } finally { read.close(); }
+  }
 
-  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret });
-  // The browser that wrote it still opens it, and its sample is still there.
-  expect(lab.state(TOKEN).held).toBe(1);
-  expect(lab.peek(TOKEN).id).toBe(key);
+  // What it writes now is `format: 3`, and it reads that back whole.
+  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret, judge });
+  lab.deposit(TOKEN, [rare]);
   const code = lab.issueCode(TOKEN).code;
+  const id = lab.peek(TOKEN).id;
   lab.close();
 
   const written = JSON.parse(readFileSync(file, "utf8"));
-  expect(written.format).toBe(2);
-  expect(written.owners[key]).toBe(key);
-  // A row with one owner is also written the way the old server reads it.
-  expect(written.labs[0].key).toBe(key);
-  // And read back by this one, code and all.
-  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret });
+  expect(written.format).toBe(3);
+  expect(written.owners[createHmac("sha256", secret).update(TOKEN).digest("base64url").slice(0, 32)]).toBe(id);
+  lab = createLab({ file, now: () => clock, saveAfterMs: 1, secret, judge });
+  expect(lab.state(TOKEN).held).toBe(1);
   expect(lab.state(TOKEN).named).toBe(true);
   expect(lab.restore(OTHER, code).ok).toBe(true);
 });

@@ -3,7 +3,7 @@ import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { analysedBy, type LabResult, type LabState } from "../shared/labRoom";
 import {
-  labSlots, labSpeed, specimenOf, LAB_SLOT_TIERS, LAB_SPEED_TIERS, type MiningSave,
+  labSlots, labSpeed, kindOf, LAB_SLOT_TIERS, LAB_SPEED_TIERS, type MiningSave,
 } from "../shared/mining";
 import { kindName, rarityName } from "../shared/rockCatalog";
 import { remainingText } from "../shared/miningEvents";
@@ -61,7 +61,7 @@ export function AnalysisLab({ lab, save, online, now, lang, onCollect, onSlots, 
   const nextSpeed = LAB_SPEED_TIERS[save.labSpeed];
   /** What one finished sample turned out to be, in the page's own words. */
   const nameOf = (result: LabResult) => {
-    const kind = specimenOf(result.id)?.kind;
+    const kind = kindOf(result.id);
     return text.lab.found(kind ? kindName(kind, lang) : text.lab.sample, rarityName(result.grade, lang));
   };
 

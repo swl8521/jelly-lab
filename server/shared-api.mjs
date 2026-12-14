@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { gradeOf, worthOf } from "./rockGrade.mjs";
 import { clientIpOf } from "./botClass.mjs";
+import { createJudge } from "./judge.mjs";
 
 /**
  * The browser's own name for itself, as this server knows it.
@@ -165,6 +165,8 @@ export function createSharedApi(options = {}) {
    * it has mined, which is why the panel says so rather than guessing.
    */
   const lab = options.lab ?? null;
+  /** Who says what a rock is, shared with the registers themselves. */
+  const judge = options.judge ?? createJudge();
 
   /**
    * Whether this is our own page asking, rather than another site.
@@ -242,9 +244,9 @@ export function createSharedApi(options = {}) {
           // What the room has just granted is also what this client's country
           // has earned: worked out from the ids, never from a number sent in.
           if (nations) {
-            nations.add(token, worthOf(reply.granted));
+            nations.add(token, judge.worthOf(reply.granted));
             // A legendary rock is one in twelve thousand: the room tells everyone.
-            for (const id of reply.granted) if (gradeOf(id) === "legendary") nations.found(token);
+            for (const id of reply.granted) if (judge.gradeOf(id) === "legendary") nations.found(token);
           }
 
           response
@@ -339,9 +341,9 @@ export function createSharedApi(options = {}) {
               if (!rocks) return prized;
               const reply = rocks.claim(prized, token);
               if (nations) {
-                nations.add(token, worthOf(reply.granted));
+                nations.add(token, judge.worthOf(reply.granted));
                 // A legendary rock is one in twelve thousand: the room tells everyone.
-                for (const id of reply.granted) if (gradeOf(id) === "legendary") nations.found(token);
+                for (const id of reply.granted) if (judge.gradeOf(id) === "legendary") nations.found(token);
               }
               return reply.granted;
             })));
@@ -369,30 +371,6 @@ export function createSharedApi(options = {}) {
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify(lab.upgrade(token, value?.which)));
-        });
-
-        return true;
-      }
-
-      /**
-       * Fills an empty record once from the copy the page kept.
-       *
-       * For a browser that mined before the record moved to this server.
-       * The register refuses a second one, so this cannot be used to write a
-       * number into a record that has anything in it.
-       */
-      if (path === "/api/shared/lab/seed" && request.method === "POST") {
-        const token = readToken(request);
-
-        if (!lab || !token || !sameOrigin(request, "lab")) {
-          response.writeHead(403).end();
-          return true;
-        }
-
-        readBody(request, 16 * 1024).then((value) => {
-          response
-            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(lab.seed(token, value?.record)));
         });
 
         return true;

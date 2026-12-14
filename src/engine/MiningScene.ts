@@ -11,7 +11,7 @@ import { headingAt } from "./compass";
 import { CreatureLayer } from "./CreatureLayer";
 import { type Creature } from "../shared/creatures";
 import { spherePartition } from "../shared/partition";
-import { rockSites, goneRocks, isShared, type MiningSave } from "../shared/mining";
+import { rockSites, goneRocks, type MiningSave } from "../shared/mining";
 import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 import { type RockEvent } from "../shared/miningEvents";
 
@@ -137,16 +137,6 @@ export class MiningScene {
   /** What the room says: the piles standing, and the rare rocks already taken. */
   private events: RockEvent[] = [];
   private taken: ReadonlySet<string> = new Set();
-  /**
-   * Rocks taken out of the ground while the room is being asked for them.
-   *
-   * A common rock is ours the moment it is picked up, so the save already
-   * holds it by the time the Moon is rebuilt. A rare one waits on an answer,
-   * and a rock still standing is a rock that can be mined again - the user
-   * saw the same rare rock take a second beating. It goes now and comes back
-   * only if the answer is no.
-   */
-  private pending = new Set<string>();
   private getSave: () => MiningSave;
   private collect: (ids: string[]) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
@@ -314,11 +304,14 @@ export class MiningScene {
   /** Which way the view is pointing, as a unit direction: where the map says "you". */
   facing() { return this.controls.target.clone().normalize(); }
 
-  /** The room has answered for these: whatever it said, they stop waiting. */
+  /**
+   * These rocks are standing after all: the lab would not take them.
+   *
+   * The hole has already been taken out of the save by the page, so all this
+   * has to do is draw the ground again.
+   */
   settle(ids: readonly string[]) {
-    let moved = false;
-    for (const id of ids) moved = this.pending.delete(id) || moved;
-    if (moved) this.rebuild();
+    if (ids.length > 0) this.rebuild();
   }
 
   setBlocked(blocked: boolean) { this.blocked = blocked; this.controls.enabled = !blocked; this.cancel(); }
@@ -331,7 +324,7 @@ export class MiningScene {
     const harvested = goneRocks(this.getSave(), Date.now());
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
-      !harvested.has(site.id) && !this.taken.has(site.id) && !this.pending.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
+      !harvested.has(site.id) && !this.taken.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {
@@ -422,15 +415,9 @@ export class MiningScene {
     const ids = depleted.map(target => target.id);
     for (const id of ids) this.chipAt.delete(id);
     this.health.forget(ids);
-    this.hold(ids);
     this.collect(ids);
     this.rebuild();
     return true;
-  }
-
-  /** Keeps a rare rock out of the ground until the room says whose it is. */
-  private hold(ids: readonly string[]) {
-    for (const id of ids) if (isShared(id)) this.pending.add(id);
   }
 
   /** A small spray off a rock still standing, held back to a few a second. */

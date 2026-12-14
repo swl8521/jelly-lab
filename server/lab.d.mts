@@ -93,4 +93,6 @@ export function createLab(options?: {
   keepEmptyMs?: number;
   mostHeld?: number;
   secret?: string;
+  /** Who says what a sample turned out to be. Shared with every register. */
+  judge?: import("./judge.d.mts").Judge;
 }): LabRegister;

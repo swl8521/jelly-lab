@@ -27,6 +27,8 @@ export function createSharedApi(
      * what it has mined.
      */
     lab?: import("./lab.d.mts").LabRegister;
+    /** Who says what a rock is. Shared with every register. */
+    judge?: import("./judge.d.mts").Judge;
     /** For tests: the counter that holds back a flood of code tries. */
     limiter?: { allow(name: string, most: number, overMs: number): boolean };
   },

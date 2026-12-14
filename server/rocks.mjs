@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { eventSeedOf, gradeOf, isPrized } from "./rockGrade.mjs";
+import { eventSeedOf } from "./rockGrade.mjs";
+import { createJudge } from "./judge.mjs";
 
 /**
  * Who took which rare rock, for the whole Moon.
@@ -17,19 +18,20 @@ export const EVENT_INTERVAL_MS = 30 * 60_000;
 /**
  * How long a rock stays somebody's before it grows back for everyone.
  *
- * The same clocks the page keeps its own mined rocks gone by (`REGROW_MS` in
+ * The same clock the page keeps its own mined rocks gone by (`REGROW_MS` in
  * `src/shared/mining.ts`), so the two sides of a rock disappear and return
- * together. The rarer the grade the longer the Moon takes to replace it; the
- * register only ever holds rare and above, but common is here so the two
- * tables can be read side by side. Without it the Moon's 11,664 rare rocks
- * would simply run out.
+ * together.
+ *
+ * **One clock for every grade** (2026-12-14, 3단계). It used to be four - the
+ * rarer the rock the longer the Moon took to replace it (2026-12-12 결정) -
+ * and that cannot stand now that the grade is a secret: a hole that lasts
+ * twelve hours is a hole with a legendary rock in it, and the page would
+ * have to be told which one it was holding to keep it. So every rock is gone
+ * for two hours, and what it was stays unknowable until the analysis says.
  */
-export const REGROW_MS = {
-  common: 2 * 60 * 60_000,
-  rare: 3 * 60 * 60_000,
-  hero: 5 * 60 * 60_000,
-  legendary: 12 * 60 * 60_000,
-};
+export const REGROW_MS = 2 * 60 * 60_000;
+/** The file this register is written in. A file from before is not read. */
+const FORMAT = 2;
 /** At most this many ids in one claim; a press cannot take more than a few. */
 export const MOST_CLAIMED = 200;
 /** How long the register waits before writing itself out. */
@@ -40,10 +42,9 @@ export function createRocks(options = {}) {
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const life = options.life ?? EVENT_INTERVAL_MS;
-  // A number holds every grade for the same time; tests use it to run fast.
-  const regrow = typeof options.regrow === "number"
-    ? { common: options.regrow, rare: options.regrow, hero: options.regrow, legendary: options.regrow }
-    : { ...REGROW_MS, ...options.regrow };
+  const regrow = options.regrow ?? REGROW_MS;
+  /** Who says what a rock is. The register only needs to know which are shared. */
+  const judge = options.judge ?? createJudge();
   const nextSeed = options.seed ?? (() => Math.floor(Math.random() * 1_000_000_000));
   /** id -> { version, at, by }: the version is what makes a delta possible. */
   const held = new Map();
@@ -57,8 +58,13 @@ export function createRocks(options = {}) {
   try {
     const read = JSON.parse(readFileSync(file, "utf8"));
     version = Number.isSafeInteger(read?.version) && read.version > 0 ? read.version : 0;
-    for (const row of Array.isArray(read?.taken) ? read.taken : []) {
-      if (!isPrized(row?.id) || held.has(row.id)) continue;
+    // A file written before the grades moved behind the key holds claims on
+    // rocks that are not rare any more, and no claim on rocks that now are.
+    // There is nothing to convert: the Moon it describes does not exist.
+    const claims = read?.format === FORMAT ? read.taken : [];
+    if (read?.format !== FORMAT) console.log("rocks: 판정 키 이전의 선점 기록을 비웁니다");
+    for (const row of Array.isArray(claims) ? claims : []) {
+      if (!judge.isPrized(row?.id) || held.has(row.id)) continue;
       held.set(row.id, { version: Number(row.version) || 1, at: Number(row.at) || 0, by: String(row.by ?? "") });
     }
     for (const row of Array.isArray(read?.events) ? read.events : []) {
@@ -72,7 +78,8 @@ export function createRocks(options = {}) {
   function writeNow() {
     if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
     const body = JSON.stringify({
-      version: 1,
+      format: FORMAT,
+      version,
       saved: now(),
       taken: [...held].map(([id, entry]) => ({ id, version: entry.version, at: entry.at, by: entry.by })),
       events,
@@ -102,11 +109,10 @@ export function createRocks(options = {}) {
    */
   function tick() {
     const clock = now();
-    // Rare rocks grow back, so a claim is only ever held for a while - and the
-    // rarer the rock, the longer that while is.
+    // Rare rocks grow back, so a claim is only ever held for a while.
     let freed = false;
     for (const [id, entry] of held) {
-      if (clock - entry.at < regrow[gradeOf(id)]) continue;
+      if (clock - entry.at < regrow) continue;
       held.delete(id);
       freed = true;
     }
@@ -155,7 +161,7 @@ export function createRocks(options = {}) {
     const denied = [];
     const standing = new Set(events.map(event => event.seed));
     for (const id of Array.isArray(ids) ? ids.slice(0, MOST_CLAIMED) : []) {
-      if (!isPrized(id)) continue;
+      if (!judge.isPrized(id)) continue;
       const seed = eventSeedOf(id);
       if (seed !== null && !standing.has(seed)) continue;
       const mine = held.get(id);
