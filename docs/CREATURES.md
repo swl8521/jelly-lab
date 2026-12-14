@@ -103,6 +103,15 @@ curl -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, li
 curl -s http://localhost:5173/api/shared/creatures
 ```
 
+## 2026-12-14 운영에서 실제로 일어난 일
+
+색인 요청과 실시간 테스트로 구글봇을 불렀더니 **세 마리가 섰다** — `googlebot`
+(`verified: true`), `gptbot`(`claimed`), `other`. 역방향 DNS 양방향 확인이 운영에서
+동작하고, Cloudflare가 크롤러를 막고 있지 않다는 뜻이다. 달 지도에 이름·좌표·종류별
+색까지 나오고, **두 브라우저가 같은 자리를 그리는 것**을 사용자가 확인했다. 결정론적
+위치 계산(씨앗 + 서버 시각)이 실제로 맞는다는 뜻이고, **이 기능의 1차 목표가 끝까지
+확인됐다**.
+
 ## 운영에서 해야 할 일
 
 1. **Search Console에서 `URL 검사 → 색인 요청`.** 구글봇을 부르는 가장 확실한 수단이고,
