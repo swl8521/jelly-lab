@@ -1,5 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { gradeOf, worthOf } from "./rockGrade.mjs";
+import { clientIpOf } from "./botClass.mjs";
 
 /**
  * The browser's own name for itself, as this server knows it.
@@ -96,6 +97,50 @@ function cookieFor(request, token) {
 }
 
 /**
+ * How often one browser, and one address, may try a code.
+ *
+ * Eighty bits is not guessable - a million tries a second would take longer
+ * than the Earth has left - so this is not there to stop a guesser. It is
+ * there to stop the **machine** that would try: a program hammering the
+ * route costs this server work whether or not it could ever win, and a
+ * person restoring a record types one code, slowly, once.
+ */
+const TRIES_A_MINUTE = 5;
+const TRIES_AN_HOUR = 20;
+const TRIES_AN_HOUR_AN_ADDRESS = 60;
+
+/**
+ * A counter that forgets.
+ *
+ * In memory only, and emptied by a restart. What it holds - which browser
+ * tried a code and when - is not something to write down: it is a rate
+ * limit, not a record, and the addresses in it are hashed anyway.
+ */
+function createLimiter(now = () => Date.now()) {
+  /** name -> the times it has tried, newest last. */
+  const tries = new Map();
+  const MOST_NAMES = 10_000;
+
+  return {
+    /** Whether this name may try again, counting this try if it may. */
+    allow(name, most, overMs) {
+      const at = now();
+      const had = (tries.get(name) ?? []).filter(when => at - when < overMs);
+      if (had.length >= most) { tries.set(name, had); return false; }
+      had.push(at);
+      tries.set(name, had);
+      // A flood of made-up tokens must not become a flood of memory. The
+      // table is small and dropping it only forgives tries.
+      if (tries.size > MOST_NAMES) {
+        for (const [key, when] of tries) if (at - (when.at(-1) ?? 0) >= overMs) tries.delete(key);
+        if (tries.size > MOST_NAMES) tries.clear();
+      }
+      return true;
+    },
+  };
+}
+
+/**
  * What the Moon shares between browsers: the rare rocks, the country board
  * and the creatures.
  *
@@ -127,12 +172,16 @@ export function createSharedApi(options = {}) {
    * The header is one a form or an image cannot set, so a cross-site request
    * that reaches here at all is refused before it can claim anything.
    */
-  /** The lab upgrades the page says it has bought. The register clamps them. */
-  function upgradesIn(url) {
-    return {
-      slots: Number(url.searchParams.get("slots")),
-      speed: Number(url.searchParams.get("speed")),
-    };
+  /**
+   * How many codes have been tried, by browser and by address.
+   *
+   * The address is kept only as a keyed hash and only in memory, the way the
+   * creatures' register keeps the one it recognises a robot by.
+   */
+  const limiter = options.limiter ?? createLimiter();
+  const addressSecret = randomBytes(32).toString("hex");
+  function addressOf(request) {
+    return createHmac("sha256", addressSecret).update(clientIpOf(request)).digest("base64url").slice(0, 20);
   }
 
   function sameOrigin(request, action) {
@@ -225,8 +274,8 @@ export function createSharedApi(options = {}) {
         // A browser with no token yet has no lab either; it is given one on
         // the next ask, with the cookie it has just been handed.
         response.writeHead(200, headers).end(JSON.stringify(token
-          ? lab.state(token, upgradesIn(url))
-          : lab.empty(upgradesIn(url))));
+          ? lab.state(token)
+          : lab.empty()));
         return true;
       }
 
@@ -252,7 +301,7 @@ export function createSharedApi(options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(lab.deposit(token, value.ids, upgradesIn(url))));
+            .end(JSON.stringify(lab.deposit(token, value.ids)));
         });
 
         return true;
@@ -282,7 +331,126 @@ export function createSharedApi(options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(lab.collect(token, { ids, all }, upgradesIn(url))));
+            .end(JSON.stringify(lab.collect(token, { ids, all }, (prized) => {
+              // The grade has just been worked out, so this is the first
+              // moment anybody could ask for a rare rock - and the last
+              // moment it is still worth asking. What the room grants is
+              // also what the country has earned, read off the ids.
+              if (!rocks) return prized;
+              const reply = rocks.claim(prized, token);
+              if (nations) {
+                nations.add(token, worthOf(reply.granted));
+                // A legendary rock is one in twelve thousand: the room tells everyone.
+                for (const id of reply.granted) if (gradeOf(id) === "legendary") nations.found(token);
+              }
+              return reply.granted;
+            })));
+        });
+
+        return true;
+      }
+
+      /**
+       * Buys the next rung of one of the lab's two ladders.
+       *
+       * The rocks are the register's to spend now, so the page asks rather
+       * than tells: the answer says whether it was bought and carries the
+       * record it was bought from.
+       */
+      if (path === "/api/shared/lab/upgrade" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request).then((value) => {
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.upgrade(token, value?.which)));
+        });
+
+        return true;
+      }
+
+      /**
+       * Fills an empty record once from the copy the page kept.
+       *
+       * For a browser that mined before the record moved to this server.
+       * The register refuses a second one, so this cannot be used to write a
+       * number into a record that has anything in it.
+       */
+      if (path === "/api/shared/lab/seed" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request, 16 * 1024).then((value) => {
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.seed(token, value?.record)));
+        });
+
+        return true;
+      }
+
+      /**
+       * This record's explorer code: a new one, or a replacement.
+       *
+       * The plain code is in this answer and in no other, ever. A row that
+       * has one is told so rather than given another, because the code
+       * somebody wrote down has to go on working.
+       */
+      if (path === "/api/shared/lab/code" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request).then((value) => {
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.issueCode(token, { rotate: value?.rotate === true })));
+        });
+
+        return true;
+      }
+
+      /**
+       * Points this browser at the record a code names.
+       *
+       * A wrong code, a code for a record that is gone and a string that is
+       * not a code are one answer - `200` with `ok: false` - so a guesser
+       * cannot count the answers to find out which codes exist. Too many
+       * tries is `429`, which says nothing about any of them.
+       */
+      if (path === "/api/shared/lab/restore" && request.method === "POST") {
+        const token = readToken(request);
+
+        if (!lab || !token || !sameOrigin(request, "lab")) {
+          response.writeHead(403).end();
+          return true;
+        }
+
+        readBody(request).then((value) => {
+          const allowed = limiter.allow(`token:${token}:minute`, TRIES_A_MINUTE, 60_000)
+            && limiter.allow(`token:${token}:hour`, TRIES_AN_HOUR, 60 * 60_000)
+            && limiter.allow(`address:${addressOf(request)}`, TRIES_AN_HOUR_AN_ADDRESS, 60 * 60_000);
+          if (!allowed) {
+            response.writeHead(429, { "content-type": "application/json", "cache-control": "no-store" })
+              .end(JSON.stringify({ ok: false }));
+            return;
+          }
+
+          response
+            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(lab.restore(token, value?.code)));
         });
 
         return true;

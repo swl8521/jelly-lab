@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
-import { gradeOf } from "./rockGrade.mjs";
+import { gradeOf, regionOf, specimenOf } from "./rockGrade.mjs";
+import { hashCode, makeCode, normaliseCode } from "./explorerCode.mjs";
 
 /**
  * The analysis lab: what a rock turns out to be, and how long that takes.
@@ -17,13 +18,53 @@ import { gradeOf } from "./rockGrade.mjs";
  * So the times live here and the page is told what they are, exactly as the
  * creatures work.
  *
- * What is **not** here yet: the wallet and the upgrade levels. Those are
- * still the page's, so the slots and the speed arrive as numbers from the
- * page and this clamps them to the table below. A client that lies about its
- * upgrades analyses its own rocks faster and nobody else's - there is no
- * ranking left to inflate - and the next step of the plan moves the wallet
- * over. See `docs/SAMPLE_ANALYSIS.md`.
+ * **The record is here too, and it is the original rather than a backup**
+ * (2026-12-14 사용자 결정). The wallet, the catalog, the region tallies and
+ * the two upgrade ladders live in this register's `record`; the page keeps a
+ * copy in `localStorage` and draws it, but what is true is what is here. It
+ * has to be: an explorer code restores a record onto a browser that has
+ * never held it, and there is nothing to restore if the numbers were only
+ * ever in the browser that left.
+ *
+ * So the only ways the wallet moves are the two this register performs:
+ * {@link LabRegister.collect} pays for a finished analysis, and
+ * {@link LabRegister.upgrade} spends on a ladder. A number sent in by a page
+ * is never written. The grade is worked out from the rock's id here, and so
+ * is which specimen it was and which region it came from.
+ *
+ * **A row is named by an id, not by a browser.** `owners` maps the keyed
+ * hash of a browser token to the id of the row it opens, so a phone and a
+ * desktop can hold the same record and a lost cookie is not a lost record -
+ * see `docs/SAMPLE_ANALYSIS.md`. The code itself is kept only as a hash.
  */
+
+/**
+ * The two upgrade ladders, as the page shows them.
+ *
+ * The same tables as `src/shared/mining.ts`, because the buying happens here
+ * now: the page draws the costs and this takes the rocks. `lab.test.mjs`
+ * holds the two to each other so neither can drift alone.
+ */
+export const BASE_SLOTS = 5;
+export const LAB_SLOT_TIERS = [
+  { cost: 300, slots: 6 },
+  { cost: 700, slots: 7 },
+  { cost: 1_400, slots: 8 },
+  { cost: 2_500, slots: 10 },
+  { cost: 4_000, slots: 12 },
+];
+export const LAB_SPEED_TIERS = [
+  { cost: 250, speed: 0.9 },
+  { cost: 600, speed: 0.8 },
+  { cost: 1_200, speed: 0.7 },
+  { cost: 2_200, speed: 0.55 },
+  { cost: 3_500, speed: 0.4 },
+];
+/** What a prized sample pays when it is collected. */
+export const PRIZE_ROCKS = { rare: 10, hero: 50, legendary: 400 };
+/** The four kinds a grade's row needs before it is whole. */
+const KINDS = ["basalt", "anorthosite", "breccia", "glass"];
+const GRADES = ["common", "rare", "hero", "legendary"];
 
 /** How many unidentified samples one lab can hold, queue and slots together. */
 export const MOST_HELD = 100;
@@ -76,6 +117,27 @@ export function analysisMs(id, speed = 1, first = false) {
   return Math.max(1_000, Math.round(plain * speed));
 }
 
+/** The grades whose four kinds have all been found. A row stays whole. */
+export function wholeGrades(collection) {
+  return GRADES.filter(grade => KINDS.every(kind => (collection[`${kind}:${grade}`] ?? 0) > 0));
+}
+
+/** How many samples this record runs at once: its ladder, plus the catalog's. */
+export function slotsOf(record) {
+  const bought = record.labSlots > 0 ? LAB_SLOT_TIERS[record.labSlots - 1].slots : BASE_SLOTS;
+  const whole = wholeGrades(record.collection);
+  return Math.min(MOST_SLOTS, bought + (whole.includes("common") ? 1 : 0));
+}
+
+/** What an analysis takes here, as a share of the plain time. */
+export function speedOf(record) {
+  let share = record.labSpeed > 0 ? LAB_SPEED_TIERS[record.labSpeed - 1].speed : 1;
+  const whole = wholeGrades(record.collection);
+  if (whole.includes("hero")) share *= 0.9;
+  if (whole.includes("legendary")) share *= 0.9;
+  return Math.max(QUICKEST, Number(share.toFixed(3)));
+}
+
 /** An id this register will take: the page's own rock ids, and nothing else. */
 function readable(id) {
   return typeof id === "string" && id.length <= 40
@@ -89,8 +151,15 @@ export function createLab(options = {}) {
   const keepMs = options.keepMs ?? KEEP_MS;
   const keepEmptyMs = options.keepEmptyMs ?? KEEP_EMPTY_MS;
   const mostHeld = options.mostHeld ?? MOST_HELD;
-  /** key -> lab. The key is a keyed hash of the browser's token. */
+  /** id -> lab. The id is the row's own name and belongs to no browser. */
   const labs = new Map();
+  /**
+   * The keyed hash of a browser token -> the id of the row it opens.
+   *
+   * Many to one on purpose: a phone and a desktop that have both been given
+   * the same explorer code both point here at one record, and share it.
+   */
+  const owners = new Map();
   let secret = options.secret ?? process.env.JELLY_LAB_SECRET ?? "";
   let saveTimer = null;
   let closed = false;
@@ -100,7 +169,18 @@ export function createLab(options = {}) {
     if (typeof read?.secret === "string" && read.secret.length >= 32 && !secret) secret = read.secret;
     for (const row of Array.isArray(read?.labs) ? read.labs : []) {
       const one = readLab(row);
-      if (one) labs.set(one.key, one);
+      if (one) labs.set(one.id, one);
+    }
+    // A file from before the rows had ids of their own (`format: 1`) is read
+    // as one row a browser, which is what it was: the key becomes the id and
+    // the browser that wrote it is its first owner. No migration step.
+    const told = read?.owners;
+    if (told && typeof told === "object") {
+      for (const [key, id] of Object.entries(told)) {
+        if (typeof id === "string" && labs.has(id)) owners.set(key.slice(0, 64), id);
+      }
+    } else {
+      for (const id of labs.keys()) owners.set(id, id);
     }
   } catch {
     // Nothing written yet: every lab is empty.
@@ -110,16 +190,53 @@ export function createLab(options = {}) {
   // would be handed to a different key after a restart.
   if (!secret) secret = randomBytes(32).toString("hex");
 
+  /** A record with nothing in it: what a row starts with. */
+  function freshRecord() {
+    return { rocks: 0, lifetime: 0, collection: {}, regions: {}, labSlots: 0, labSpeed: 0 };
+  }
+
+  /**
+   * One stored record, read strictly.
+   *
+   * A row written before the record moved here has none, and reads as empty:
+   * the page seeds it once from its own copy ({@link LabRegister.seed}).
+   */
+  function readRecord(value) {
+    const record = freshRecord();
+    if (!value || typeof value !== "object") return record;
+    const count = (one) => Number.isSafeInteger(one) && one >= 0 ? one : 0;
+    record.rocks = count(value.rocks);
+    record.lifetime = Math.max(count(value.lifetime), record.rocks);
+    if (value.collection && typeof value.collection === "object") {
+      for (const grade of GRADES) for (const kind of KINDS) {
+        const held = count(value.collection[`${kind}:${grade}`]);
+        if (held > 0) record.collection[`${kind}:${grade}`] = held;
+      }
+    }
+    if (value.regions && typeof value.regions === "object") {
+      for (const [key, held] of Object.entries(value.regions)) {
+        if (/^\d+:\d+$/.test(key) && count(held) > 0) record.regions[key] = count(held);
+      }
+    }
+    record.labSlots = Math.min(LAB_SLOT_TIERS.length, count(value.labSlots));
+    record.labSpeed = Math.min(LAB_SPEED_TIERS.length, count(value.labSpeed));
+    return record;
+  }
+
   /** One stored lab, or null if the file holds something that is not one. */
   function readLab(row) {
-    const key = typeof row?.key === "string" ? row.key.slice(0, 64) : "";
-    if (!key) return null;
+    // `key` is what a `format: 1` file called the same thing.
+    const id = typeof row?.id === "string" ? row.id.slice(0, 64)
+      : typeof row?.key === "string" ? row.key.slice(0, 64) : "";
+    if (!id) return null;
     const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
     const running = (Array.isArray(row.running) ? row.running : [])
       .filter(one => readable(one?.id))
       .map(one => ({ id: one.id, startedAt: count(one.startedAt), endsAt: count(one.endsAt) }));
     return {
-      key,
+      id,
+      codeHash: typeof row.codeHash === "string" && row.codeHash.length <= 64 ? row.codeHash : null,
+      record: readRecord(row.record),
       queue: (Array.isArray(row.queue) ? row.queue : []).filter(readable).slice(0, mostHeld),
       running: running.slice(0, MOST_SLOTS),
       done: (Array.isArray(row.done) ? row.done : [])
@@ -133,13 +250,22 @@ export function createLab(options = {}) {
 
   function writeNow() {
     if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+    // Which browser is the only one on a row, so the row can also be written
+    // the way a `format: 1` server reads it.
+    const alone = new Map();
+    for (const [key, id] of owners) alone.set(id, alone.has(id) ? null : key);
     const body = JSON.stringify({
-      format: 1,
+      format: 2,
       saved: now(),
       // Keys the browser tokens so a copy of this file is not a pile of
-      // cookies. Nothing else about anybody is in here.
+      // cookies, and keys the explorer codes so a copy is not a pile of
+      // those either. Nothing else about anybody is in here.
       secret,
-      labs: [...labs.values()],
+      // `key` is for going back: a server from before this format reads a row
+      // by it, and a row with one owner still finds that browser. A row that
+      // two browsers share goes back to the first of them.
+      labs: [...labs.values()].map(one => ({ ...one, key: alone.get(one.id) ?? one.id })),
+      owners: Object.fromEntries(owners),
     });
     try {
       mkdirSync(dirname(file), { recursive: true });
@@ -172,29 +298,45 @@ export function createLab(options = {}) {
       && one.learned !== true && !one.codeHash;
   }
 
-  /** Forgets the labs nobody has opened in a long time. */
+  /** Forgets the labs nobody has opened in a long time, and their owners. */
   function tick() {
     const at = now();
-    for (const [key, one] of labs) {
-      if (at - one.seen > (nothingIn(one) ? Math.min(keepEmptyMs, keepMs) : keepMs)) labs.delete(key);
+    for (const [id, one] of labs) {
+      if (at - one.seen > (nothingIn(one) ? Math.min(keepEmptyMs, keepMs) : keepMs)) labs.delete(id);
     }
+    for (const [key, id] of owners) if (!labs.has(id)) owners.delete(key);
+  }
+
+  /** A name for a new row: the row's own, and no browser's. */
+  function freshId() {
+    let id = randomBytes(12).toString("base64url");
+    while (labs.has(id)) id = randomBytes(12).toString("base64url");
+    return id;
   }
 
   function labOf(token) {
     const key = keyOf(token);
-    let one = labs.get(key);
-    if (!one) {
-      one = { key, queue: [], running: [], done: [], learned: false, seen: now() };
-      labs.set(key, one);
-    }
+    const held = owners.get(key);
+    const found = held ? labs.get(held) : undefined;
+    if (found) return found;
+    const one = {
+      id: freshId(), codeHash: null, record: freshRecord(),
+      queue: [], running: [], done: [], learned: false, seen: now(),
+    };
+    labs.set(one.id, one);
+    owners.set(key, one.id);
     return one;
   }
 
-  /** How many slots and how fast, as the page says, inside what is possible. */
-  function limits(options = {}) {
-    const slots = Math.max(1, Math.min(MOST_SLOTS, Math.floor(Number(options.slots) || 0) || 5));
-    const speed = Math.max(QUICKEST, Math.min(1, Number(options.speed) || 1));
-    return { slots, speed };
+  /**
+   * How many slots and how fast, from the row's own record.
+   *
+   * It used to come from the page in the query and be clamped here. The
+   * record is this register's now, so there is nothing to clamp and nothing
+   * to disbelieve.
+   */
+  function limits(one) {
+    return { slots: slotsOf(one.record), speed: speedOf(one.record) };
   }
 
   /**
@@ -239,6 +381,20 @@ export function createLab(options = {}) {
     return {
       now: at,
       slots,
+      /**
+       * Whether this row has an explorer code. The code itself is not here
+       * and cannot be: only its hash is kept.
+       */
+      named: one.codeHash !== null,
+      /** The record, which the page draws and keeps a copy of. */
+      record: {
+        rocks: one.record.rocks,
+        lifetime: one.record.lifetime,
+        collection: { ...one.record.collection },
+        regions: { ...one.record.regions },
+        labSlots: one.record.labSlots,
+        labSpeed: one.record.labSpeed,
+      },
       held: one.queue.length + one.running.length,
       mostHeld,
       queued: one.queue.length,
@@ -255,10 +411,10 @@ export function createLab(options = {}) {
      *
      * `slots` and `speed` are the page's upgrades; they are clamped here.
      */
-    state(token, options = {}) {
+    state(token) {
       tick();
-      const { slots, speed } = limits(options);
       const one = labOf(token);
+      const { slots, speed } = limits(one);
       const at = now();
       one.seen = at;
       advance(one, at, slots, speed);
@@ -272,10 +428,10 @@ export function createLab(options = {}) {
      * Says which ids it took: a full lab takes none, and an id it cannot
      * read is not an id. The page keeps what was refused in the ground.
      */
-    deposit(token, ids, options = {}) {
+    deposit(token, ids) {
       tick();
-      const { slots, speed } = limits(options);
       const one = labOf(token);
+      const { slots, speed } = limits(one);
       const at = now();
       one.seen = at;
       const taken = [];
@@ -286,6 +442,10 @@ export function createLab(options = {}) {
         one.queue.push(id);
         held.add(id);
         taken.push(id);
+        // What a region has ever given is counted as the sample is handed
+        // over, so a rock the lab would not take earns the region nothing.
+        const region = regionOf(id);
+        if (region) one.record.regions[region] = (one.record.regions[region] ?? 0) + 1;
       }
       advance(one, at, slots, speed);
       later();
@@ -299,10 +459,10 @@ export function createLab(options = {}) {
      * back is what the page may write into its own records - and the grade
      * in it was worked out here, from the rock's id.
      */
-    collect(token, { ids, all = false } = {}, options = {}) {
+    collect(token, { ids, all = false } = {}, claim = null) {
       tick();
-      const { slots, speed } = limits(options);
       const one = labOf(token);
+      const { slots, speed } = limits(one);
       const at = now();
       one.seen = at;
       advance(one, at, slots, speed);
@@ -313,8 +473,154 @@ export function createLab(options = {}) {
         given.push(sample);
         return false;
       });
+      /**
+       * Who gets the prized ones.
+       *
+       * A rare rock exists once on the whole Moon, so it is asked for at the
+       * moment the analysis says it is rare - which is this moment, and the
+       * first time anybody could have known. `claim` is the room's answer
+       * (`server/shared-api.mjs` passes it); without one nothing is shared
+       * and everything is granted.
+       */
+      const prized = given.filter(sample => sample.grade !== "common").map(sample => sample.id);
+      const granted = claim && prized.length > 0 ? new Set(claim(prized)) : null;
+      const denied = granted ? prized.filter(id => !granted.has(id)) : [];
+      const kept = denied.length === 0 ? given
+        : given.filter(sample => sample.grade === "common" || granted.has(sample.id));
+
+      // Paid for here, because this is the one place a result is handed over
+      // and it is handed over once. Read the finished rows before the
+      // catalog grows: the row that was already whole is the one that pays.
+      const bonus = wholeGrades(one.record.collection).includes("rare") ? 0.1 : 0;
+      let paid = 0;
+      for (const sample of kept) {
+        paid += sample.grade === "common" ? 1 : Math.round(PRIZE_ROCKS[sample.grade] * (1 + bonus));
+        const specimen = specimenOf(sample.id);
+        if (specimen) one.record.collection[specimen] = (one.record.collection[specimen] ?? 0) + 1;
+      }
+      one.record.rocks += paid;
+      // Every rock the Moon has ever paid, prizes included. It only grows.
+      one.record.lifetime += paid;
       later();
-      return { collected: given, ...shown(one, at, slots) };
+      // The slots may have just widened - a whole row of the catalog pays in
+      // slots - so the answer is drawn with what the record says now.
+      // `denied` is what somebody else had already taken: the result is
+      // still handed over - it is only ever handed over once - and the page
+      // says so rather than quietly paying nothing.
+      return { collected: kept, denied, paid, ...shown(one, at, slotsOf(one.record)) };
+    },
+
+    /**
+     * Buys the next rung of a ladder, with the rocks the record holds.
+     *
+     * The one way the wallet goes down, as collecting is the one way it goes
+     * up. A page that cannot pay is told so rather than refused: it drew the
+     * button from a copy that may be a moment behind.
+     */
+    upgrade(token, which) {
+      tick();
+      const one = labOf(token);
+      const at = now();
+      one.seen = at;
+      const ladder = which === "slots" ? LAB_SLOT_TIERS : which === "speed" ? LAB_SPEED_TIERS : null;
+      if (!ladder) return { bought: false, ...shown(one, at, slotsOf(one.record)) };
+      const level = which === "slots" ? one.record.labSlots : one.record.labSpeed;
+      const next = ladder[level];
+      if (!next || one.record.rocks < next.cost) {
+        return { bought: false, ...shown(one, at, slotsOf(one.record)) };
+      }
+      one.record.rocks -= next.cost;
+      if (which === "slots") one.record.labSlots = level + 1;
+      else one.record.labSpeed = level + 1;
+      // A wider lab starts another sample at once, rather than at the next ask.
+      advance(one, at, slotsOf(one.record), speedOf(one.record));
+      later();
+      return { bought: true, ...shown(one, at, slotsOf(one.record)) };
+    },
+
+    /**
+     * Fills an empty record once, from the copy the page has been keeping.
+     *
+     * The one time a number from a page is written. A browser that mined
+     * before the record moved here holds the only copy of what it earned,
+     * and refusing it would be taking it away; after that first time the
+     * record is this register's and the page's copy is only a copy.
+     *
+     * A record that has anything in it at all is not seeded again.
+     */
+    seed(token, record) {
+      tick();
+      const one = labOf(token);
+      const at = now();
+      one.seen = at;
+      const { slots, speed } = limits(one);
+      const empty = one.record.lifetime === 0 && one.record.rocks === 0
+        && Object.keys(one.record.collection).length === 0
+        && Object.keys(one.record.regions).length === 0
+        && one.record.labSlots === 0 && one.record.labSpeed === 0;
+      if (!empty) return { seeded: false, ...shown(one, at, slots) };
+      one.record = readRecord(record);
+      later();
+      advance(one, at, slotsOf(one.record), speedOf(one.record));
+      return { seeded: true, ...shown(one, at, slotsOf(one.record)) };
+    },
+
+    /**
+     * Gives this row an explorer code, or a new one in place of the old.
+     *
+     * The code is in the answer and nowhere else, ever again: only a keyed
+     * hash of it is kept, so this register cannot show somebody their own
+     * code a second time. Rotating is therefore the only way to cut off a
+     * code that has been seen, and it cuts the old one off at once.
+     *
+     * Without `rotate` a row that already has one is left alone, so a page
+     * asking twice cannot quietly orphan the code its owner wrote down.
+     */
+    issueCode(token, { rotate = false } = {}) {
+      tick();
+      const one = labOf(token);
+      const at = now();
+      one.seen = at;
+      if (one.codeHash && !rotate) return { code: null, has: true };
+      let code = makeCode();
+      // A collision is about one in a million million; rolling again costs
+      // nothing and means the answer never hands out a code that opens
+      // somebody else's record.
+      for (let tries = 0; tries < 10; tries++) {
+        const hashed = hashCode(secret, code);
+        if (![...labs.values()].some(row => row.codeHash === hashed && row !== one)) break;
+        code = makeCode();
+      }
+      one.codeHash = hashCode(secret, code);
+      later();
+      return { code, has: true };
+    },
+
+    /**
+     * Points this browser at the row a code names.
+     *
+     * Overwriting, not merging: what this browser had is left where it is,
+     * because a row with a code of its own has to stay reachable by it. A
+     * row with no code is forgotten by {@link KEEP_EMPTY_MS} if it was
+     * empty, and kept if it was not.
+     *
+     * A code that names nothing and a code that is not a code are the same
+     * answer, so counting answers tells a guesser nothing.
+     */
+    restore(token, text) {
+      tick();
+      const code = normaliseCode(text);
+      if (!code) return { ok: false };
+      const hashed = hashCode(secret, code);
+      const found = [...labs.values()].find(row => row.codeHash === hashed);
+      if (!found) return { ok: false };
+      const at = now();
+      owners.set(keyOf(token), found.id);
+      found.seen = at;
+      const { slots, speed } = limits(found);
+      advance(found, at, slots, speed);
+      later();
+      return { ok: true, ...shown(found, at, slots) };
     },
 
     /**
@@ -323,17 +629,17 @@ export function createLab(options = {}) {
      * It is given one with this answer, so the next ask is a real lab. A
      * record is not made here: a crawler asking once must not leave one.
      */
-    empty(options = {}) {
-      const { slots } = limits(options);
+    empty() {
       return {
-        now: now(), slots, held: 0, mostHeld, queued: 0, running: [], done: [],
+        now: now(), slots: BASE_SLOTS, named: false, record: freshRecord(),
+        held: 0, mostHeld, queued: 0, running: [], done: [],
       };
     },
 
     /** For tests: how many labs are held. */
     size: () => labs.size,
     /** For tests: one lab by its browser token. */
-    peek: token => labs.get(keyOf(token)),
+    peek: token => labs.get(owners.get(keyOf(token))),
 
     close() {
       if (closed) return;

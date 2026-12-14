@@ -146,6 +146,42 @@ export interface MiningTexts {
     note: string;
   };
 
+  /**
+   * The explorer code: the words for a record that is not in this browser.
+   *
+   * Plain about what it is and what losing it costs, because there is no
+   * other way back - no address is asked for and none is kept.
+   */
+  explorer: {
+    eyebrow: string;
+    title: string;
+    close: string;
+    open: string;
+    badge(has: boolean): string;
+    about: string;
+    holds(rocks: number, kinds: number, samples: number): string;
+    yours: string;
+    none: string;
+    issue: string;
+    issued: string;
+    warning: string;
+    copy: string;
+    copied: string;
+    again: string;
+    againNote: string;
+    againAsk: string;
+    restore: string;
+    restoreNote: string;
+    restoreLabel: string;
+    restoreAction: string;
+    restoreAsk(rocks: number, kinds: number, samples: number): string;
+    restoreYes: string;
+    restoreNo: string;
+    restored: string;
+    failed: string;
+    offline: string;
+  };
+
   claimFailed: string;
   offline: string;
   pilesLabel: string;
@@ -363,6 +399,36 @@ const KO: MiningTexts = {
     most: "최대",
     offline: "서버에 닿지 않아 분석 상황을 읽지 못했어요. 분석은 서버에서 계속 진행됩니다.",
     note: "분석은 서버에서 진행되므로 창을 닫아도 계속됩니다. 등급은 분석이 끝나야 알 수 있어요.",
+  },
+
+  explorer: {
+    eyebrow: "개인 기록",
+    title: "탐사자 코드",
+    close: "닫기",
+    open: "탐사자 코드",
+    badge: has => has ? "발급됨" : "미발급",
+    about: "돌멩이와 도감, 분석 연구소의 표본은 이 서버에 기록 한 줄로 남습니다. 탐사자 코드는 그 한 줄의 이름이에요. 다른 브라우저나 다른 기기에서 코드를 넣으면 같은 기록을 이어서 씁니다.",
+    holds: (rocks, kinds, samples) => `돌멩이 ${ko(rocks)}개 · 도감 ${ko(kinds)}종 · 표본 ${ko(samples)}개`,
+    yours: "이 기록의 코드",
+    none: "아직 코드를 받지 않았어요. 받기 전까지는 이 브라우저의 쿠키가 지워지면 기록을 찾을 길이 없습니다.",
+    issue: "코드 받기",
+    issued: "코드는 지금 이 화면에만 나옵니다. 서버에는 코드 자체가 아니라 그 지문만 남기 때문에, 창을 닫으면 다시 보여드릴 수 없어요.",
+    warning: "이 코드를 잃으면 기록을 되찾을 방법이 없습니다. 이메일도 비밀번호도 받지 않기 때문입니다.",
+    copy: "복사",
+    copied: "복사했어요",
+    again: "코드 다시 받기",
+    againNote: "코드를 남이 봤다면 다시 받으세요. 새 코드가 나오고 옛 코드는 그 자리에서 쓸 수 없게 됩니다.",
+    againAsk: "옛 코드는 즉시 못 쓰게 됩니다. 다시 받을까요?",
+    restore: "기록 복원",
+    restoreNote: "받아 둔 코드를 넣으면 이 브라우저가 그 기록을 씁니다. 코드 하나를 폰과 PC에서 함께 써도 됩니다 — 대신 보관함도 하나를 같이 씁니다.",
+    restoreLabel: "탐사자 코드",
+    restoreAction: "복원",
+    restoreAsk: (rocks, kinds, samples) => `이 브라우저의 기록(돌멩이 ${ko(rocks)}개 · 도감 ${ko(kinds)}종 · 표본 ${ko(samples)}개)을 두고 코드의 기록으로 갈아탑니다. 합치지 않습니다. 계속할까요?`,
+    restoreYes: "복원",
+    restoreNo: "그만두기",
+    restored: "기록을 불러왔어요.",
+    failed: "그 코드로는 기록을 찾지 못했어요. 적어 둔 것과 한 글자씩 맞춰 보세요.",
+    offline: "서버에 닿지 않아요. 잠시 뒤에 다시 시도해 주세요.",
   },
 
   ecosystem: {
@@ -614,6 +680,36 @@ const EN: MiningTexts = {
     most: "Max",
     offline: "The lab could not be reached. The analysis keeps running on the server.",
     note: "The analysis runs on the server, so it carries on with the page shut. A grade is known only once it is done.",
+  },
+
+  explorer: {
+    eyebrow: "Your record",
+    title: "Explorer code",
+    close: "Close",
+    open: "Explorer code",
+    badge: has => has ? "Issued" : "Not issued",
+    about: "Your rocks, your catalog and the samples in the lab are one row on this server. An explorer code is that row's name: type it into another browser or another device and you carry on with the same record.",
+    holds: (rocks, kinds, samples) => `${en(rocks)} rocks · ${en(kinds)} kinds · ${en(samples)} samples`,
+    yours: "This record's code",
+    none: "No code yet. Until there is one, losing this browser's cookie loses the record with it.",
+    issued: "The code is on this screen and nowhere else. The server keeps only a fingerprint of it, not the code, so it cannot be shown to you again.",
+    issue: "Get a code",
+    warning: "Lose this code and the record cannot be recovered. No email and no password are ever asked for.",
+    copy: "Copy",
+    copied: "Copied",
+    again: "Issue a new code",
+    againNote: "If somebody has seen your code, take a new one. The new code works at once and the old one stops working at once.",
+    againAsk: "The old code stops working immediately. Issue a new one?",
+    restore: "Restore a record",
+    restoreNote: "Type a code you have kept and this browser takes up that record. One code may be used on a phone and a desktop at once - they then share one store of samples.",
+    restoreLabel: "Explorer code",
+    restoreAction: "Restore",
+    restoreAsk: (rocks, kinds, samples) => `This browser's record (${en(rocks)} rocks · ${en(kinds)} kinds · ${en(samples)} samples) is left behind for the code's record. They are not merged. Carry on?`,
+    restoreYes: "Restore",
+    restoreNo: "Cancel",
+    restored: "The record is here.",
+    failed: "No record was found for that code. Check it letter by letter against what you wrote down.",
+    offline: "The server could not be reached. Try again in a moment.",
   },
 
   ecosystem: {

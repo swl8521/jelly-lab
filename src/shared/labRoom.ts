@@ -1,4 +1,5 @@
-import type { RockRarity } from "./rockCatalog";
+import type { RockCollection, RockRarity } from "./rockCatalog";
+import { readRockCollection } from "./rockCatalog";
 
 /**
  * Keeping a page in step with its analysis lab.
@@ -22,6 +23,8 @@ export const LAB_RETRY_MS = 5_000;
 export const LAB_SOONEST_MS = 1_000;
 /** How long after a slot is due to free the page asks, to let the server settle. */
 const AFTER_DUE_MS = 250;
+/** How many rungs each upgrade ladder has (`src/shared/mining.ts`). */
+const LADDER_RUNGS = 5;
 
 /** A sample under analysis. What it is is not here: that is the wait. */
 export interface LabSample {
@@ -37,10 +40,42 @@ export interface LabResult {
   at: number;
 }
 
+/**
+ * The record the lab holds for this browser: the original, not a copy.
+ *
+ * The wallet, the catalog, the region tallies and the two ladders all live
+ * on the server now (`server/lab.mjs`), because an explorer code has to be
+ * able to put them on a browser that has never held them. The page draws
+ * this and keeps a copy in `localStorage`, and the copy is only a copy.
+ */
+export interface LabRecord {
+  rocks: number;
+  lifetime: number;
+  collection: RockCollection;
+  regions: Record<string, number>;
+  labSlots: number;
+  labSpeed: number;
+}
+
+/** What one collection answered: what was found, and what was already gone. */
+export interface LabCollected {
+  collected: LabResult[];
+  /** Prized rocks the room had already given to somebody else. */
+  denied: string[];
+}
+
+export const NO_RECORD: LabRecord = {
+  rocks: 0, lifetime: 0, collection: {}, regions: {}, labSlots: 0, labSpeed: 0,
+};
+
 export interface LabState {
   /** The server's clock when this was sent. */
   now: number;
   slots: number;
+  /** Whether this record has an explorer code. The code itself never comes back. */
+  named: boolean;
+  /** What this browser has mined and found, as the server holds it. */
+  record: LabRecord;
   /** Queue and slots together: the unidentified samples the lab holds. */
   held: number;
   mostHeld: number;
@@ -50,7 +85,8 @@ export interface LabState {
 }
 
 export const NO_LAB: LabState = {
-  now: 0, slots: 5, held: 0, mostHeld: 100, queued: 0, running: [], done: [],
+  now: 0, slots: 5, named: false, record: NO_RECORD,
+  held: 0, mostHeld: 100, queued: 0, running: [], done: [],
 };
 
 const GRADES: readonly RockRarity[] = ["common", "rare", "hero", "legendary"];
@@ -71,6 +107,37 @@ function readResult(value: unknown): LabResult | null {
   return { id: row.id, grade: row.grade as RockRarity, at: Number(row.at) };
 }
 
+/** A tally of regions, keeping only the shape the page writes. */
+function readRegions(value: unknown): Record<string, number> {
+  const regions: Record<string, number> = {};
+  if (!value || typeof value !== "object") return regions;
+  for (const [key, count] of Object.entries(value as Record<string, unknown>)) {
+    if (/^\d+:\d+$/.test(key) && Number.isSafeInteger(count) && (count as number) > 0) {
+      regions[key] = count as number;
+    }
+  }
+  return regions;
+}
+
+/** The record as the server sent it, read as strictly as the save is. */
+export function readLabRecord(value: unknown): LabRecord {
+  if (!value || typeof value !== "object") return NO_RECORD;
+  const row = value as Record<string, unknown>;
+  const count = (one: unknown) => Number.isSafeInteger(one) && (one as number) >= 0 ? one as number : 0;
+  const rocks = count(row.rocks);
+  const level = (one: unknown, most: number) => Math.min(most, count(one));
+  return {
+    rocks,
+    lifetime: Math.max(count(row.lifetime), rocks),
+    collection: readRockCollection(row.collection),
+    regions: readRegions(row.regions),
+    // Five rungs a ladder, as `src/shared/mining.ts` lists them. A level
+    // past the end would draw a rung that is not there.
+    labSlots: level(row.labSlots, LADDER_RUNGS),
+    labSpeed: level(row.labSpeed, LADDER_RUNGS),
+  };
+}
+
 /** A lab only if it is one: anything else leaves the page as it was. */
 export function readLabState(value: unknown): LabState | null {
   if (!value || typeof value !== "object") return null;
@@ -80,6 +147,8 @@ export function readLabState(value: unknown): LabState | null {
   return {
     now: Number(reply.now),
     slots: Number(reply.slots),
+    named: reply.named === true,
+    record: readLabRecord(reply.record),
     held: Math.max(0, Math.floor(Number(reply.held) || 0)),
     mostHeld: Math.max(1, Math.floor(Number(reply.mostHeld) || NO_LAB.mostHeld)),
     queued: Math.max(0, Math.floor(Number(reply.queued) || 0)),
@@ -104,14 +173,10 @@ export class LabRoom {
   private skew = 0;
   private heard = false;
   private changed: (state: LabState) => void;
-  private upgrades: () => { slots: number; speed: number };
   private clock: () => number;
 
-  constructor(changed: (state: LabState) => void,
-    upgrades: () => { slots: number; speed: number },
-    clock: () => number = Date.now) {
+  constructor(changed: (state: LabState) => void, clock: () => number = Date.now) {
     this.changed = changed;
-    this.upgrades = upgrades;
     this.clock = clock;
   }
 
@@ -152,12 +217,6 @@ export class LabRoom {
     this.timer = setTimeout(() => void this.poll(), this.nextIn());
   }
 
-  /** The upgrades, as the query the register clamps. */
-  private query(): string {
-    const { slots, speed } = this.upgrades();
-    return `slots=${slots}&speed=${speed}`;
-  }
-
   private took(state: LabState | null): LabState | null {
     if (!state) { this.missed = true; return null; }
     this.skew = state.now - this.clock();
@@ -172,7 +231,7 @@ export class LabRoom {
   async deposit(ids: readonly string[]): Promise<string[]> {
     if (ids.length === 0) return [];
     try {
-      const response = await fetch(`${LAB_URL}?${this.query()}`, {
+      const response = await fetch(LAB_URL, {
         method: "POST",
         headers: { "content-type": "application/json", "x-jelly-action": "lab" },
         body: JSON.stringify({ ids }),
@@ -194,13 +253,14 @@ export class LabRoom {
   /**
    * Collects finished analyses and hands them to the caller.
    *
-   * The server gives each result once, so what comes back here is what the
-   * page may pay itself for. Nothing is retried: a lost answer is a lost
-   * answer, and asking twice would be asking to be paid twice.
+   * The server gives each result once and pays for it itself, so what comes
+   * back here is what to **say**, not what to add up: `collected` is what the
+   * analysis found and `denied` is the prized rocks somebody else had
+   * already taken. Nothing is retried: a lost answer is a lost answer.
    */
-  async collect(what: { ids?: readonly string[]; all?: boolean }): Promise<LabResult[]> {
+  async collect(what: { ids?: readonly string[]; all?: boolean }): Promise<LabCollected> {
     try {
-      const response = await fetch(`${LAB_URL}/collect?${this.query()}`, {
+      const response = await fetch(`${LAB_URL}/collect`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-jelly-action": "lab" },
         body: JSON.stringify({ ids: what.ids ?? [], all: what.all === true }),
@@ -209,22 +269,101 @@ export class LabRoom {
       const body = await response.json();
       this.took(readLabState(body));
       const collected = (body as { collected?: unknown }).collected;
-      return Array.isArray(collected)
-        ? collected.map(readResult).filter((one): one is LabResult => one !== null)
-        : [];
+      const denied = (body as { denied?: unknown }).denied;
+      return {
+        collected: Array.isArray(collected)
+          ? collected.map(readResult).filter((one): one is LabResult => one !== null)
+          : [],
+        denied: Array.isArray(denied) ? denied.filter((id): id is string => typeof id === "string") : [],
+      };
     } catch {
       this.missed = true;
-      return [];
+      return { collected: [], denied: [] };
     } finally {
       this.schedule();
     }
+  }
+
+  /**
+   * Asks the lab to do something that is not about samples, and takes the
+   * state in the answer.
+   *
+   * The upgrades, the seeding, the code and the restore all answer with the
+   * record as it now stands, so one path reads all four.
+   */
+  private async ask(path: string, body: unknown): Promise<Record<string, unknown> | null> {
+    try {
+      const response = await fetch(`${LAB_URL}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-jelly-action": "lab" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) return null;
+      const answer = await response.json() as Record<string, unknown>;
+      this.took(readLabState(answer));
+      return answer;
+    } catch {
+      this.missed = true;
+      return null;
+    } finally {
+      this.schedule();
+    }
+  }
+
+  /** Buys the next rung of a ladder. The rocks are the server's to spend. */
+  async upgrade(which: "slots" | "speed"): Promise<boolean> {
+    return (await this.ask("/upgrade", { which }))?.bought === true;
+  }
+
+  /**
+   * Hands over the copy a browser kept from before the record moved to the
+   * server. Written once, and only into a record with nothing in it.
+   */
+  async seed(record: LabRecord): Promise<boolean> {
+    return (await this.ask("/seed", { record }))?.seeded === true;
+  }
+
+  /**
+   * Asks for this record's explorer code.
+   *
+   * The plain code is in this one answer and in no other: a record that
+   * already has one answers `has` without a code, and the only way to see a
+   * code again is to replace it.
+   */
+  async issueCode(rotate = false): Promise<{ code: string | null; has: boolean } | null> {
+    try {
+      const response = await fetch(`${LAB_URL}/code`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-jelly-action": "lab" },
+        body: JSON.stringify({ rotate }),
+      });
+      if (!response.ok) return null;
+      const answer = await response.json() as { code?: unknown; has?: unknown };
+      return {
+        code: typeof answer.code === "string" ? answer.code : null,
+        has: answer.has === true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Puts the record a code names on this browser.
+   *
+   * `false` for a code that is wrong, for one whose record is gone, and for
+   * too many tries: the server answers the same way to all three, and so
+   * does this.
+   */
+  async restore(code: string): Promise<boolean> {
+    return (await this.ask("/restore", { code }))?.ok === true;
   }
 
   private async poll() {
     if (this.stopped) return;
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     try {
-      const response = await fetch(`${LAB_URL}?${this.query()}`, { headers: { accept: "application/json" } });
+      const response = await fetch(LAB_URL, { headers: { accept: "application/json" } });
       // A build with no register answers 404, and there is nothing to ask again.
       if (response.status === 404) { this.stop(); return; }
       if (!this.took(response.ok ? readLabState(await response.json()) : null)) throw new Error("no reply");

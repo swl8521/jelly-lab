@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { analysedBy, readLabState, LabRoom, LAB_POLL_MS, LAB_SOONEST_MS, NO_LAB } from "./labRoom";
+import { analysedBy, readLabState, LabRoom, LAB_POLL_MS, LAB_SOONEST_MS, NO_LAB, NO_RECORD } from "./labRoom";
 
 const reply = (over: Record<string, unknown> = {}) => ({
   now: 5_000, slots: 5, held: 2, mostHeld: 100, queued: 1,
@@ -11,8 +11,23 @@ const reply = (over: Record<string, unknown> = {}) => ({
 it("reads a lab, and nothing that is not one", () => {
   expect(readLabState(reply())).toEqual({
     now: 5_000, slots: 5, held: 2, mostHeld: 100, queued: 1,
+    named: false, record: NO_RECORD,
     running: [{ id: "17:0/1", startedAt: 1_000, endsAt: 41_000 }],
     done: [{ id: "17:0/2", grade: "rare", at: 4_000 }],
+  });
+  // The record the answer carries, read as strictly as a save is.
+  const told = readLabState(reply({
+    named: true,
+    record: { rocks: 12, lifetime: 9, collection: { "basalt:rare": 2, "nothing:rare": 5 },
+      regions: { "17:0": 3, "bad key": 9 }, labSlots: 99, labSpeed: -1 },
+  }));
+  expect(told?.named).toBe(true);
+  // `lifetime` is lifted to meet the rocks, a kind that is not a kind is
+  // dropped, a key that is not a region is dropped, and a level past the
+  // top of the ladder is cut back to it.
+  expect(told?.record).toEqual({
+    rocks: 12, lifetime: 12, collection: { "basalt:rare": 2 },
+    regions: { "17:0": 3 }, labSlots: 5, labSpeed: 0,
   });
   for (const nonsense of [null, 7, "lab", {}, reply({ now: "soon" }), reply({ running: "many" })]) {
     expect(readLabState(nonsense)).toBeNull();
@@ -52,7 +67,7 @@ it("asks again as a slot frees, rather than waiting out the round", async () => 
     json: async () => reply({ now: 5_000, running: [{ id: "17:0/1", startedAt: 1_000, endsAt }] }),
   });
   const page = 5_000; // The page's own clock, so the skew works out to nothing.
-  const room = new LabRoom(() => {}, () => ({ slots: 5, speed: 1 }), () => page);
+  const room = new LabRoom(() => {}, () => page);
   // Nothing running: the plain round.
   vi.stubGlobal("fetch", vi.fn(async () => ({
     ok: true, status: 200, json: async () => reply({ now: 5_000, running: [] }),
@@ -75,6 +90,47 @@ it("asks again as a slot frees, rather than waiting out the round", async () => 
   vi.stubGlobal("fetch", vi.fn(async () => ends(3_605_000)));
   await (room as unknown as { poll: () => Promise<void> }).poll();
   expect(room.nextIn()).toBe(LAB_POLL_MS);
+  room.stop();
+  vi.unstubAllGlobals();
+});
+
+it("says what a collection found and what somebody else had already taken", async () => {
+  const room = new LabRoom(() => {});
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true, status: 200,
+    json: async () => reply({
+      collected: [{ id: "17:0/2", grade: "rare", at: 4_000 }, { id: "x", grade: "mythic", at: 1 }],
+      denied: ["17:0/9", 7],
+    }),
+  })));
+  const answer = await room.collect({ all: true });
+  // A grade that is not a grade is dropped, and so is an id that is not one.
+  expect(answer.collected).toEqual([{ id: "17:0/2", grade: "rare", at: 4_000 }]);
+  expect(answer.denied).toEqual(["17:0/9"]);
+  room.stop();
+  vi.unstubAllGlobals();
+});
+
+it("takes the record back from an upgrade, and answers a restore with yes or no", async () => {
+  let told = NO_LAB;
+  const room = new LabRoom(state => { told = state; });
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true, status: 200,
+    json: async () => reply({ bought: true, ok: true, record: { rocks: 7, lifetime: 9, labSlots: 1 } }),
+  })));
+  expect(await room.upgrade("slots")).toBe(true);
+  // The answer carries the record, so one ask both spends and redraws.
+  expect(told.record).toMatchObject({ rocks: 7, lifetime: 9, labSlots: 1 });
+  expect(await room.restore("0123-4567-89AB-CDEF")).toBe(true);
+
+  // A server that says no, and a server that is not there, are both no.
+  vi.stubGlobal("fetch", vi.fn(async () => ({
+    ok: true, status: 200, json: async () => ({ ok: false }),
+  })));
+  expect(await room.restore("ZZZZ-ZZZZ-ZZZZ-ZZZZ")).toBe(false);
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no"); }));
+  expect(await room.restore("0123-4567-89AB-CDEF")).toBe(false);
+  expect(await room.issueCode()).toBe(null);
   room.stop();
   vi.unstubAllGlobals();
 });

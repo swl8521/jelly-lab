@@ -1,9 +1,10 @@
 import { specimenAt, readRockCollection, wholeGrades,
-  type RockCollection, type RockRarity, type RockSpecimen } from "./rockCatalog";
+  type RockCollection, type RockRarity, type RockSpecimen, type SpecimenId } from "./rockCatalog";
 import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
 import { regionOf } from "./miningRegions";
+import type { LabRecord } from "./labRoom";
 import { eventSpecimenOf } from "./miningEvents";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
@@ -90,16 +91,37 @@ export function labSpeed(save: MiningSave): number {
   return Math.max(0.4, Number((bought * setSpeed(save)).toFixed(3)));
 }
 
-export function buyLabSlots(save: MiningSave): MiningSave {
-  const next = LAB_SLOT_TIERS[save.labSlots];
-  return !next || save.rocks < next.cost ? save
-    : { ...save, rocks: save.rocks - next.cost, labSlots: save.labSlots + 1 };
+/**
+ * The record as the lab now holds it, written into this browser's copy.
+ *
+ * The six numbers the server owns, and nothing else: the holes in the ground
+ * and where the view is standing are this browser's own and are left alone.
+ * Buying a rung and being paid for a sample both happen on the server
+ * (`server/lab.mjs`), and this is how the page hears about either.
+ */
+export function applyRecord(save: MiningSave, record: LabRecord): MiningSave {
+  if (save.rocks === record.rocks && save.lifetime === record.lifetime
+    && save.labSlots === record.labSlots && save.labSpeed === record.labSpeed
+    && JSON.stringify(save.collection) === JSON.stringify(record.collection)
+    && JSON.stringify(save.regions) === JSON.stringify(record.regions)) return save;
+  return {
+    ...save,
+    rocks: record.rocks, lifetime: record.lifetime,
+    collection: { ...record.collection }, regions: { ...record.regions },
+    labSlots: record.labSlots, labSpeed: record.labSpeed,
+  };
 }
 
-export function buyLabSpeed(save: MiningSave): MiningSave {
-  const next = LAB_SPEED_TIERS[save.labSpeed];
-  return !next || save.rocks < next.cost ? save
-    : { ...save, rocks: save.rocks - next.cost, labSpeed: save.labSpeed + 1 };
+/** Whether this browser's copy holds something the server's record does not. */
+export function worthSeeding(save: MiningSave, record: LabRecord): boolean {
+  const empty = record.lifetime === 0 && record.rocks === 0
+    && Object.keys(record.collection).length === 0
+    && Object.keys(record.regions).length === 0
+    && record.labSlots === 0 && record.labSpeed === 0;
+  const held = save.lifetime > 0 || save.rocks > 0
+    || Object.keys(save.collection).length > 0 || Object.keys(save.regions).length > 0
+    || save.labSlots > 0 || save.labSpeed > 0;
+  return empty && held;
 }
 
 /**
@@ -336,44 +358,32 @@ export function harvestMany(save: MiningSave, ids: readonly string[], now = Date
   const known = goneRocks(save, now);
   const added = [...new Set(ids)].filter(id => !known.has(id));
   if (!added.length) return save;
-  const regions = { ...save.regions };
   for (const id of added) {
     // The grade still sets how long the ground takes to fill in. It is the
     // last thing the page reads a grade for, and it goes when the judging
     // moves to the server (`docs/SAMPLE_ANALYSIS.md`, 3단계).
     const specimen = specimenOf(id);
-    const region = regionOf(id);
-    if (region) regions[region] = (regions[region] ?? 0) + 1;
     grown.push({ id, until: now + regrowMs(specimen?.rarity) });
   }
   // What grew back is dropped here, so the list stays the size of a few hours' work.
   const standing = save.harvested.filter(taken => taken.until > now);
-  return { ...save, regions, harvested: [...standing, ...grown] };
+  // The region tally is the lab's now: it counts a sample when the lab takes
+  // it, so a rock a full lab turned away earns its region nothing.
+  return { ...save, harvested: [...standing, ...grown] };
 }
 export function harvest(save: MiningSave, id: string, now = Date.now()): MiningSave { return harvestMany(save, [id], now); }
 
 /**
- * Writes down what the lab found, and pays for it.
+ * What a finished analysis turned out to be, as a catalog row.
  *
- * The grade comes from the server, which worked it out from the rock's id;
- * the kind is the page's own and says nothing about worth. A result is
- * handed over once, so this is where the rocks and the catalog grow.
+ * The page no longer pays itself for this - the server does, when it hands
+ * the result over (`server/lab.mjs`), and the record comes back with the
+ * answer. This is only for saying what was found, in the language the page
+ * is speaking.
  */
-export function collectAnalyses(save: MiningSave,
-  results: readonly { id: string; grade: RockRarity }[]): MiningSave {
-  if (results.length === 0) return save;
-  const collection = { ...save.collection };
-  let paid = 0;
-  // Read before the collection grows: the row that was whole is what pays.
-  const bonus = setPrize(save);
-  for (const result of results) {
-    if (!isPrized(result.grade)) paid++;
-    else paid += Math.round(PRIZE_ROCKS[result.grade] * (1 + bonus));
-    const kind = specimenOf(result.id)?.kind;
-    if (kind) collection[`${kind}:${result.grade}`] = (collection[`${kind}:${result.grade}`] ?? 0) + 1;
-  }
-  // `lifetime` counts every rock the Moon has paid, prizes included.
-  return { ...save, rocks: save.rocks + paid, lifetime: save.lifetime + paid, collection };
+export function specimenFound(result: { id: string; grade: RockRarity }): SpecimenId | null {
+  const kind = specimenOf(result.id)?.kind;
+  return kind ? `${kind}:${result.grade}` : null;
 }
 /** How far apart two rocks stand, in world units. */
 export function siteGap(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number {

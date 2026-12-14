@@ -8,13 +8,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
   harvestMany, pruneHarvest, rockCycle, MINING_KEY, SCORE_VALUE, readMiningSave, specimenOf,
-  buyLabSlots, buyLabSpeed, collectAnalyses, labSlots, labSpeed, overtaken, stand,
+  applyRecord, overtaken, stand, worthSeeding,
   type MiningSave
 } from "../shared/mining";
 
 import { MiningRoom } from "../shared/miningRoom";
 import { LabRoom, NO_LAB, type LabResult, type LabState } from "../shared/labRoom";
 import { AnalysisLab } from "./AnalysisLab";
+import { ExplorerCode } from "./ExplorerCode";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
@@ -127,6 +128,8 @@ export default function MiningViewer() {
   const [lab, setLab] = useState<LabState>(NO_LAB);
   const [labOnline, setLabOnline] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
+  /** The explorer code panel: issuing a code, and typing one in. */
+  const [codeOpen, setCodeOpen] = useState(false);
   const labRoom = useRef<LabRoom | null>(null);
   /**
    * Collecting results, as the scene's own effect left it.
@@ -255,45 +258,75 @@ export default function MiningViewer() {
         setEvent({ lat: pile.lat, lon: pile.lon, at: Date.now() });
       }
     });
-    const lab = new LabRoom(state => { setLab(state); setLabOnline(true); },
-      () => ({ slots: labSlots(current.current), speed: labSpeed(current.current) }));
+    /**
+     * The lab answers with the record, and the record is the original.
+     *
+     * So this is where the wallet, the catalog and the region tallies change:
+     * the page is told, it is never the one deciding. A browser that mined
+     * before the record moved to the server hands its copy over once, and
+     * after that the copy follows.
+     */
+    const lab = new LabRoom(state => {
+      setLab(state); setLabOnline(true);
+      const was = current.current;
+      if (worthSeeding(was, state.record)) {
+        void lab.seed({
+          rocks: was.rocks, lifetime: was.lifetime, collection: was.collection,
+          regions: was.regions, labSlots: was.labSlots, labSpeed: was.labSpeed,
+        });
+        return;
+      }
+      const next = applyRecord(was, state.record);
+      if (next === was) return;
+      // `lifetime` only ever grows, and only collecting grows it: what it
+      // grew by is what the analysis has just paid.
+      const gain = next.lifetime - was.lifetime;
+      const discovered = SPECIMENS.filter(specimen => !was.collection[specimen.id] && next.collection[specimen.id]);
+      persist(next);
+      if (gain > 0) { setGainAmount(gain); setGained(value => value + 1); }
+      // The names are read now, in the language the page is speaking.
+      if (discovered.length > 0) setDiscovery(discovered.map(specimen => specimen.id));
+    });
     labRoom.current = lab;
     /**
-     * Writes down what the lab found, and pays for it.
+     * Says what the lab found. The paying happened on the server.
      *
-     * The grades arrive here and nowhere else now. A prized one is still the
-     * room's to give - that is what `claim` asks - so it is asked for at the
-     * moment it turns out to be prized rather than at the moment it was
-     * mined, which is the one moment the page no longer knows anything.
+     * A prized rock is still the room's to give, and the collecting route is
+     * where it is asked for now - at the moment the analysis says it is
+     * prized, which is the first moment anybody could have asked. So what
+     * arrives here is already settled: what was found, and what somebody
+     * else had taken first.
      */
-    const award = async (results: readonly LabResult[]) => {
-      if (results.length === 0) return;
-      const prized = results.filter(result => result.grade !== "common");
-      let kept = results;
-      if (prized.length > 0) {
-        const granted = new Set(await room.claim(prized.map(result => result.id)));
-        kept = results.filter(result => result.grade === "common" || granted.has(result.id));
-        if (kept.length < results.length) setMissed(Date.now());
-        if (granted.size > 0) void countries.refresh();
-      }
-      const next = collectAnalyses(current.current, kept);
-      if (next === current.current) return;
-      setGainAmount(next.lifetime - current.current.lifetime);
-      const discovered = SPECIMENS.filter(specimen => !current.current.collection[specimen.id] && next.collection[specimen.id]);
-      // The names are read now, in the language the page is speaking.
-      setDiscovery(discovered.map(specimen => specimen.id));
-      persist(next); setGained(value => value + 1);
+    const award = async ({ collected, denied }: { collected: readonly LabResult[]; denied: readonly string[] }) => {
+      if (collected.length === 0 && denied.length === 0) return;
+      if (denied.length > 0) setMissed(Date.now());
+      if (collected.some(result => result.grade !== "common")) void countries.refresh();
       // Seventeen of these exist on the whole Moon, so finding one is not an
       // ordinary result: it gets its own notice and its own sound.
-      const prize = kept.find(result => result.grade === "legendary");
+      const prize = collected.find(result => result.grade === "legendary");
       if (prize) {
         const kind = specimenOf(prize.id)?.kind;
         if (kind) setLegendary({ id: `${kind}:legendary` as SpecimenId, at: Date.now() });
         effects.celebrate();
       }
-      else effects.play();
+      else if (collected.length > 0) effects.play();
     };
-    collect.current = what => { void lab.collect(what).then(award); };
+    collect.current = what => {
+      void lab.collect(what).then(answer => {
+        void award(answer);
+        /**
+         * The first hero sample is when a record is worth keeping.
+         *
+         * A hero is one rock in two hundred (2026-12-14 사용자 결정): rare
+         * comes up in the first few minutes and would read as a sign-up
+         * box, and legendary already has a notice of its own. By the time
+         * one of these comes out of the lab there is something to lose.
+         */
+        if (!lab.known.named && answer.collected.some(result => result.grade === "hero")) {
+          setCodeOpen(true);
+        }
+      });
+    };
     const start = requestAnimationFrame(() => {
       try {
         manager = new MiningScene(host.current!, () => current.current, ids => {
@@ -447,7 +480,9 @@ export default function MiningViewer() {
       if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
       if (event.code === "KeyL" && !event.repeat) { event.preventDefault(); toggleLife(); }
       if (event.code === "KeyR" && !event.repeat) { event.preventDefault(); setLabOpen(open => !open); }
-      if (event.code === "Escape") { setCatalog(false); setMap(null); setLife(null); setLabOpen(false); }
+      if (event.code === "Escape") {
+        setCatalog(false); setMap(null); setLife(null); setLabOpen(false); setCodeOpen(false);
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -489,6 +524,10 @@ export default function MiningViewer() {
             <span>{text.creature.count(creatures.creatures.length)}</span></button>
           <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
             <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+          {/* The way back to this record from another browser. Reachable
+              before there is a code, because that is where a restore starts. */}
+          <button className="mining-bag" onClick={() => setCodeOpen(true)}>{text.explorer.open}
+            <span>{text.explorer.badge(lab.named)}</span></button>
         </div>
         <div className="mining-feedback" aria-label={text.effects}>
           <button aria-pressed={sound} onClick={() => {
@@ -576,9 +615,18 @@ export default function MiningViewer() {
     {labOpen && <AnalysisLab lab={lab} save={save} online={labOnline} lang={lang}
       now={() => labRoom.current?.now() ?? Date.now()}
       onCollect={what => collect.current(what)}
-      onSlots={() => persist(buyLabSlots(current.current))}
-      onSpeed={() => persist(buyLabSpeed(current.current))}
+      onSlots={() => { void labRoom.current?.upgrade("slots"); }}
+      onSpeed={() => { void labRoom.current?.upgrade("speed"); }}
       onClose={() => setLabOpen(false)} />}
+    {codeOpen && <ExplorerCode named={lab.named} lang={lang}
+      holds={{
+        rocks: save.rocks,
+        kinds: SPECIMENS.filter(specimen => save.collection[specimen.id]).length,
+        samples: lab.held,
+      }}
+      onIssue={async rotate => await labRoom.current?.issueCode(rotate) ?? null}
+      onRestore={async code => await labRoom.current?.restore(code) ?? false}
+      onClose={() => setCodeOpen(false)} />}
     {life && <EcosystemBoard creatures={creatures.creatures} events={creatures.events} past={creatures.past}
       now={life.now} lang={lang}
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}

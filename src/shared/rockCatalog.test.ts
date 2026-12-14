@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { ROCK_KINDS, SPECIMENS, specimenAt, readRockCollection, rarityAt, wholeGrades } from "./rockCatalog";
-import { buyLabSlots, buyLabSpeed, collectAnalyses, harvestMany, readMiningSave, rockSites, PRIZE_ROCKS } from "./mining";
+import { applyRecord, harvestMany, readMiningSave, rockSites, specimenFound, PRIZE_ROCKS } from "./mining";
+import { NO_RECORD } from "./labRoom";
 import { bandCount, columnCount } from "./sphereCells";
 
 it("keeps sixteen distinct combinations and stable rare deposits", () => {
@@ -39,7 +40,7 @@ it("still leaves a legendary specimen somewhere on the Moon", () => {
   expect(legendary).toBeGreaterThan(0);
 });
 
-it("pays a prized specimen its grade in rocks, and records batch finds once", () => {
+it("reads a batch of results as catalog rows, and keeps the save it is written into", () => {
   // Several cells: one holds a couple of dozen rocks, and a rare is one in
   // twenty, so a single cell is a lucky cell rather than a sample.
   const sites = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(column => rockSites(`17:${column}`));
@@ -47,19 +48,19 @@ it("pays a prized specimen its grade in rocks, and records batch finds once", ()
   // A rare rock, not a legendary one: legendary is too thin on the ground to rely on here.
   const prized = sites.find(site => site.specimen.rarity === "rare")!;
   const dug = harvestMany(readMiningSave(null), [ordinary.id, prized.id, prized.id]);
-  // What the lab found: the grade is the server's word, the kind the page's.
-  const save = collectAnalyses(dug, [
-    { id: ordinary.id, grade: "common" },
-    { id: prized.id, grade: "rare" },
-  ]);
-  expect(save.rocks).toBe(1 + PRIZE_ROCKS.rare);
-  expect(save.lifetime).toBe(save.rocks);
+  // What the lab found: the grade is the server's word, the kind is read
+  // from the id. The rocks come back in the record (`server/lab.test.mjs`).
+  expect(specimenFound({ id: ordinary.id, grade: "common" })).toBe(ordinary.specimen.id);
+  expect(specimenFound({ id: prized.id, grade: "rare" })).toBe(prized.specimen.id);
+  const paid = 1 + PRIZE_ROCKS.rare;
+  const save = applyRecord(dug, {
+    ...NO_RECORD, rocks: paid, lifetime: paid,
+    collection: { [ordinary.specimen.id]: 1, [prized.specimen.id]: 1 },
+  });
   expect(save.collection[prized.specimen.id]).toBe(1);
-  expect(Object.values(save.collection).reduce((a, b) => a + b, 0)).toBe(2);
+  expect(Object.values(save.collection).reduce((a: number, b: number) => a + b, 0)).toBe(2);
   expect(harvestMany(save, [ordinary.id, prized.id])).toBe(save);
   expect(readMiningSave(JSON.stringify(save))).toEqual(save);
-  const rich = { ...save, rocks: 100, lifetime: 102 };
-  expect(buyLabSpeed(buyLabSlots(rich)).collection).toEqual(save.collection);
 });
 
 it("preserves older progress without inventing historical specimen identities", () => {

@@ -125,6 +125,11 @@ export class MiningRoom {
    * Asks for the rare rocks this page has just taken, and answers with the
    * ones that are now its own. An unreachable room grants nothing, which is
    * the point: two players never end up holding the same rock.
+   *
+   * **The page no longer calls this** (2026-12-14, 4-b단계): the wallet is
+   * the server's, so the collecting route asks the room itself, in the same
+   * step that pays. Kept because the route is still there and still tested,
+   * and because step 5 of the plan takes the whole register out.
    */
   async claim(ids: readonly string[]): Promise<string[]> {
     const wanted = [...new Set(ids)].filter(id => !this.state.taken.has(id));

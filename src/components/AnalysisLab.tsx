@@ -54,7 +54,9 @@ export function AnalysisLab({ lab, save, online, now, lang, onCollect, onSlots, 
     return () => clearInterval(tick);
   }, [now]);
 
-  const slots = labSlots(save);
+  // What the lab says it runs, not what this browser's copy works out: the
+  // record is the server's and so is the number of slots it buys.
+  const slots = online ? lab.slots : labSlots(save);
   const nextSlots = LAB_SLOT_TIERS[save.labSlots];
   const nextSpeed = LAB_SPEED_TIERS[save.labSpeed];
   /** What one finished sample turned out to be, in the page's own words. */
@@ -113,13 +115,16 @@ export function AnalysisLab({ lab, save, online, now, lang, onCollect, onSlots, 
         </ul>}
 
       <h3 className="lab-heading">{text.lab.upgrades}</h3>
+      {/* Buying spends rocks the server holds, so it is not offered while the
+          server cannot be reached: the wallet on screen is then a copy of
+          whatever was last heard, and spending from a copy is guessing. */}
       <div className="lab-upgrades">
-        <button disabled={!nextSlots || save.rocks < nextSlots.cost} onClick={onSlots}>
+        <button disabled={!online || !nextSlots || save.rocks < nextSlots.cost} onClick={onSlots}>
           <span>{text.lab.slotsUpgrade}</span>
           <small>{nextSlots ? `${text.lab.slotsNow(slots)} · ${text.itemCost(nextSlots.cost)}`
             : `${text.lab.slotsNow(slots)} · ${text.lab.most}`}</small>
         </button>
-        <button disabled={!nextSpeed || save.rocks < nextSpeed.cost} onClick={onSpeed}>
+        <button disabled={!online || !nextSpeed || save.rocks < nextSpeed.cost} onClick={onSpeed}>
           <span>{text.lab.speedUpgrade}</span>
           <small>{nextSpeed ? `${text.lab.speedNow(Math.round(labSpeed(save) * 100))} · ${text.itemCost(nextSpeed.cost)}`
             : `${text.lab.speedNow(Math.round(labSpeed(save) * 100))} · ${text.lab.most}`}</small>

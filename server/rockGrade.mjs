@@ -70,3 +70,44 @@ export function worthOf(ids) {
 export function isPrized(id) {
   return gradeOf(id) !== "common";
 }
+
+/**
+ * The four kinds of rock, in the page's own order.
+ *
+ * `src/shared/rockCatalog.ts` holds the same four, and the kind is picked by
+ * index, so the order **is** the data: swapping two would rename every
+ * specimen anybody has found. `rock-grade.test.mjs` holds the two lists to
+ * each other.
+ *
+ * The server needs these because the catalog is its own now: a collected
+ * sample is written down as `kind:grade`, and the grade is never taken from
+ * the page.
+ */
+export const ROCK_KINDS = ["basalt", "anorthosite", "breccia", "glass"];
+
+/** What kind of rock an id stands for, or null for an id we cannot read. */
+export function kindOf(id) {
+  if (typeof id !== "string" || id.length > 40) return null;
+  const pile = FROM_EVENT.exec(id);
+  // A pile's rocks are rolled from the pile, not from a cell.
+  if (pile) return ROCK_KINDS[hash(`event/${pile[1]}/${pile[2]}`) % ROCK_KINDS.length];
+  if (!ORDINARY.test(id)) return null;
+  return ROCK_KINDS[hash(`${id}:kind`) % ROCK_KINDS.length];
+}
+
+/** The catalog row a rock belongs to: `kind:grade`, or null for a bad id. */
+export function specimenOf(id) {
+  const kind = kindOf(id);
+  return kind ? `${kind}:${gradeOf(id)}` : null;
+}
+
+/**
+ * Which region a rock came from, as the page writes it.
+ *
+ * Only ordinary rocks belong to one: a pile stands wherever the room dropped
+ * it and earns no region its name (`src/shared/miningRegions.ts`).
+ */
+export function regionOf(id) {
+  const match = typeof id === "string" ? /^(\d+:\d+)\/\d+$/.exec(id) : null;
+  return match ? match[1] : null;
+}

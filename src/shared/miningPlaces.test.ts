@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { APOLLO_11, APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, miningStartPose, regionName } from "./miningPlaces";
 import { latLonOf } from "../world/moon";
 import { spherePartition } from "./partition";
-import { harvest, readMiningSave } from "./mining";
+import { applyRecord, harvest, readMiningSave } from "./mining";
+import { NO_RECORD } from "./labRoom";
 import { basisAt } from "../objects/MoonGlobe";
 
 it("starts at Apollo 11 and projects east-west text horizontally on screen", () => {
@@ -24,13 +25,14 @@ it("starts at Apollo 11 and projects east-west text horizontally on screen", () 
 it("unlocks the named location only once a region has given fifty rocks", () => {
   const key = spherePartition().keyOf(APOLLO_DIRECTION);
   expect(regionName(key)).toBe(APOLLO_PLACE.name);
-  // The tally a save keeps: what a region has ever given, which rocks growing
-  // back does not take away. See mining.test.ts for how it is counted.
-  let save = readMiningSave(null);
-  for (let rock = 0; rock < REGION_NAME_COST - 1; rock++) save = harvest(save, `${key}/${rock}`);
+  // The tally itself is the lab's: it counts a sample as it takes it, and
+  // `server/lab.test.mjs` tests the counting. What a page keeps is the copy
+  // the lab last sent it, and growing back never takes from it.
+  const save = applyRecord(readMiningSave(null), {
+    ...NO_RECORD, regions: { [key]: REGION_NAME_COST - 1 },
+  });
   expect(save.regions[key]).toBe(REGION_NAME_COST - 1);
-  save = harvest(save, `${key}/${REGION_NAME_COST - 1}`);
-  expect(save.regions[key]).toBe(REGION_NAME_COST);
-  // An event pile earns no region its name.
-  expect(harvest(save, "e:7/0").regions[key]).toBe(REGION_NAME_COST);
+  expect(harvest(save, `${key}/0`).regions[key]).toBe(REGION_NAME_COST - 1);
+  expect(applyRecord(save, { ...NO_RECORD, regions: { [key]: REGION_NAME_COST } }).regions[key])
+    .toBe(REGION_NAME_COST);
 });
