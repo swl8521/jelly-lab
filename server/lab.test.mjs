@@ -136,6 +136,24 @@ it("forgets a lab nobody has opened in a long time", () => {
   expect(lab.state(TOKEN).held).toBe(0);
 });
 
+it("sweeps a row that holds nothing long before one that holds a sample", () => {
+  start({ keepMs: 100_000, keepEmptyMs: 1_000 });
+  // Asking is enough to make a row, and a crawler asks once.
+  lab.state(OTHER);
+  lab.deposit(TOKEN, [rare]);
+  expect(lab.size()).toBe(2);
+
+  clock += 2_000;
+  lab.state(TOKEN);
+  expect(lab.size()).toBe(1);
+  expect(lab.state(TOKEN).held).toBe(1);
+
+  // The row with the sample goes at its own term, not the empty one's.
+  clock += 101_000;
+  lab.state(OTHER);
+  expect(lab.peek(TOKEN)).toBe(undefined);
+});
+
 it("gives an analysis a time of its own, inside the table", () => {
   for (const id of ids.slice(0, 40)) {
     const plain = analysisMs(id);

@@ -52,10 +52,47 @@ function readToken(request) {
   return null;
 }
 
+/**
+ * How long the cookie lives, in seconds.
+ *
+ * Four hundred days, which is as long as a browser will keep one however
+ * much longer it is asked for. It used to be a day, and a day is shorter
+ * than an analysis: a lab left running overnight belonged to nobody in the
+ * morning, because the token that named it was gone.
+ */
+const COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+
 /** A token for a browser that arrives without one. */
-function freshCookie() {
-  return `${COOKIE}=${randomBytes(16).toString("base64url")}`
-    + "; HttpOnly; SameSite=Strict; Path=/api/shared; Max-Age=86400";
+function freshToken() {
+  return randomBytes(16).toString("base64url");
+}
+
+/**
+ * Whether this request reached us over https.
+ *
+ * `Secure` is right for the deployed Moon and wrong for a hand test over
+ * `http://localhost`, where Safari drops a secure cookie and the lab never
+ * sticks. The tunnel terminates TLS and tells us about it in a header, so
+ * that header is the real path; the socket is checked for a server that
+ * holds its own certificate.
+ */
+function overHttps(request) {
+  if (request.socket?.encrypted === true) return true;
+  const told = String(request.headers["x-forwarded-proto"] ?? "");
+  return told.split(",")[0].trim().toLowerCase() === "https";
+}
+
+/**
+ * The cookie to send back, with its full term in front of it again.
+ *
+ * Sent on every answer that carries one, not only to a browser that arrives
+ * without a token: a lab opened once a month stays this browser's that way,
+ * where a cookie set once would run out on a fixed day whatever its owner
+ * did. The value does not change, so what it names does not either.
+ */
+function cookieFor(request, token) {
+  return `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/api/shared`
+    + `; Max-Age=${COOKIE_MAX_AGE}${overHttps(request) ? "; Secure" : ""}`;
 }
 
 /**
@@ -123,7 +160,7 @@ export function createSharedApi(options = {}) {
         }
 
         const headers = { "content-type": "application/json", "cache-control": "no-store" };
-        if (!readToken(request)) headers["set-cookie"] = freshCookie();
+        headers["set-cookie"] = cookieFor(request, readToken(request) ?? freshToken());
 
         response.writeHead(200, headers)
           .end(JSON.stringify(rocks.since(Number(url.searchParams.get("since")))));
@@ -183,7 +220,7 @@ export function createSharedApi(options = {}) {
 
         const headers = { "content-type": "application/json", "cache-control": "no-store" };
         const token = readToken(request);
-        if (!token) headers["set-cookie"] = freshCookie();
+        headers["set-cookie"] = cookieFor(request, token ?? freshToken());
 
         // A browser with no token yet has no lab either; it is given one on
         // the next ask, with the cookie it has just been handed.
@@ -266,7 +303,7 @@ export function createSharedApi(options = {}) {
 
         const token = readToken(request);
         const headers = { "content-type": "application/json", "cache-control": "no-store" };
-        if (!token) headers["set-cookie"] = freshCookie();
+        headers["set-cookie"] = cookieFor(request, token ?? freshToken());
 
         // Asking is being here: it is what the miner count on the board means.
         nations.seen(token);

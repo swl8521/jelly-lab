@@ -38,8 +38,22 @@ export const FIRST_MS = 3_000;
 /** What an analysis takes, before the lab's own speed is applied. */
 export const PLAIN_MIN_MS = 30_000;
 export const PLAIN_MOST_MS = 60_000;
-/** How long an untouched lab is kept before it is forgotten. */
-export const KEEP_MS = 90 * 24 * 60 * 60_000;
+/**
+ * How long an untouched lab is kept before it is forgotten.
+ *
+ * As long as the cookie that names it (`server/shared-api.mjs`), so the two
+ * do not disagree: a browser whose token is still good must not come back to
+ * find its samples swept.
+ */
+export const KEEP_MS = 400 * 24 * 60 * 60_000;
+/**
+ * How long a lab that holds nothing is kept.
+ *
+ * A crawler that asks once is given a token like anybody, and the next thing
+ * it asks makes a row. A row with no sample, no result and no name of its
+ * own is that and nothing else, so it is not kept for a year.
+ */
+export const KEEP_EMPTY_MS = 7 * 24 * 60 * 60_000;
 /** How long the register waits before writing itself out. */
 const SAVE_AFTER_MS = 5_000;
 
@@ -73,6 +87,7 @@ export function createLab(options = {}) {
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const keepMs = options.keepMs ?? KEEP_MS;
+  const keepEmptyMs = options.keepEmptyMs ?? KEEP_EMPTY_MS;
   const mostHeld = options.mostHeld ?? MOST_HELD;
   /** key -> lab. The key is a keyed hash of the browser's token. */
   const labs = new Map();
@@ -146,10 +161,23 @@ export function createLab(options = {}) {
     return createHmac("sha256", secret).update(String(token)).digest("base64url").slice(0, 32);
   }
 
+  /**
+   * A lab that holds nothing and is named by nothing.
+   *
+   * `codeHash` is what an explorer code leaves behind; there are none yet,
+   * and a row that has one is never empty once there are.
+   */
+  function nothingIn(one) {
+    return one.queue.length === 0 && one.running.length === 0 && one.done.length === 0
+      && one.learned !== true && !one.codeHash;
+  }
+
   /** Forgets the labs nobody has opened in a long time. */
   function tick() {
     const at = now();
-    for (const [key, one] of labs) if (at - one.seen > keepMs) labs.delete(key);
+    for (const [key, one] of labs) {
+      if (at - one.seen > (nothingIn(one) ? Math.min(keepEmptyMs, keepMs) : keepMs)) labs.delete(key);
+    }
   }
 
   function labOf(token) {

@@ -8,6 +8,7 @@ export const FIRST_MS: number;
 export const PLAIN_MIN_MS: number;
 export const PLAIN_MOST_MS: number;
 export const KEEP_MS: number;
+export const KEEP_EMPTY_MS: number;
 
 /** How long one rock takes to analyse, at this speed. */
 export function analysisMs(id: string, speed?: number, first?: boolean): number;
@@ -61,6 +62,7 @@ export function createLab(options?: {
   now?: () => number;
   saveAfterMs?: number;
   keepMs?: number;
+  keepEmptyMs?: number;
   mostHeld?: number;
   secret?: string;
 }): LabRegister;

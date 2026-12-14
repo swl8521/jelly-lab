@@ -41,9 +41,12 @@ it("hands a visitor a token, the register, and the pile that is standing", async
   const body = await first.json();
   expect(body).toMatchObject({ full: true, taken: [] });
   expect(body.events[0].seed).toBe(7);
-  // A client that already has a token is not handed another.
+  // A client that already has a token keeps it: the same value comes back,
+  // with its four hundred days in front of it again.
   const cookie = first.headers.get("set-cookie").split(";")[0];
-  expect((await fetch(`${base}/api/shared/rocks`, { headers: { cookie } })).headers.get("set-cookie")).toBe(null);
+  const again = (await fetch(`${base}/api/shared/rocks`, { headers: { cookie } })).headers.get("set-cookie");
+  expect(again.split(";")[0]).toBe(cookie);
+  expect(again).toContain("Max-Age=34560000");
 });
 
 it("gives a rare rock to the first claim and refuses the second", async () => {

@@ -45,6 +45,30 @@ it("hands a browser with no token a lab of its own, and a cookie to keep it with
   expect(lab.size()).toBe(0);
 });
 
+it("keeps the cookie alive for four hundred days, and marks it secure only behind https", async () => {
+  const base = await start();
+  const first = (await fetch(`${base}/api/shared/lab`)).headers.get("set-cookie");
+  expect(first).toContain("Max-Age=34560000");
+  expect(first).toContain("HttpOnly");
+  expect(first).toContain("SameSite=Strict");
+  expect(first).toContain("Path=/api/shared");
+  // Plain http, as a hand test on this machine is: a secure cookie there is
+  // one the browser throws away.
+  expect(first).not.toContain("Secure");
+
+  // The term starts again on every ask, and the value does not move.
+  const cookie = first.split(";")[0];
+  const again = (await fetch(`${base}/api/shared/lab`, { headers: { cookie } })).headers.get("set-cookie");
+  expect(again.split(";")[0]).toBe(cookie);
+  expect(again).toContain("Max-Age=34560000");
+
+  // Behind the tunnel it is https, whatever the socket here is.
+  const tunnelled = await fetch(`${base}/api/shared/lab`, {
+    headers: { cookie, "x-forwarded-proto": "https" },
+  });
+  expect(tunnelled.headers.get("set-cookie")).toContain("Secure");
+});
+
 it("takes what was mined, runs it, and gives the grade back once", async () => {
   const base = await start();
   const put = await fetch(`${base}/api/shared/lab`, {
