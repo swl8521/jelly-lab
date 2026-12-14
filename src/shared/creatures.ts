@@ -30,6 +30,16 @@ export interface Creature {
   lastSeen: number;
   totalRequests: number;
   effectiveVisits: number;
+  /**
+   * How long this creature has spent awake, in milliseconds, up to
+   * `lastSeen`. The one thing the clock cannot say on its own: how long a
+   * creature slept between two visits is in neither timestamp.
+   *
+   * Optional, because a server from before this sends none. Then it is taken
+   * as having been awake since it was born, which is what that server's
+   * Moon was drawing anyway.
+   */
+  motion?: number;
   revision: number;
 }
 
@@ -124,15 +134,16 @@ function roll(seed: number, index: number): number {
 /**
  * How long this creature has been on the move, in seconds.
  *
- * The clock stops when the energy does, so a sleeping creature is still. It
- * starts again from where the clock is when a signal arrives, which means a
- * creature that wakes after a long sleep is somewhere else than where it fell
- * asleep: the server would have to send the path's own progress to do better,
- * and it does not yet.
+ * The clock stops when the energy does, so a sleeping creature is still -
+ * and it starts again **from where it stopped**. That is what `motion` is
+ * for: the sleep between two visits is in neither timestamp, so the server
+ * counts the waking and sends the total. Without it a creature that slept a
+ * day would wake a day's walk away from where anybody last saw it.
  */
 function travelled(one: Creature, now: number): number {
-  const until = Math.min(now, one.lastSeen + ENERGY_MS);
-  return Math.max(0, until - one.spawnedAt) / 1000;
+  const before = one.motion ?? Math.max(0, one.lastSeen - one.spawnedAt);
+  const since = Math.min(Math.max(0, now - one.lastSeen), ENERGY_MS);
+  return (before + since) / 1000;
 }
 
 /**

@@ -14,7 +14,7 @@ function creature(patch: Partial<Creature> = {}): Creature {
     level: 2, seed: 123_456_789, speed: 0.03,
     spawnLat: 12, spawnLon: 34,
     spawnedAt: BORN, firstSeen: BORN, lastSeen: BORN,
-    totalRequests: 9, effectiveVisits: 6, revision: 3,
+    totalRequests: 9, effectiveVisits: 6, motion: 0, revision: 3,
     ...patch,
   };
 }
@@ -98,21 +98,50 @@ describe("where a creature is", () => {
 
   it("never wanders out of reach of where it was born", () => {
     // A creature's place is read off a map and walked to, so it has to still
-    // be about when somebody gets there.
-    const one = creature({ lastSeen: BORN + 365 * 24 * 60 * 60_000 });
-    const home = towards(one.spawnLat, one.spawnLon);
+    // be about when somebody gets there. Walked along the path by the hour
+    // of waking, because that is what moves it.
+    const home = towards(creature().spawnLat, creature().spawnLon);
     for (let hour = 0; hour < 200; hour++) {
-      expect(apart(creatureAt(one, BORN + hour * 60 * 60_000), home)).toBeLessThan(45);
+      const one = creature({ motion: hour * 60 * 60_000 });
+      expect(apart(creatureAt(one, BORN), home)).toBeLessThan(45);
     }
   });
 
   it("moves at about the speed it was given", () => {
-    const one = creature({ speed: 0.03, lastSeen: BORN + 60 * 60 * 60_000 });
+    const one = creature({ speed: 0.03 });
     const step = apart(creatureAt(one, BORN + 60_000), creatureAt(one, BORN + 120_000));
     // 0.03 units a second is 1.8 a minute, and a path that doubles back
     // covers less ground than that, never more.
     expect(step).toBeGreaterThan(0.3);
     expect(step).toBeLessThanOrEqual(1.9);
+  });
+
+  it("wakes where it lay down, however long it slept", () => {
+    // The whole of what `motion` is for. A creature that sleeps three days
+    // and is then visited must not reappear three days' walk along its path:
+    // somebody read its place off the map and is on the way there.
+    const asleep = creature({ motion: 90 * 60_000, lastSeen: BORN });
+    const fellAsleep = creatureAt(asleep, BORN + ENERGY_MS);
+    // The visit that wakes it. The server adds the waking it did before it
+    // ran out, and nothing for the three days it was out.
+    const woken = creature({
+      motion: 90 * 60_000 + ENERGY_MS,
+      lastSeen: BORN + 3 * 24 * 60 * 60_000,
+    });
+    const wakesAt = creatureAt(woken, woken.lastSeen);
+
+    expect(apart(fellAsleep, wakesAt)).toBeLessThan(0.001);
+  });
+
+  it("takes a row with no motion as having been awake since it was born", () => {
+    // A server from before `motion`. The old reading was the clock since the
+    // spawn, which for an awake creature is exactly this.
+    const old = creature({ lastSeen: BORN + 30 * 60_000 });
+    delete old.motion;
+    const counted = creature({ motion: 30 * 60_000, lastSeen: BORN + 30 * 60_000 });
+
+    expect(apart(creatureAt(old, old.lastSeen), creatureAt(counted, counted.lastSeen)))
+      .toBeLessThan(0.001);
   });
 
   it("stands still once it is asleep", () => {

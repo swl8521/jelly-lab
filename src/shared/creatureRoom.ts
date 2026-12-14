@@ -62,6 +62,9 @@ export function readCreature(value: unknown): Creature | null {
     lastSeen: Number(row.lastSeen),
     totalRequests: Number(row.totalRequests),
     effectiveVisits: Number(row.effectiveVisits),
+    // Not in NUMBERS: a server from before this sends none, and a row
+    // without it is still a row. `travelled` says what that means.
+    ...(Number.isFinite(row.motion) ? { motion: Number(row.motion) } : {}),
     revision: Number(row.revision),
   };
 }

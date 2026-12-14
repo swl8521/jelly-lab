@@ -13,6 +13,8 @@ export const GONE_MS: number;
 export function levelOf(visits: number): number;
 /** How fast a creature with this seed wanders, in units a second. */
 export function speedOf(seed: number): number;
+/** How long a creature keeps moving after a visit. Matches the page's. */
+export const ENERGY_MS: number;
 
 /** One creature, as everybody outside the server may see it. */
 export interface CreatureRow {
@@ -33,6 +35,12 @@ export interface CreatureRow {
   lastSeen: number;
   totalRequests: number;
   effectiveVisits: number;
+  /**
+   * How long this creature has spent awake, in milliseconds, up to
+   * `lastSeen`. The page adds the time awake since then and walks its path
+   * by the total, so a creature that slept wakes where it lay down.
+   */
+  motion: number;
   revision: number;
 }
 

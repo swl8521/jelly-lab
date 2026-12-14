@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCreatures, levelOf, LEVELS, MOST_ALIVE } from "./creatures.mjs";
+import { createCreatures, ENERGY_MS, levelOf, LEVELS, MOST_ALIVE } from "./creatures.mjs";
 
 const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
@@ -67,6 +67,44 @@ it("hatches one creature for a crawler, and nothing for a person", async () => {
 
   await call(CHROME);
   expect(register.size()).toBe(1);
+});
+
+it("counts the waking, not the sleeping, so a creature wakes where it lay down", async () => {
+  start();
+  await call(AHREFS);
+  const born = clock;
+  expect(register.all().creatures[0].motion).toBe(0);
+
+  // An hour later, still awake: the whole hour counts.
+  clock = born + 60 * 60_000;
+  await call(AHREFS);
+  expect(register.all().creatures[0].motion).toBe(60 * 60_000);
+
+  // Three days later. It ran out of energy six hours in and slept the rest,
+  // so only those six hours are added - not the three days.
+  clock = born + 60 * 60_000 + 3 * 24 * 60 * 60_000;
+  await call(AHREFS);
+  expect(register.all().creatures[0].motion).toBe(60 * 60_000 + ENERGY_MS);
+});
+
+it("takes a stored creature from before motion as awake since it was born", async () => {
+  folder ??= mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.json");
+  const born = 1_700_000_000_000;
+  writeFileSync(file, JSON.stringify({
+    format: 1, clock: 4, counter: 1, secret: "a-key-for-the-tests-only-0123456789",
+    creatures: [{
+      id: "c1", botKey: "googlebot", botType: "googlebot", verified: true, claimed: false,
+      seed: 7, spawnLat: 10, spawnLon: 20, spawnedAt: born, firstSeen: born,
+      lastSeen: born + 90 * 60_000, totalRequests: 3, effectiveVisits: 2,
+      lastGrowthAt: born, revision: 4,
+    }],
+  }));
+  start({ file, clock: born + 90 * 60_000 });
+
+  // No `motion` in the file: the ninety minutes from its spawn to its last
+  // visit, which is what the old reading drew for an awake creature.
+  expect(register.all().creatures[0].motion).toBe(90 * 60_000);
 });
 
 it("counts only what a crawler reads, not what the page loads", async () => {

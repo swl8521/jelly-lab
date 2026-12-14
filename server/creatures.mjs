@@ -53,6 +53,16 @@ export const GROWTH_GAP_MS = 60_000;
 export const LEVELS = [1, 5, 25, 120, 600];
 /** How long after its last visit a creature leaves the Moon altogether. */
 export const GONE_MS = 7 * 24 * 60 * 60_000;
+/**
+ * How long a creature stays awake after a visit, and so how long it keeps
+ * moving. **Must match `ENERGY_MS` in `src/shared/creatures.ts`**, which is
+ * what the page draws with; a test holds the two together.
+ *
+ * The server needs it for one thing only: `motion` below counts the time a
+ * creature has spent awake, and that is the time it was within this of a
+ * visit.
+ */
+export const ENERGY_MS = 6 * 60 * 60_000;
 /** How long a confirmed address stays confirmed before it is looked up again. */
 const PROOF_MS = 60 * 60_000;
 /** How many addresses the proof cache holds, and how many hits the queue does. */
@@ -90,6 +100,8 @@ export function createCreatures(options = {}) {
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const growthGapMs = options.growthGapMs ?? GROWTH_GAP_MS;
   const goneMs = options.goneMs ?? GONE_MS;
+  /** How long a creature keeps moving after a visit. Shortened by tests. */
+  const energyMs = options.energyMs ?? ENERGY_MS;
   const mostAlive = options.mostAlive ?? MOST_ALIVE;
   const lookup = options.lookup;
   const random = options.random ?? Math.random;
@@ -164,6 +176,13 @@ export function createCreatures(options = {}) {
       totalRequests: count(row.totalRequests),
       effectiveVisits: count(row.effectiveVisits, 1),
       lastGrowthAt: count(row.lastGrowthAt),
+      // A row saved before `motion` existed is taken as having been awake
+      // the whole way from its spawn to its last visit. That is exactly what
+      // the old reading drew for a creature that was awake, so nothing moves
+      // when a server is upgraded under a Moon that is already running.
+      motion: row.motion === undefined
+        ? Math.max(0, count(row.lastSeen) - count(row.spawnedAt))
+        : count(row.motion),
       revision: count(row.revision),
     };
   }
@@ -308,6 +327,11 @@ export function createCreatures(options = {}) {
         held.effectiveVisits += 1;
         held.lastGrowthAt = at;
       }
+      // The path's own progress, so that waking does not teleport a
+      // creature. Everything else is worked out from the clock, but awake
+      // time cannot be: how long it slept between two visits is not in any
+      // single timestamp. The gap counts only up to the energy it had.
+      held.motion += Math.max(0, Math.min(at - held.lastSeen, energyMs));
       held.lastSeen = at;
       touch(held);
       return held;
@@ -328,6 +352,7 @@ export function createCreatures(options = {}) {
       totalRequests: 1,
       effectiveVisits: 1,
       lastGrowthAt: at,
+      motion: 0,
       revision: 0,
     };
     alive.set(botKey, one);
@@ -368,6 +393,7 @@ export function createCreatures(options = {}) {
       lastSeen: one.lastSeen,
       totalRequests: one.totalRequests,
       effectiveVisits: one.effectiveVisits,
+      motion: one.motion,
       revision: one.revision,
     };
   }

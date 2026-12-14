@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
-import { createCreatures, GONE_MS, LEVELS } from "./creatures.mjs";
+import { createCreatures, ENERGY_MS as SERVER_ENERGY_MS, GONE_MS, LEVELS } from "./creatures.mjs";
 import { readCreatureReply } from "../src/shared/creatureRoom";
-import { STAGES } from "../src/shared/creatures";
+import { ENERGY_MS, STAGES } from "../src/shared/creatures";
 
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
 const NO_DNS = { reverse: async () => { throw new Error("NXDOMAIN"); } };
@@ -130,6 +130,14 @@ it("agrees with the page about when a creature is gone", () => {
   // gap in the Moon where something used to be.
   expect(GONE_MS).toBe(STAGES[STAGES.length - 1].until);
   expect(LEVELS).toHaveLength(5);
+});
+
+it("agrees with the page about how long a creature stays awake", () => {
+  // The server counts the waking into `motion`; the page adds the waking
+  // since the last visit. Two different numbers here would make a creature
+  // jump the moment a reply arrived, which is the thing `motion` exists to
+  // stop.
+  expect(SERVER_ENERGY_MS).toBe(ENERGY_MS);
 });
 
 it("is not there at all in a build that watches no traffic", async () => {
