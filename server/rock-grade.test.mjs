@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
-import { eventSeedOf, isRockId, kindOf, regionOf, ROCK_KINDS } from "./rockGrade.mjs";
+import { eventEndsAt, eventSeedAt, eventSeedOf, isRockId, kindOf, regionOf, ROCK_KINDS,
+  EVENT_INTERVAL_MS } from "./rockGrade.mjs";
 import { rockSites } from "../src/shared/mining";
 import { kindAt, ROCK_KINDS as PAGE_KINDS } from "../src/shared/rockCatalog";
 import { regionOf as pageRegionOf } from "../src/shared/miningRegions";
-import { eventAt } from "../src/shared/miningEvents";
+import { eventAt, pileAt, pileSeedAt, EVENT_INTERVAL_MS as PAGE_INTERVAL } from "../src/shared/miningEvents";
 import { columnCount } from "../src/shared/sphereCells";
 
 /** Rocks from a band, as one sample. */
@@ -47,4 +48,17 @@ it("knows an id the Moon could have made from one it could not", () => {
     expect(isRockId(nonsense)).toBe(false);
     expect(kindOf(nonsense)).toBe(null);
   }
+});
+
+it("drops a pile on the same half hour the page does", () => {
+  // Nobody is told where a pile is: both sides read the seed out of the clock,
+  // so the same half hour has to mean the same pile on both of them.
+  expect(EVENT_INTERVAL_MS).toBe(PAGE_INTERVAL);
+  for (const at of [0, 1_700_000_000_000, 1_700_000_000_000 + EVENT_INTERVAL_MS - 1]) {
+    expect(eventSeedAt(at)).toBe(pileSeedAt(at));
+    expect(eventEndsAt(eventSeedAt(at))).toBe(pileAt(at).endsAt);
+  }
+  // The rocks of the pile the page builds are rocks the server will take.
+  const now = 1_700_000_000_000;
+  for (const site of pileAt(now).sites) expect(eventSeedOf(site.id)).toBe(eventSeedAt(now));
 });

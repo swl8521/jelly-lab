@@ -33,6 +33,3 @@ dist
 *.tgz
 *.7z
 *.rar
-
-# 국기 그림은 flag-icons 패키지에서 빌드 전에 복사한다
-/public/flags/

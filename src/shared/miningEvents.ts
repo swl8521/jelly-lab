@@ -2,12 +2,17 @@ import { ROCK_KINDS, type RockKind } from "./rockCatalog";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 
 /**
- * Random piles of rare rocks that appear while the Moon is being mined.
+ * Piles of rare rocks that appear while the Moon is being mined.
  *
- * The room drops them, not the page: the server picks the seed and says when
- * the pile goes, and every page builds the same thirty rocks from that seed,
- * in the same patch of ground. See `server/rocks.mjs` for the pacing.
+ * **The clock drops them** (2026-12-14, 5단계). A register used to pick the
+ * seed at random and hand it out (`server/rocks.mjs`, gone with the claims it
+ * was there for); the seed is now the half hour itself, so every page works
+ * out the same pile from the server's clock, and nobody has to be told.
+ * `server/rockGrade.mjs` holds the same two numbers, because the server reads
+ * an id the same way to tell whether its pile was standing.
  */
+/** How long one pile stands, and how often the next drops. */
+export const EVENT_INTERVAL_MS = 30 * 60_000;
 /** One pile: thirty rare rocks, close enough together to clear in a few presses. */
 export const EVENT_SIZE = 30;
 export const EVENT_SPREAD = 2.4;
@@ -64,6 +69,17 @@ export function eventAt(seed: number, endsAt = 0): RockEvent {
 }
 
 export function eventRockId(seed: number, index: number): string { return `e:${seed}/${index}`; }
+
+/** The seed of the pile standing at this moment. */
+export function pileSeedAt(now: number): number {
+  return Math.floor(now / EVENT_INTERVAL_MS);
+}
+
+/** The pile standing at this moment, and when it goes. */
+export function pileAt(now: number): RockEvent {
+  const seed = pileSeedAt(now);
+  return eventAt(seed, (seed + 1) * EVENT_INTERVAL_MS);
+}
 
 /** Which kind an event rock's id stands for, or undefined for an ordinary rock. */
 export function eventKindOf(id: string): RockKind | undefined {

@@ -2,8 +2,6 @@ import react from '@vitejs/plugin-react'
 import { normalizePath } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { createSharedApi } from './server/shared-api.mjs'
-import { createRocks } from './server/rocks.mjs'
-import { createNations } from './server/nations.mjs'
 import { createCreatures } from './server/creatures.mjs'
 import { createLab } from './server/lab.mjs'
 import { createJudge } from './server/judge.mjs'
@@ -14,11 +12,8 @@ import { createJudge } from './server/judge.mjs'
  * 개발 기록은 서비스 파일과 섞지 않는다.
  */
 function devRegisters() {
-  // 무엇이 희귀한지는 이 키가 정한다. 등록부마다 따로 만들면 서로 다른 달을 보게 되므로
-  // 하나를 만들어 모두에게 넘긴다. 개발용 키는 서비스 키와 섞지 않는다.
+  // 무엇이 희귀한지는 이 키가 정한다. 개발용 키는 서비스 키와 섞지 않는다.
   const judge = createJudge({ file: 'data/judge.dev.json' });
-  const rocks = createRocks({ file: 'data/rocks.dev.json', judge });
-  const nations = createNations({ file: 'data/nations.dev.json' });
   const creatures = createCreatures({ file: 'data/creatures.dev.json' });
   const lab = createLab({ file: 'data/lab.dev.json', judge });
   // The dev server takes a fixed admin token when none is in the environment.
@@ -27,13 +22,13 @@ function devRegisters() {
   // the only way to watch a birth, and a token that has to be exported into
   // the right window first is a footgun, not a safeguard, on localhost.
   const api = createSharedApi({
-    rocks, nations, creatures, lab, judge,
+    creatures, lab,
     adminToken: process.env.JELLY_ADMIN_TOKEN || 'dev',
   });
   return {
     api,
     creatures,
-    close() { api.close(); rocks.close(); nations.close(); creatures.close(); lab.close(); },
+    close() { api.close(); creatures.close(); lab.close(); },
   };
 }
 

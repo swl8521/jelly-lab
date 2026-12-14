@@ -10,6 +10,29 @@
  * a kind is a name, not a prize.
  */
 
+/**
+ * How long one pile of rare rocks stands, and how often the next drops.
+ *
+ * A pile is **the clock**, not a register (2026-12-14, 5단계). It used to be
+ * `server/rocks.mjs` that picked a seed at random, wrote it down and handed
+ * it out; that register is gone with the claims it existed for, and the seed
+ * is now the half hour itself. Every browser works out the same pile from
+ * the server's clock, and the server can tell from an id alone whether the
+ * pile it came from was standing - which is what keeps `e:` ids from being
+ * a rare rock anybody can write out by hand.
+ */
+export const EVENT_INTERVAL_MS = 30 * 60_000;
+
+/** The seed of the pile standing at this moment. */
+export function eventSeedAt(now) {
+  return Math.floor(now / EVENT_INTERVAL_MS);
+}
+
+/** When the pile of a seed goes, as a wall clock reading. */
+export function eventEndsAt(seed) {
+  return (seed + 1) * EVENT_INTERVAL_MS;
+}
+
 const ORDINARY = /^\d+:\d+\/\d+$/;
 const FROM_EVENT = /^e:(\d+)\/(\d+)$/;
 

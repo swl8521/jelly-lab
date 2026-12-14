@@ -99,7 +99,7 @@ function bars() {
       group.add(fill); return { group, fill, paint };
     }),
     camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
-    lastFrame: 0, hit: () => sites[0], press: null, pending: new Set<string>(), taken: new Set<string>(),
+    lastFrame: 0, hit: () => sites[0], press: null,
     // The chips need a mesh and a pool to fly in; the bars are what is under test.
     chipAt: new Map<string, number>(), spray: () => {},
   });
@@ -132,7 +132,7 @@ describe("mining health bars", () => {
   });
 });
 
-// A scene with two rocks standing, for what the shared room has to say about them.
+// A scene with two rocks standing, for the piles and the holes.
 function roomScene() {
   const save = readMiningSave(null);
   const specimen = { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const };
@@ -143,13 +143,13 @@ function roomScene() {
   const collect = vi.fn();
   const manager = Object.create(MiningScene.prototype) as {
     pops: unknown[];
-    setRoom: (events: unknown[], taken: ReadonlySet<string>) => void;
+    setPiles: (events: unknown[]) => void;
     settle: (ids: readonly string[]) => void;
-    events: unknown[]; taken: ReadonlySet<string>; pending: Set<string>; sites: typeof sites;
+    events: unknown[]; sites: typeof sites;
   };
   Object.assign(manager, {
     blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
-    pending: new Set<string>(), taken: new Set<string>(), events: [],
+    events: [],
     controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
     health: new MiningHealth(), hpShown: new Map(), pops: [], scene: new THREE.Scene(),
     mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
@@ -158,17 +158,16 @@ function roomScene() {
   return { manager, collect, sites };
 }
 
-// The room says where the piles are and which rare rocks are gone.
-describe("what the room says", () => {
-  it("draws the room's piles, and leaves out the rocks somebody else took", () => {
-    const { manager, sites } = roomScene();
+// The clock says where the pile is, and the lab says what it would not take.
+describe("what the scene is told", () => {
+  it("draws the pile it is given", () => {
+    const { manager } = roomScene();
     const pile = eventAt(5, Date.now() + 1000);
     const rebuild = vi.fn();
-    Object.assign(manager, { rebuild, taken: new Set<string>() });
-    manager.setRoom([pile], new Set([sites[0].id]));
+    Object.assign(manager, { rebuild });
+    manager.setPiles([pile]);
     expect(rebuild).toHaveBeenCalledTimes(1);
     expect(manager.events).toEqual([pile]);
-    expect(manager.taken.has(sites[0].id)).toBe(true);
   });
 
   it("draws the ground again for a rock the lab would not take", () => {

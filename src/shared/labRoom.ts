@@ -57,13 +57,6 @@ export interface LabRecord {
   labSpeed: number;
 }
 
-/** What one collection answered: what was found, and what was already gone. */
-export interface LabCollected {
-  collected: LabResult[];
-  /** Prized rocks the room had already given to somebody else. */
-  denied: string[];
-}
-
 export const NO_RECORD: LabRecord = {
   rocks: 0, lifetime: 0, collection: {}, regions: {}, labSlots: 0, labSpeed: 0,
 };
@@ -172,10 +165,17 @@ export class LabRoom {
   /** The server's clock less this browser's, in milliseconds. */
   private skew = 0;
   private heard = false;
-  private changed: (state: LabState) => void;
+  /**
+   * What the page is told, and whether the lab answered.
+   *
+   * `false` comes with the state as it was last heard: the page says the
+   * server is out of reach and leaves what is on screen standing, rather
+   * than emptying the lab because one ask missed.
+   */
+  private changed: (state: LabState, reachable: boolean) => void;
   private clock: () => number;
 
-  constructor(changed: (state: LabState) => void, clock: () => number = Date.now) {
+  constructor(changed: (state: LabState, reachable: boolean) => void, clock: () => number = Date.now) {
     this.changed = changed;
     this.clock = clock;
   }
@@ -218,13 +218,19 @@ export class LabRoom {
   }
 
   private took(state: LabState | null): LabState | null {
-    if (!state) { this.missed = true; return null; }
+    if (!state) { this.miss(); return null; }
     this.skew = state.now - this.clock();
     this.state = state;
     this.heard = true;
     this.missed = false;
-    this.changed(state);
+    this.changed(state, true);
     return state;
+  }
+
+  /** The lab did not answer. The page is told, and keeps what it has. */
+  private miss() {
+    this.missed = true;
+    this.changed(this.state, false);
   }
 
   /** Hands the lab what has just been mined. Says which ids it took. */
@@ -242,7 +248,7 @@ export class LabRoom {
       const taken = (body as { taken?: unknown }).taken;
       return Array.isArray(taken) ? taken.filter((id): id is string => typeof id === "string") : [];
     } catch {
-      this.missed = true;
+      this.miss();
       return [];
     } finally {
       // A fresh sample may be the next thing to finish, so the round is redrawn.
@@ -254,11 +260,10 @@ export class LabRoom {
    * Collects finished analyses and hands them to the caller.
    *
    * The server gives each result once and pays for it itself, so what comes
-   * back here is what to **say**, not what to add up: `collected` is what the
-   * analysis found and `denied` is the prized rocks somebody else had
-   * already taken. Nothing is retried: a lost answer is a lost answer.
+   * back here is what to **say**, not what to add up. Nothing is retried: a
+   * lost answer is a lost answer.
    */
-  async collect(what: { ids?: readonly string[]; all?: boolean }): Promise<LabCollected> {
+  async collect(what: { ids?: readonly string[]; all?: boolean }): Promise<LabResult[]> {
     try {
       const response = await fetch(`${LAB_URL}/collect`, {
         method: "POST",
@@ -269,16 +274,12 @@ export class LabRoom {
       const body = await response.json();
       this.took(readLabState(body));
       const collected = (body as { collected?: unknown }).collected;
-      const denied = (body as { denied?: unknown }).denied;
-      return {
-        collected: Array.isArray(collected)
-          ? collected.map(readResult).filter((one): one is LabResult => one !== null)
-          : [],
-        denied: Array.isArray(denied) ? denied.filter((id): id is string => typeof id === "string") : [],
-      };
+      return Array.isArray(collected)
+        ? collected.map(readResult).filter((one): one is LabResult => one !== null)
+        : [];
     } catch {
-      this.missed = true;
-      return { collected: [], denied: [] };
+      this.miss();
+      return [];
     } finally {
       this.schedule();
     }
@@ -288,8 +289,8 @@ export class LabRoom {
    * Asks the lab to do something that is not about samples, and takes the
    * state in the answer.
    *
-   * The upgrades, the seeding, the code and the restore all answer with the
-   * record as it now stands, so one path reads all four.
+   * The upgrades, the code and the restore all answer with the record as it
+   * now stands, so one path reads all three.
    */
   private async ask(path: string, body: unknown): Promise<Record<string, unknown> | null> {
     try {
@@ -303,7 +304,7 @@ export class LabRoom {
       this.took(readLabState(answer));
       return answer;
     } catch {
-      this.missed = true;
+      this.miss();
       return null;
     } finally {
       this.schedule();
@@ -360,7 +361,7 @@ export class LabRoom {
       if (response.status === 404) { this.stop(); return; }
       if (!this.took(response.ok ? readLabState(await response.json()) : null)) throw new Error("no reply");
     } catch {
-      this.missed = true;
+      this.miss();
     }
     this.schedule();
   }

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
-import { regionOf } from "./rockGrade.mjs";
+import { eventSeedAt, eventSeedOf, regionOf } from "./rockGrade.mjs";
 import { createJudge } from "./judge.mjs";
 import { hashCode, makeCode, normaliseCode } from "./explorerCode.mjs";
 
@@ -151,6 +151,26 @@ export function speedOf(record) {
 function readable(id) {
   return typeof id === "string" && id.length <= 40
     && (/^\d+:\d+\/\d+$/.test(id) || /^e:\d+\/\d+$/.test(id));
+}
+
+/**
+ * Whether a rock could have come out of the ground just now.
+ *
+ * Every rock of a pile is rare by its id alone, so without this an `e:` id
+ * is a rare rock anybody could write out by hand, as many as they liked.
+ * The pile register used to say which seeds were standing (`server/rocks.mjs`,
+ * gone with the claims in 5단계); the seed is the half hour itself now, so
+ * the question is only whether that half hour is this one. The one before it
+ * is allowed as well: a press lands at the turn of the window, and a browser's
+ * clock is its own.
+ *
+ * Ordinary rocks are not placed in time and are always takeable.
+ */
+function standing(id, at) {
+  const seed = eventSeedOf(id);
+  if (seed === null) return true;
+  const turn = eventSeedAt(at);
+  return seed === turn || seed === turn - 1;
 }
 
 export function createLab(options = {}) {
@@ -466,7 +486,7 @@ export function createLab(options = {}) {
       const taken = [];
       const held = new Set([...one.queue, ...one.running.map(sample => sample.id)]);
       for (const id of Array.isArray(ids) ? ids.slice(0, mostHeld) : []) {
-        if (!readable(id) || held.has(id)) continue;
+        if (!readable(id) || !standing(id, at) || held.has(id)) continue;
         if (one.queue.length + one.running.length >= mostHeld) break;
         one.queue.push(id);
         held.add(id);
@@ -488,7 +508,7 @@ export function createLab(options = {}) {
      * back is what the page may write into its own records - and the grade
      * in it was worked out here, from the rock's id.
      */
-    collect(token, { ids, all = false } = {}, claim = null) {
+    collect(token, { ids, all = false } = {}) {
       tick();
       const one = labOf(token);
       const { slots, speed } = limits(one);
@@ -503,26 +523,20 @@ export function createLab(options = {}) {
         return false;
       });
       /**
-       * Who gets the prized ones.
+       * Everything found is the finder's.
        *
-       * A rare rock exists once on the whole Moon, so it is asked for at the
-       * moment the analysis says it is rare - which is this moment, and the
-       * first time anybody could have known. `claim` is the room's answer
-       * (`server/shared-api.mjs` passes it); without one nothing is shared
-       * and everything is granted.
+       * A prized rock used to be asked for at this moment - the room gave it
+       * to whoever analysed it first and told everybody else it was gone
+       * (`server/rocks.mjs`). The register is gone (2026-12-14, 5단계): a
+       * rock belongs to the browser that mined it, and two players finding
+       * the same rare rock take one each.
        */
-      const prized = given.filter(sample => sample.grade !== "common").map(sample => sample.id);
-      const granted = claim && prized.length > 0 ? new Set(claim(prized)) : null;
-      const denied = granted ? prized.filter(id => !granted.has(id)) : [];
-      const kept = denied.length === 0 ? given
-        : given.filter(sample => sample.grade === "common" || granted.has(sample.id));
-
       // Paid for here, because this is the one place a result is handed over
       // and it is handed over once. Read the finished rows before the
       // catalog grows: the row that was already whole is the one that pays.
       const bonus = wholeGrades(one.record.collection).includes("rare") ? 0.1 : 0;
       let paid = 0;
-      for (const sample of kept) {
+      for (const sample of given) {
         paid += sample.grade === "common" ? 1 : Math.round(PRIZE_ROCKS[sample.grade] * (1 + bonus));
         const specimen = judge.specimenOf(sample.id);
         if (specimen) one.record.collection[specimen] = (one.record.collection[specimen] ?? 0) + 1;
@@ -533,10 +547,7 @@ export function createLab(options = {}) {
       later();
       // The slots may have just widened - a whole row of the catalog pays in
       // slots - so the answer is drawn with what the record says now.
-      // `denied` is what somebody else had already taken: the result is
-      // still handed over - it is only ever handed over once - and the page
-      // says so rather than quietly paying nothing.
-      return { collected: kept, denied, paid, ...shown(one, at, slotsOf(one.record)) };
+      return { collected: given, paid, ...shown(one, at, slotsOf(one.record)) };
     },
 
     /**

@@ -27,9 +27,6 @@ export interface MiningTexts {
 
   mapButton: string;
   regionsBadge(count: number): string;
-  rankingButton: string;
-  rankBadge(country: string, rank: number): string;
-  noCountry: string;
   collectionButton: string;
 
   effects: string;
@@ -182,7 +179,6 @@ export interface MiningTexts {
     offline: string;
   };
 
-  claimFailed: string;
   offline: string;
   pilesLabel: string;
   pile: string;
@@ -232,45 +228,9 @@ export interface MiningTexts {
   tabMore: string;
   regionCount(count: number): string;
 
-  countryEyebrow: string;
-  countryAsk: string;
-  countryChange: string;
-  countryAskNote: string;
-  countryChangeNote(country: string): string;
-  countrySearch: string;
-  countryList: string;
-  countryEmpty: string;
-  countryFailed: string;
-  countryClose: string;
-
-  boardEyebrow: string;
-  boardTitle: string;
-  boardClose: string;
-  myCountry: string;
-  myRank: string;
-  rankOf(rank: number): string;
-  boardStalled: string;
-  boardEmpty: string;
-  miners(count: number): string;
-  players(count: number): string;
-  points(count: number): string;
-  boardNote(rare: number, hero: number, legendary: number): string;
-  changeCountry: string;
-
-  season(date: string): string;
-  seasonLeft(days: number, hours: number, minutes: number): string;
-  seasonNote: string;
-  wins(count: number): string;
-  lastSeason(date: string): string;
-  lastSeasonEmpty: string;
-  seasonWinner(country: string, score: number): string;
-
   itemCost(cost: number): string;
 
   legendaryFound(what: string): string;
-  legendaryScore(points: number): string;
-  recentFinds: string;
-  noFinds: string;
   ago(minutes: number): string;
 }
 
@@ -296,9 +256,6 @@ const KO: MiningTexts = {
 
   mapButton: "달 지도",
   regionsBadge: count => `${ko(count)}구역`,
-  rankingButton: "국가 랭킹",
-  rankBadge: (country, rank) => `${country} ${rank > 0 ? `${rank}위` : "-"}`,
-  noCountry: "국가 미정",
   collectionButton: "수집품",
 
   effects: "채집 효과 설정",
@@ -451,8 +408,7 @@ const KO: MiningTexts = {
     woke: name => `${name}이(가) 깨어났어요`,
   },
 
-  claimFailed: "희귀 획득에 실패하였습니다",
-  offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 희귀 이상 표본은 획득되지 않아요.",
+  offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 캔 돌을 분석에 맡길 수 없어요.",
   pilesLabel: "출현한 희귀 무더기",
   pile: "희귀 무더기",
   remaining: left => `${left} 남음`,
@@ -506,47 +462,9 @@ const KO: MiningTexts = {
   tabMore: "정보·설정",
   regionCount: count => `${ko(count)}개`,
 
-  countryEyebrow: "달의 자원은 국가끼리 경쟁합니다",
-  countryAsk: "어느 국가로 채굴할까요?",
-  countryChange: "국가 변경",
-  countryAskNote: "나중에 바꿀 수 있어요.",
-  countryChangeNote: country => `지금은 ${country}입니다. 바꿔도 이미 올린 점수는 그 국가에 남습니다.`,
-  countrySearch: "국가 검색 (한국어 · English · KR)",
-  countryList: "국가 목록",
-  countryEmpty: "찾는 국가가 없어요.",
-  countryFailed: "서버에 전하지 못했어요. 잠시 뒤 다시 골라 주세요.",
-  countryClose: "국가 선택 닫기",
-
-  boardEyebrow: "희귀 이상 표본으로 겨룹니다",
-  boardTitle: "국가 랭킹",
-  boardClose: "국가 랭킹 닫기",
-  myCountry: "내 국가",
-  myRank: "순위",
-  rankOf: rank => (rank > 0 ? `${rank}위` : "-"),
-  boardStalled: "서버와 연결이 끊겨 순위가 멈춰 있어요.",
-  boardEmpty: "아직 아무도 점수를 올리지 않았어요.",
-  miners: count => `지금 ${ko(count)}명`,
-  players: count => `참가 ${ko(count)}명`,
-  points: count => `${ko(count)}점`,
-  boardNote: (rare, hero, legendary) =>
-    `희귀 ${rare}점 · 영웅 ${hero}점 · 전설 ${legendary}점. 먼저 캔 사람의 국가에만 들어갑니다.`,
-  changeCountry: "국가 변경",
-
-  season: date => `${date} 주`,
-  seasonLeft: (days, hours, minutes) =>
-    days > 0 ? `${days}일 ${hours}시간 남음` : hours > 0 ? `${hours}시간 ${minutes}분 남음` : `${minutes}분 남음`,
-  seasonNote: "점수는 매주 월요일 0시(KST)에 0으로 돌아갑니다. 우승 횟수는 남습니다.",
-  wins: count => `우승 ${ko(count)}회`,
-  lastSeason: date => `지난 시즌 · ${date} 주`,
-  lastSeasonEmpty: "아직 끝난 시즌이 없어요.",
-  seasonWinner: (country, score) => `${country} ${ko(score)}점`,
-
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
 
   legendaryFound: what => `전설 발견 · ${what}`,
-  legendaryScore: points => `국가에 ${ko(points)}점`,
-  recentFinds: "최근 전설 발견",
-  noFinds: "아직 전설이 나온 적 없어요.",
   ago: minutes => minutes < 1 ? "방금"
     : minutes < 60 ? `${ko(minutes)}분 전`
       : minutes < 24 * 60 ? `${ko(Math.floor(minutes / 60))}시간 전`
@@ -570,9 +488,6 @@ const EN: MiningTexts = {
 
   mapButton: "Moon map",
   regionsBadge: count => many(count, "region"),
-  rankingButton: "Country ranking",
-  rankBadge: (country, rank) => `${country} ${rank > 0 ? `#${rank}` : "-"}`,
-  noCountry: "No country yet",
   collectionButton: "Collection",
 
   effects: "Mining feedback",
@@ -732,8 +647,7 @@ const EN: MiningTexts = {
     woke: name => `${name} woke up`,
   },
 
-  claimFailed: "That rare specimen went to somebody else",
-  offline: "The server is out of reach. Rare and above cannot be claimed until it answers again.",
+  offline: "The server is out of reach. Nothing can be handed to the lab until it answers again.",
   pilesLabel: "Rare piles standing now",
   pile: "Rare pile",
   remaining: left => `${left} left`,
@@ -787,47 +701,9 @@ const EN: MiningTexts = {
   tabMore: "More",
   regionCount: count => en(count),
 
-  countryEyebrow: "The Moon's rare rocks are a contest between countries",
-  countryAsk: "Which country do you mine for?",
-  countryChange: "Change country",
-  countryAskNote: "You can change it later.",
-  countryChangeNote: country => `You mine for ${country}. Changing it leaves the points you have earned where they are.`,
-  countrySearch: "Search countries (English · 한국어 · KR)",
-  countryList: "Countries",
-  countryEmpty: "No country matches that.",
-  countryFailed: "The server did not take it. Please pick again in a moment.",
-  countryClose: "Close the country picker",
-
-  boardEyebrow: "Scored on rare specimens and above",
-  boardTitle: "Country ranking",
-  boardClose: "Close the ranking",
-  myCountry: "My country",
-  myRank: "Rank",
-  rankOf: rank => (rank > 0 ? `#${rank}` : "-"),
-  boardStalled: "The server is out of reach, so the ranking is standing still.",
-  boardEmpty: "Nobody has scored yet.",
-  miners: count => `${en(count)} mining now`,
-  players: count => `${many(count, "player")}`,
-  points: count => `${en(count)} pts`,
-  boardNote: (rare, hero, legendary) =>
-    `Rare ${rare} · Hero ${hero} · Legendary ${legendary} points, to whoever gets there first.`,
-  changeCountry: "Change country",
-
-  season: date => `Week of ${date}`,
-  seasonLeft: (days, hours, minutes) =>
-    days > 0 ? `${days}d ${hours}h left` : hours > 0 ? `${hours}h ${minutes}m left` : `${minutes}m left`,
-  seasonNote: "Scores go back to zero every Monday at 00:00 KST. Win counts stay.",
-  wins: count => (count === 1 ? "1 win" : `${en(count)} wins`),
-  lastSeason: date => `Last season · week of ${date}`,
-  lastSeasonEmpty: "No season has finished yet.",
-  seasonWinner: (country, score) => `${country} ${en(score)} pts`,
-
   itemCost: cost => `${many(cost, "rock")}`,
 
   legendaryFound: what => `Legendary find · ${what}`,
-  legendaryScore: points => `${en(points)} points to your country`,
-  recentFinds: "Recent legendary finds",
-  noFinds: "No legendary rock has been found yet.",
   ago: minutes => minutes < 1 ? "just now"
     : minutes < 60 ? `${en(minutes)}m ago`
       : minutes < 24 * 60 ? `${en(Math.floor(minutes / 60))}h ago`

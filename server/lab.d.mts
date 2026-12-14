@@ -67,9 +67,8 @@ export interface LabState {
 export interface LabRegister {
   state(token: string): LabState;
   deposit(token: string, ids: unknown[]): LabState & { taken: string[] };
-  collect(token: string, what: { ids?: unknown[]; all?: boolean },
-    claim?: ((prized: string[]) => string[]) | null):
-    LabState & { collected: LabResult[]; denied: string[]; paid: number };
+  collect(token: string, what: { ids?: unknown[]; all?: boolean }):
+    LabState & { collected: LabResult[]; paid: number };
   /** Buys the next rung of a ladder, with the rocks the record holds. */
   upgrade(token: string, which: unknown): LabState & { bought: boolean };
   /** Fills an empty record once, from the copy the page kept. */

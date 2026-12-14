@@ -1,22 +1,21 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { clientIpOf } from "./botClass.mjs";
-import { createJudge } from "./judge.mjs";
 
 /**
  * The browser's own name for itself, as this server knows it.
  *
  * No sign-in, and nothing about the person is read or stored: an opaque
  * token in an HttpOnly cookie, so a script cannot take it, and one browser's
- * token is never told to another. It is what a claimed rock and a chosen
- * country belong to.
+ * token is never told to another. It is the name this browser's record and
+ * its explorer code belong to.
  */
 const COOKIE = "jelly_client";
 
 /**
  * Reads a small JSON body. Anything larger than a point is refused.
  *
- * A claim on a handful of rocks is the one body that runs past a point, and
- * it says how much room it needs.
+ * A handful of rock ids on their way to the lab is the one body that runs
+ * past a point, and it says how much room it needs.
  */
 async function readBody(request, most = 256) {
   let size = 0;
@@ -141,20 +140,17 @@ function createLimiter(now = () => Date.now()) {
 }
 
 /**
- * What the Moon shares between browsers: the rare rocks, the country board
- * and the creatures.
+ * What this server holds for the page: the creatures, each browser's own
+ * record, and the analysis that says what a rock was.
  *
- * Each register is optional. Without one its routes answer 404 and the page
- * plays on alone, which is what a build with no data directory does.
+ * Nothing here is shared between browsers any more (2026-12-14, 5단계): the
+ * country board and the register of who took which rare rock are both gone,
+ * and a rock belongs to whoever mined it. Each register is optional. Without
+ * one its routes answer 404 and the page plays on alone, which is what a
+ * build with no data directory does.
  */
 export function createSharedApi(options = {}) {
   const adminToken = options.adminToken ?? process.env.JELLY_ADMIN_TOKEN ?? "";
-  /**
-   * Who took which rare rock. Without it the Moon is every browser's own.
-   */
-  const rocks = options.rocks ?? null;
-  /** The country board. Without it the Moon keeps no score. */
-  const nations = options.nations ?? null;
   /**
    * The Moon's creatures, read off this server's own traffic. Without it
    * the creature route answers 404 and the page draws none.
@@ -165,15 +161,7 @@ export function createSharedApi(options = {}) {
    * it has mined, which is why the panel says so rather than guessing.
    */
   const lab = options.lab ?? null;
-  /** Who says what a rock is, shared with the registers themselves. */
-  const judge = options.judge ?? createJudge();
 
-  /**
-   * Whether this is our own page asking, rather than another site.
-   *
-   * The header is one a form or an image cannot set, so a cross-site request
-   * that reaches here at all is refused before it can claim anything.
-   */
   /**
    * How many codes have been tried, by browser and by address.
    *
@@ -186,6 +174,12 @@ export function createSharedApi(options = {}) {
     return createHmac("sha256", addressSecret).update(clientIpOf(request)).digest("base64url").slice(0, 20);
   }
 
+  /**
+   * Whether this is our own page asking, rather than another site.
+   *
+   * The header is one a form or an image cannot set, so a cross-site request
+   * that reaches here at all is refused before it can change anything.
+   */
   function sameOrigin(request, action) {
     return request.headers["x-jelly-action"] === action
       && request.headers["sec-fetch-site"] !== "cross-site";
@@ -196,66 +190,6 @@ export function createSharedApi(options = {}) {
       const url = new URL(request.url ?? "/", "http://localhost");
       const path = url.pathname;
       if (!path.startsWith("/api/shared/")) return false;
-
-      /**
-       * The rare rocks somebody has already taken.
-       *
-       * A browser that arrives without a token is given one here, because
-       * this page never opened the old jelly room's stream and so has never
-       * been handed a cookie.
-       */
-      if (path === "/api/shared/rocks" && request.method === "GET") {
-        if (!rocks) {
-          response.writeHead(404, { "cache-control": "no-store" }).end();
-          return true;
-        }
-
-        const headers = { "content-type": "application/json", "cache-control": "no-store" };
-        headers["set-cookie"] = cookieFor(request, readToken(request) ?? freshToken());
-
-        response.writeHead(200, headers)
-          .end(JSON.stringify(rocks.since(Number(url.searchParams.get("since")))));
-        return true;
-      }
-
-      /**
-       * A claim on the rare rocks this client has just taken.
-       *
-       * The answer says which are theirs and which somebody else already
-       * has; the page only adds the granted ones to its collection, so two
-       * players never hold the same rock. Ids that are not shared at all -
-       * plain material - are left out of both lists.
-       */
-      if (path === "/api/shared/rocks" && request.method === "POST") {
-        const token = readToken(request);
-
-        if (!rocks || !token || !sameOrigin(request, "rocks")) {
-          response.writeHead(403).end();
-          return true;
-        }
-
-        readBody(request, 8 * 1024).then((value) => {
-          if (!Array.isArray(value?.ids)) {
-            response.writeHead(400).end();
-            return;
-          }
-
-          const reply = rocks.claim(value.ids, token);
-          // What the room has just granted is also what this client's country
-          // has earned: worked out from the ids, never from a number sent in.
-          if (nations) {
-            nations.add(token, judge.worthOf(reply.granted));
-            // A legendary rock is one in twelve thousand: the room tells everyone.
-            for (const id of reply.granted) if (judge.gradeOf(id) === "legendary") nations.found(token);
-          }
-
-          response
-            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(reply));
-        });
-
-        return true;
-      }
 
       /**
        * This browser's analysis lab, run forward to now.
@@ -333,20 +267,7 @@ export function createSharedApi(options = {}) {
 
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify(lab.collect(token, { ids, all }, (prized) => {
-              // The grade has just been worked out, so this is the first
-              // moment anybody could ask for a rare rock - and the last
-              // moment it is still worth asking. What the room grants is
-              // also what the country has earned, read off the ids.
-              if (!rocks) return prized;
-              const reply = rocks.claim(prized, token);
-              if (nations) {
-                nations.add(token, judge.worthOf(reply.granted));
-                // A legendary rock is one in twelve thousand: the room tells everyone.
-                for (const id of reply.granted) if (judge.gradeOf(id) === "legendary") nations.found(token);
-              }
-              return reply.granted;
-            })));
+            .end(JSON.stringify(lab.collect(token, { ids, all })));
         });
 
         return true;
@@ -429,67 +350,6 @@ export function createSharedApi(options = {}) {
           response
             .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
             .end(JSON.stringify(lab.restore(token, value?.code)));
-        });
-
-        return true;
-      }
-
-      /**
-       * Which country this browser mines for, and how the countries stand.
-       *
-       * The board is small - at most one row a country - so it is sent whole
-       * every time, and with it the week it belongs to, when that week ends
-       * and how the week before it finished.
-       */
-      if (path === "/api/shared/nations" && request.method === "GET") {
-        if (!nations) {
-          response.writeHead(404, { "cache-control": "no-store" }).end();
-          return true;
-        }
-
-        const token = readToken(request);
-        const headers = { "content-type": "application/json", "cache-control": "no-store" };
-        headers["set-cookie"] = cookieFor(request, token ?? freshToken());
-
-        // Asking is being here: it is what the miner count on the board means.
-        nations.seen(token);
-        response.writeHead(200, headers)
-          .end(JSON.stringify({
-            mine: nations.mineOf(token), board: nations.board(),
-            ...nations.current(), last: nations.previous(), finds: nations.told(),
-          }));
-        return true;
-      }
-
-      /**
-       * This browser mines for this country from now on.
-       *
-       * Changing is allowed, and the score stays with the country it was
-       * earned for. Anything that is not a country code is refused and the
-       * answer gives back the choice that still stands.
-       */
-      if (path === "/api/shared/nations" && request.method === "POST") {
-        const token = readToken(request);
-
-        if (!nations || !token || !sameOrigin(request, "nations")) {
-          response.writeHead(403).end();
-          return true;
-        }
-
-        readBody(request).then((value) => {
-          const mine = nations.join(token, value?.code);
-
-          if (!mine) {
-            response.writeHead(400).end();
-            return;
-          }
-
-          response
-            .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-            .end(JSON.stringify({
-              mine, board: nations.board(),
-              ...nations.current(), last: nations.previous(), finds: nations.told(),
-            }));
         });
 
         return true;

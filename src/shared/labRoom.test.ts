@@ -94,19 +94,30 @@ it("asks again as a slot frees, rather than waiting out the round", async () => 
   vi.unstubAllGlobals();
 });
 
-it("says what a collection found and what somebody else had already taken", async () => {
+it("says what a collection found", async () => {
   const room = new LabRoom(() => {});
   vi.stubGlobal("fetch", vi.fn(async () => ({
     ok: true, status: 200,
     json: async () => reply({
       collected: [{ id: "17:0/2", grade: "rare", at: 4_000 }, { id: "x", grade: "mythic", at: 1 }],
-      denied: ["17:0/9", 7],
     }),
   })));
-  const answer = await room.collect({ all: true });
   // A grade that is not a grade is dropped, and so is an id that is not one.
-  expect(answer.collected).toEqual([{ id: "17:0/2", grade: "rare", at: 4_000 }]);
-  expect(answer.denied).toEqual(["17:0/9"]);
+  expect(await room.collect({ all: true })).toEqual([{ id: "17:0/2", grade: "rare", at: 4_000 }]);
+  room.stop();
+  vi.unstubAllGlobals();
+});
+
+it("says the lab is out of reach without emptying it", async () => {
+  const heard: { held: number; reachable: boolean }[] = [];
+  const room = new LabRoom((state, reachable) => heard.push({ held: state.held, reachable }));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => reply({ held: 3 }) })));
+  await (room as unknown as { poll: () => Promise<void> }).poll();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no"); }));
+  await (room as unknown as { poll: () => Promise<void> }).poll();
+  // The state that comes with the miss is the one last heard, not an empty lab.
+  expect(heard[0]).toEqual({ held: 3, reachable: true });
+  expect(heard.at(-1)).toEqual({ held: 3, reachable: false });
   room.stop();
   vi.unstubAllGlobals();
 });

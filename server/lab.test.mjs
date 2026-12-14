@@ -7,6 +7,7 @@ import { analysisMs, createLab, BASE_SLOTS, FIRST_MS, LAB_SLOT_TIERS, LAB_SPEED_
   MOST_HELD, MOST_SLOTS, PLAIN_MIN_MS, PLAIN_MOST_MS, PRIZE_ROCKS, QUICKEST,
   slotsOf, speedOf, wholeGrades } from "./lab.mjs";
 import { createJudge } from "./judge.mjs";
+import { EVENT_INTERVAL_MS } from "./rockGrade.mjs";
 import { CODE_ALPHABET, CODE_LENGTH, codeGroups } from "./explorerCode.mjs";
 import { rockSites, LAB_BASE_SLOTS as PAGE_BASE_SLOTS, LAB_SLOT_TIERS as PAGE_SLOT_TIERS,
   LAB_SPEED_TIERS as PAGE_SPEED_TIERS, PRIZE_ROCKS as PAGE_PRIZE } from "../src/shared/mining";
@@ -217,24 +218,23 @@ it("pays a tenth more for a prized sample once the rare row of the catalog is wh
   expect(lab.collect(TOKEN, { all: true }).paid).toBe(Math.round(PRIZE_ROCKS.rare * 1.1));
 });
 
-it("gives a prized sample up when the room says somebody else has it", () => {
+it("takes a pile's rock while its pile stands, and not one from another half hour", () => {
   start();
-  lab.deposit(TOKEN, [rare]);
-  clock += PLAIN_MOST_MS * 2;
-  // The room's answer: nobody is granted this one.
-  const got = lab.collect(TOKEN, { all: true }, () => []);
-  expect(got.denied).toEqual([rare]);
-  expect(got.collected).toEqual([]);
-  // Nothing paid and nothing written down, and the result is still gone:
-  // it is handed over once, and this was it.
-  expect(got.paid).toBe(0);
-  expect(got.record.collection).toEqual({});
-  expect(lab.collect(TOKEN, { all: true }).collected).toEqual([]);
+  const turn = Math.floor(clock / EVENT_INTERVAL_MS);
+  // A pile's rock is rare by its id alone, so an id from a pile that is not
+  // standing would be a rare rock anybody could write out by hand.
+  const standing = `e:${turn}/3`;
+  const before = `e:${turn - 1}/3`;
+  const ancient = `e:${turn - 2}/3`;
+  const ahead = `e:${turn + 1}/3`;
+  expect(lab.deposit(TOKEN, [standing, before, ancient, ahead]).taken)
+    .toEqual([standing, before]);
 });
 
 it("counts what a region has given as the sample is taken, and never for a pile", () => {
   start();
-  const taken = lab.deposit(TOKEN, ["17:0/1", "17:0/2", "17:1/0", "e:7/0"]);
+  const taken = lab.deposit(TOKEN, ["17:0/1", "17:0/2", "17:1/0",
+    `e:${Math.floor(clock / EVENT_INTERVAL_MS)}/0`]);
   expect(taken.taken).toHaveLength(4);
   expect(taken.record.regions).toEqual({ "17:0": 2, "17:1": 1 });
   // A full lab turns a rock away, and a rock it turned away earns nothing.

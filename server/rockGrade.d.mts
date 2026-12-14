@@ -2,6 +2,13 @@
 
 export const ROCK_KINDS: readonly string[];
 
+/** How long one pile of rare rocks stands, and how often the next drops. */
+export const EVENT_INTERVAL_MS: number;
+/** The seed of the pile standing at this moment. */
+export function eventSeedAt(now: number): number;
+/** When the pile of a seed goes, as a wall clock reading. */
+export function eventEndsAt(seed: number): number;
+
 /** Whether this is an id the Moon could have made at all. */
 export function isRockId(id: unknown): boolean;
 /** The seed of the pile an id belongs to, or null for an ordinary rock. */

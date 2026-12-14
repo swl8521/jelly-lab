@@ -29,9 +29,6 @@ export const PRIZED_BELOW = 0.0551;
 const LEGENDARY_BELOW = 0.0001;
 const HERO_BELOW = 0.0051;
 
-/** What one rock of each grade is worth on the ranking board. */
-export const SCORE_VALUE = { common: 0, rare: 1, hero: 5, legendary: 100 };
-
 /**
  * The judge, with its key.
  *
@@ -101,14 +98,8 @@ export function createJudge(options = {}) {
   return {
     gradeOf,
     rollOf,
-    /** Whether a rock is one the room shares: rare and above. */
+    /** Whether a rock is rare and above. */
     isPrized: id => gradeOf(id) !== "common",
-    /** What these rocks are worth to a country. */
-    worthOf(ids) {
-      let worth = 0;
-      for (const id of Array.isArray(ids) ? ids : []) worth += SCORE_VALUE[gradeOf(id)];
-      return worth;
-    },
     /** The catalog row a rock belongs to: `kind:grade`, or null for a bad id. */
     specimenOf(id) {
       const kind = kindOf(id);

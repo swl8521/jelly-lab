@@ -25,9 +25,9 @@ it("serves the shared routes directly from the dev server, without a backend pro
     expect(seen.clock).toBeTypeOf("number");
 
     // The dev server issues the same anonymous token as production.
-    const nations = await fetch(`${base}/api/shared/nations`);
-    expect(nations.status).toBe(200);
-    expect(nations.headers.get("set-cookie")).toContain("HttpOnly");
+    const lab = await fetch(`${base}/api/shared/lab`);
+    expect(lab.status).toBe(200);
+    expect(lab.headers.get("set-cookie")).toContain("HttpOnly");
 
     // Hatching a creature by hand is for the operator, and development
     // configures no token, so there is no way in.

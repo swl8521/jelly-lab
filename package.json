@@ -4,9 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/copy-flags.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/copy-flags.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
@@ -17,7 +15,6 @@
     "serve:dist": "node server/start.mjs"
   },
   "dependencies": {
-    "flag-icons": "^7.8.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"

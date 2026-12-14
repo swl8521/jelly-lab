@@ -134,9 +134,8 @@ export class MiningScene {
   private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
   private chipMesh: THREE.InstancedMesh;
 
-  /** What the room says: the piles standing, and the rare rocks already taken. */
+  /** The piles standing, as the clock has them. */
   private events: RockEvent[] = [];
-  private taken: ReadonlySet<string> = new Set();
   private getSave: () => MiningSave;
   private collect: (ids: string[]) => void;
   private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
@@ -226,11 +225,14 @@ export class MiningScene {
   }
 
   /**
-   * What the room has to say. A rock somebody else took is not drawn, and a
-   * pile stands where the room says it stands.
+   * Where the piles are standing.
+   *
+   * A rock somebody else has mined is still drawn: a rock belongs to the
+   * browser that mined it now, and the register of who took which was taken
+   * out with the country board (2026-12-14, 5단계).
    */
-  setRoom(events: RockEvent[], taken: ReadonlySet<string>) {
-    this.events = events; this.taken = taken;
+  setPiles(events: RockEvent[]) {
+    this.events = events;
     this.rebuild();
   }
 
@@ -324,7 +326,7 @@ export class MiningScene {
     const harvested = goneRocks(this.getSave(), Date.now());
     const standing = [...partition.within(key, 28).flatMap(rockSites), ...this.events.flatMap(event => event.sites)];
     this.sites = standing.filter(site =>
-      !harvested.has(site.id) && !this.taken.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
+      !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
     this.sites.forEach((site, index) => {

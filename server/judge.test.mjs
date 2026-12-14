@@ -2,9 +2,9 @@ import { expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createJudge, PRIZED_BELOW, SCORE_VALUE } from "./judge.mjs";
+import { createJudge, PRIZED_BELOW } from "./judge.mjs";
 import { kindOf } from "./rockGrade.mjs";
-import { rockSites, PRIZE_ROCKS, SCORE_VALUE as PAGE_SCORE } from "../src/shared/mining";
+import { rockSites, PRIZE_ROCKS } from "../src/shared/mining";
 import { bandCount, columnCount } from "../src/shared/sphereCells";
 
 const KEY = "a-key-for-the-tests-only-0123456789";
@@ -73,22 +73,14 @@ it("calls a pile rare throughout, and anything it cannot read common", () => {
   }
 });
 
-it("scores a claim the way the page says it will", () => {
-  expect(SCORE_VALUE).toEqual(PAGE_SCORE);
-  // The board and what the player is paid are different tables on purpose: a
-  // legendary rock is a hundred points to its country and 400 rocks to the
-  // player who took it.
-  expect(SCORE_VALUE.legendary).toBe(100);
+it("names the catalog row a rock belongs to", () => {
   expect(PRIZE_ROCKS.legendary).toBe(400);
   const ids = sample([17]);
   const rare = ids.find(id => judge.gradeOf(id) === "rare");
-  const plain = ids.find(id => judge.gradeOf(id) === "common");
-  expect(judge.worthOf([rare, plain])).toBe(SCORE_VALUE.rare);
-  expect(judge.worthOf(["e:12345/7"])).toBe(SCORE_VALUE.rare);
-  expect(judge.worthOf(["rock", null, 7])).toBe(0);
-  expect(judge.worthOf("rare")).toBe(0);
   // A catalog row is the kind and the grade together.
   expect(judge.specimenOf(rare)).toBe(`${kindOf(rare)}:rare`);
+  // Every rock of a pile is rare, whichever pile it is.
+  expect(judge.gradeOf("e:12345/7")).toBe("rare");
 });
 
 it("keeps its key in a file of its own, and finds the same Moon again", () => {

@@ -1,18 +1,15 @@
 import { RockCatalog } from "./RockCatalog";
 import { MoonMap } from "./MoonMap";
-import { CountryPicker } from "./CountryPicker";
-import { NationBoard } from "./NationBoard";
 import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
 import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rockCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
-  harvestMany, pruneHarvest, rockCycle, MINING_KEY, SCORE_VALUE, readMiningSave, kindOf,
+  harvestMany, pruneHarvest, rockCycle, MINING_KEY, readMiningSave, kindOf,
   applyRecord, overtaken, stand,
   type MiningSave
 } from "../shared/mining";
 
-import { MiningRoom } from "../shared/miningRoom";
 import { LabRoom, NO_LAB, type LabResult, type LabState } from "../shared/labRoom";
 import { AnalysisLab } from "./AnalysisLab";
 import { ExplorerCode } from "./ExplorerCode";
@@ -20,13 +17,11 @@ import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatu
 import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
-import { NationRoom, NATION_KEY, NO_NATIONS, rankOf, type NationState } from "../shared/nationRoom";
-import { countryName } from "../shared/countries";
 import { miningTexts } from "../shared/miningTexts";
 import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { SEED_CHAPTER_KEY } from "../shared/awakening";
-import { remainingText, type RockEvent } from "../shared/miningEvents";
+import { pileAt, pileSeedAt, remainingText, type RockEvent } from "../shared/miningEvents";
 import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
 import { MiningFeedback, readMiningVibration, writeMiningVibration } from "../audio/MiningFeedback";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
@@ -87,25 +82,13 @@ export default function MiningViewer() {
   const [piles, setPiles] = useState<RockEvent[]>([]);
   const [clock, setClock] = useState(() => Date.now());
   const [online, setOnline] = useState(true);
-  // Out of reach for long enough to be worth saying. Rare rocks are held back
-  // from the first miss either way - this is only about the notice, which a
-  // server restart or a moment without signal should not raise.
+  // Out of reach for long enough to be worth saying: a server restart or a
+  // moment without signal should not raise the notice.
   const [lost, setLost] = useState(false);
-  // When the last claim came back short, so the same notice can play twice.
-  const [missed, setMissed] = useState(0);
   // A legendary rock is one in twelve thousand: its own notice, its own sound.
   const [legendary, setLegendary] = useState<{ id: SpecimenId; at: number } | null>(null);
-  // The country board. `mine` is null until this browser says where it is from.
-  const [nations, setNations] = useState<NationState>(NO_NATIONS);
-  const [nationsOnline, setNationsOnline] = useState(true);
-  // Until the board has answered once, this browser is not asked anything:
-  // a build with no register would otherwise show a picker that leads nowhere.
-  const [nationsHeard, setNationsHeard] = useState(false);
-  const [board, setBoard] = useState(false);
-  // The picker: asked once by itself, and opened again by `국가 변경`.
-  const [picking, setPicking] = useState(false);
-  const [pickFailed, setPickFailed] = useState(false);
-  const nationRoom = useRef<NationRoom | null>(null);
+  /** The pile standing now, as the scene is holding it. */
+  const standing = useRef<RockEvent[]>([]);
   // What is living on the Moon, and which one is being read. The room is kept
   // in a ref as well as in state: the scene asks it for the server's clock on
   // every frame, and a frame is no place for a re-render.
@@ -206,14 +189,6 @@ export default function MiningViewer() {
     board.addEventListener("pointerdown", wake);
     document.addEventListener("visibilitychange", doze);
     let manager: MiningScene | undefined;
-    // Which country this browser mines for, and how the countries stand.
-    let remembered: string | null;
-    try { remembered = localStorage.getItem(NATION_KEY); } catch { remembered = null; }
-    const countries = new NationRoom((state, reachable) => {
-      setNations(state); setNationsOnline(reachable);
-      if (reachable) setNationsHeard(true);
-    }, remembered);
-    nationRoom.current = countries;
     // The creatures are the site's own crawler traffic, read as a world. The
     // page works out every position itself, so this only asks what is new.
     // Which creatures this page has been told of, so a birth is announced
@@ -241,23 +216,6 @@ export default function MiningViewer() {
       }
     });
     creatureRoom.current = living;
-    // A mined rock is no longer claimed as it is picked up: it is a sample,
-    // and the room is asked only once the analysis says it is worth asking
-    // about (`award` below).
-    const seen = new Set<number>();
-    const room = new MiningRoom((state, reachable) => {
-      setOnline(reachable);
-      // Back in reach: the notice goes at once, however long it had been up.
-      if (reachable) setLost(false);
-      if (!reachable) return;
-      setPiles(state.events);
-      manager?.setRoom(state.events, state.taken);
-      for (const pile of state.events) {
-        if (seen.has(pile.seed)) continue;
-        seen.add(pile.seed);
-        setEvent({ lat: pile.lat, lon: pile.lon, at: Date.now() });
-      }
-    });
     /**
      * The lab answers with the record, and the record is the original.
      *
@@ -272,7 +230,11 @@ export default function MiningViewer() {
      * before is a copy of a Moon that is not there - and a page that could
      * hand its numbers up could hand back the record that was just cleared.
      */
-    const lab = new LabRoom(state => {
+    const lab = new LabRoom((state, reachable) => {
+      setOnline(reachable);
+      // Back in reach: the notice goes at once, however long it had been up.
+      if (reachable) setLost(false);
+      if (!reachable) return;
       setLab(state); setLabOnline(true);
       const was = current.current;
       const next = applyRecord(was, state.record);
@@ -290,16 +252,12 @@ export default function MiningViewer() {
     /**
      * Says what the lab found. The paying happened on the server.
      *
-     * A prized rock is still the room's to give, and the collecting route is
-     * where it is asked for now - at the moment the analysis says it is
-     * prized, which is the first moment anybody could have asked. So what
-     * arrives here is already settled: what was found, and what somebody
-     * else had taken first.
+     * Everything the analysis finds is the finder's: the register of who
+     * took which rare rock went with the country board (2026-12-14, 5단계),
+     * so there is nothing here but what to say.
      */
-    const award = async ({ collected, denied }: { collected: readonly LabResult[]; denied: readonly string[] }) => {
-      if (collected.length === 0 && denied.length === 0) return;
-      if (denied.length > 0) setMissed(Date.now());
-      if (collected.some(result => result.grade !== "common")) void countries.refresh();
+    const award = (collected: readonly LabResult[]) => {
+      if (collected.length === 0) return;
       // Seventeen of these exist on the whole Moon, so finding one is not an
       // ordinary result: it gets its own notice and its own sound.
       const prize = collected.find(result => result.grade === "legendary");
@@ -311,8 +269,8 @@ export default function MiningViewer() {
       else if (collected.length > 0) effects.play();
     };
     collect.current = what => {
-      void lab.collect(what).then(answer => {
-        void award(answer);
+      void lab.collect(what).then(collected => {
+        award(collected);
         /**
          * The first hero sample is when a record is worth keeping.
          *
@@ -321,7 +279,7 @@ export default function MiningViewer() {
          * box, and legendary already has a notice of its own. By the time
          * one of these comes out of the lab there is something to lose.
          */
-        if (!lab.known.named && answer.collected.some(result => result.grade === "hero")) {
+        if (!lab.known.named && collected.some(result => result.grade === "hero")) {
           setCodeOpen(true);
         }
       });
@@ -355,11 +313,9 @@ export default function MiningViewer() {
           () => setError("relief"));
         scene.current = manager;
         manager.setCompass(compass.current);
-        manager.setRoom(room.known.events, room.known.taken);
+        manager.setPiles(standing.current);
         manager.setCreatures(living.known.creatures, () => living.now());
         manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
-        room.start();
-        countries.start();
         lab.start();
         living.start();
       } catch {
@@ -367,7 +323,7 @@ export default function MiningViewer() {
       }
     });
     return () => {
-      cancelAnimationFrame(start); room.stop(); countries.stop(); nationRoom.current = null;
+      cancelAnimationFrame(start);
       living.stop(); creatureRoom.current = null;
       lab.stop(); labRoom.current = null; collect.current = () => {};
       manager?.dispose(); scene.current = null;
@@ -378,19 +334,34 @@ export default function MiningViewer() {
     };
   }, []);
 
-  const askingCountry = picking || (nationsHeard && nationsOnline && nations.mine === null);
   useEffect(() => {
-    scene.current?.setBlocked(catalog || map !== null || board || askingCountry || met !== null);
-  }, [catalog, map, board, askingCountry, met]);
-  /** Says where this browser is from, and remembers it for the next cookie. */
-  const pickCountry = (code: string) => {
-    setPickFailed(false);
-    void nationRoom.current?.join(code).then(chosen => {
-      if (!chosen) { setPickFailed(true); return; }
-      try { localStorage.setItem(NATION_KEY, chosen); } catch { /* 저장이 안 되면 다음 접속에 다시 묻는다 */ }
-      setPicking(false);
-    });
-  };
+    scene.current?.setBlocked(catalog || map !== null || met !== null);
+  }, [catalog, map, met]);
+  /**
+   * The pile of the moment, worked out from the server's clock.
+   *
+   * Nobody is told where a pile is any more (2026-12-14, 5단계): the seed is
+   * the half hour itself, so every browser reads the same pile out of the
+   * same clock - the lab's, which is the server's, because two browsers'
+   * own clocks do not agree and the ground has to.
+   */
+  useEffect(() => {
+    let shown = 0;
+    const read = () => {
+      const now = labRoom.current?.now() ?? creatureRoom.current?.now() ?? Date.now();
+      const seed = pileSeedAt(now);
+      if (seed === shown) return;
+      shown = seed;
+      const pile = pileAt(now);
+      standing.current = [pile];
+      setPiles([pile]);
+      scene.current?.setPiles([pile]);
+      setEvent({ lat: pile.lat, lon: pile.lon, at: Date.now() });
+    };
+    read();
+    const timer = setInterval(read, 5_000);
+    return () => clearInterval(timer);
+  }, []);
   const toggleMap = () => {
     // Read here rather than while drawing: the map is a picture of the moment
     // it was opened, and the creature dots are worked out from this.
@@ -423,13 +394,12 @@ export default function MiningViewer() {
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-  // One tick a second, for the countdowns: a pile that is standing, an item
-  // that is running, and the week the ranking runs in while the board is open.
+  // One tick a second, for the pile's countdown.
   //
   // The dependency is the plain yes-or-no, not the save it is read from. With
   // the save in it the timer was thrown away and started again on every rock
   // picked up, so a player who kept mining never saw the second change.
-  const counting = piles.length > 0 || board;
+  const counting = piles.length > 0;
   useEffect(() => {
     if (!counting) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -462,11 +432,6 @@ export default function MiningViewer() {
     const timer = setTimeout(() => setHatched(null), 6000);
     return () => clearTimeout(timer);
   }, [hatched]);
-  useEffect(() => {
-    if (!missed) return;
-    const timer = setTimeout(() => setMissed(0), 4000);
-    return () => clearTimeout(timer);
-  }, [missed]);
   useEffect(() => {
     if (!labFull) return;
     const timer = setTimeout(() => setLabFull(0), 4000);
@@ -515,10 +480,6 @@ export default function MiningViewer() {
         <div className="mining-bags">
           <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
             <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
-          <button className="mining-bag" onClick={() => { setClock(Date.now()); setBoard(true); }}>{text.rankingButton}
-            <span>{nations.mine
-              ? text.rankBadge(countryName(nations.mine, lang), rankOf(nations.board, nations.mine))
-              : text.noCountry}</span></button>
           <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
             <span>{text.creature.count(creatures.creatures.length)}</span></button>
           <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
@@ -574,10 +535,6 @@ export default function MiningViewer() {
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
       <strong>{text.legendaryFound(`${rarityName("legendary", lang)} ${kindName(SPECIMENS.find(one => one.id === legendary.id)!.kind.id, lang)}`)}</strong>
-      <span>{text.legendaryScore(SCORE_VALUE.legendary)}</span>
-    </div>}
-    {missed > 0 && <div key={`missed-${missed}`} className="mining-missed" role="status">
-      {text.claimFailed}
     </div>}
     <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
     {save.lifetime < 20 && <div className="mining-help mining-help-mobile">
@@ -600,11 +557,6 @@ export default function MiningViewer() {
       <span>{text.creature.hatched(text.creature.names[hatched.kind])}</span>
       <strong>{coordsText(hatched.lat, hatched.lon)}</strong>
     </div>}
-    {board && <NationBoard nations={nations} online={nationsOnline} lang={lang} now={clock}
-      onChange={() => { setBoard(false); setPicking(true); }} onClose={() => setBoard(false)} />}
-    {askingCountry && <CountryPicker current={nations.mine} lang={lang} failed={pickFailed} onPick={pickCountry}
-      onLang={one => { setLang(one); writeLang(one); }}
-      onClose={nations.mine ? () => { setPicking(false); setPickFailed(false); } : undefined} />}
     {met !== null && <CreatureReading
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
       now={met.now} lang={lang} onClose={() => setMet(null)} />}
