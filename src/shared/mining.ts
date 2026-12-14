@@ -237,6 +237,22 @@ export function overtaken(raw: string | null, next: MiningSave): boolean {
   return !!found && Number(found[1]) > next.lifetime;
 }
 
+/**
+ * Whether a write should give way to the save already stored.
+ *
+ * Only this tab's own work gives way, and `mine` is what says so. **What the
+ * lab answers is not this tab's work**: it is the record itself, and the
+ * record is allowed to go down - the server wiped every record on
+ * 2026-12-14, and an explorer code points this browser at another record
+ * altogether. Both read as "fewer rocks than I had", and neither is a stale
+ * tab. Letting the record through the guard made the wipe invisible: the
+ * page handed its own larger copy back to itself for ever, because 8,615 is
+ * more than 0 (2026-12-14 사용자 보고, 배포본에서).
+ */
+export function givesWay(raw: string | null, next: MiningSave, mine: boolean): boolean {
+  return mine && overtaken(raw, next);
+}
+
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, collection: {},

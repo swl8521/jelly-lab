@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
   harvestMany, pruneHarvest, rockCycle, MINING_KEY, readMiningSave, kindOf,
-  applyRecord, overtaken, stand,
+  applyRecord, givesWay, stand,
   type MiningSave
 } from "../shared/mining";
 
@@ -61,8 +61,6 @@ export default function MiningViewer() {
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{
     relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3;
-    /** The server's clock as the map opened: the dots are that moment. */
-    now: number;
   } | null>(null);
   // What was found first, as specimen ids: the names are read at drawing time
   // so a switch of language renames what is already on screen.
@@ -150,13 +148,25 @@ export default function MiningViewer() {
   // The document says which language it is in, so a reader follows along.
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
-  function persist(next: MiningSave) {
+  /**
+   * Writes the save, unless another tab is further on.
+   *
+   * `mine` says whose numbers these are. This tab's own work must not
+   * overwrite a second tab that has mined more in the meantime, so a save
+   * with a smaller `lifetime` gives way to the stored one.
+   *
+   * **What the lab answers is not this tab's work** (`mine: false`): it is
+   * the record itself, and the record only ever goes down when the server
+   * says it has (a wipe, or an explorer code pointing this browser at
+   * another record). Running it through the guard made the wipe of
+   * 2026-12-14 invisible - the page kept handing its old, larger copy back
+   * to itself for ever, because 8,615 is more than 0.
+   */
+  function persist(next: MiningSave, mine = true) {
     if (next === current.current) return;
-    // Another tab may have mined while this one sat: its save is further on,
-    // and writing this one over it would undo that work. Take theirs instead.
     try {
       const stored = localStorage.getItem(MINING_KEY);
-      if (overtaken(stored, next)) {
+      if (givesWay(stored, next, mine)) {
         const latest = readMiningSave(stored);
         current.current = latest; setSave(latest); scene.current?.refresh();
         return;
@@ -237,7 +247,7 @@ export default function MiningViewer() {
       // grew by is what the analysis has just paid.
       const gain = next.lifetime - was.lifetime;
       const discovered = SPECIMENS.filter(specimen => !was.collection[specimen.id] && next.collection[specimen.id]);
-      persist(next);
+      persist(next, false);
       if (gain > 0) { setGainAmount(gain); setGained(value => value + 1); }
       // The names are read now, in the language the page is speaking.
       if (discovered.length > 0) setDiscovery(discovered.map(specimen => specimen.id));
@@ -331,13 +341,11 @@ export default function MiningViewer() {
     scene.current?.setBlocked(catalog || map !== null || met !== null);
   }, [catalog, map, met]);
   const toggleMap = () => {
-    // Read here rather than while drawing: the map is a picture of the moment
-    // it was opened, and the creature dots are worked out from this.
-    const now = creatureRoom.current?.now() ?? Date.now();
+    // Read here rather than while drawing: the map is a picture of the ground
+    // as it was when the map opened.
     setMap(open => open ? null : {
       relief: scene.current?.relief() ?? null,
       facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
-      now,
     });
   };
   const toggleLife = () => {
@@ -526,8 +534,6 @@ export default function MiningViewer() {
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
       onClose={() => setLife(null)} />}
     {map && <MoonMap regions={save.regions}
-      creatures={creatures.creatures} creatureNow={map.now}
-      onCreature={id => { setMet({ id, now: map.now }); setMap(null); }}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}

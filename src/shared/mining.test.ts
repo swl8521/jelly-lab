@@ -4,7 +4,7 @@ import { applyRecord, harvest, harvestMany, goneRocks, pruneHarvest,
   rockCycle, REGROW_MS, PRIZE_ROCKS,
   readMiningSave, rockSites,
   labSlots, labSpeed, LAB_BASE_SLOTS, LAB_SLOT_TIERS, LAB_SPEED_TIERS,
-  overtaken, setSlots, setSpeed, setPrize, stand, wholeGrade } from "./mining";
+  givesWay, overtaken, setSlots, setSpeed, setPrize, stand, wholeGrade } from "./mining";
 import { NO_RECORD } from "./labRoom";
 import { ROCK_KINDS } from "./rockCatalog";
 import { bandCount, columnCount } from "./sphereCells";
@@ -317,5 +317,15 @@ describe("a second tab writing over the first", () => {
     expect(overtaken("not json at all", atLifetime(0))).toBe(false);
     // Spending rocks lowers the balance but never the count ever mined.
     expect(overtaken(JSON.stringify({ rocks: 0, lifetime: 40 }), atLifetime(40))).toBe(false);
+  });
+
+  it("never holds the lab's answer back, however much this browser had", () => {
+    const stored = JSON.stringify(atLifetime(8_615));
+    // This tab's own work gives way to a tab that has mined more.
+    expect(givesWay(stored, atLifetime(40), true)).toBe(true);
+    // The record does not: the server wiped it, or a code pointed this
+    // browser at another record, and both read as "fewer than I had".
+    expect(givesWay(stored, atLifetime(0), false)).toBe(false);
+    expect(givesWay(stored, atLifetime(9_000), true)).toBe(false);
   });
 });

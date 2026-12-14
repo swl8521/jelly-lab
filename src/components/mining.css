@@ -79,7 +79,12 @@
 .mining-feedback button[aria-pressed="false"] { background: transparent; color: #94858d; }
 
 
-.mining-location { max-width: calc(100% - 24px); }
+/* The box is as wide as its one line, and no wider than the corner it sits
+   in. It used to be `calc(100% - 24px)`, which is **24px narrower than the
+   corner the box itself sizes** - so the place name ran out past the pill's
+   background. A name longer than the corner is cut short instead. */
+.mining-location { max-width: 100%; }
+.mining-location > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media(max-width: 650px) {
   .mining-location { pointer-events: none; }
 }

@@ -51,10 +51,8 @@ export interface MiningTexts {
    * and sleep.
    */
   creature: {
-    title: string;
     none: string;
     count(alive: number): string;
-    listPlace(coords: string): string;
     /** The notice when one is born, while it is still news. */
     hatched(name: string): string;
     born: string;
@@ -266,10 +264,8 @@ const KO: MiningTexts = {
   compassPoints: { north: "북", east: "동", south: "남", west: "서" },
 
   creature: {
-    title: "달 생명체",
     none: "아직 달에 생명체가 없어요. 인터넷 로봇이 이 사이트를 찾아오면 태어납니다.",
     count: alive => `${alive}마리`,
-    listPlace: coords => coords,
     hatched: name => `${name}이(가) 태어났어요`,
     born: "최초 발견",
     signal: "마지막 인터넷 접근",
@@ -494,10 +490,8 @@ const EN: MiningTexts = {
   compassPoints: { north: "N", east: "E", south: "S", west: "W" },
 
   creature: {
-    title: "Moon creatures",
     none: "Nothing is living on the Moon yet. A creature is born when an internet robot reads this site.",
     count: alive => `${alive} alive`,
-    listPlace: coords => coords,
     hatched: name => `${name} has been born`,
     born: "First found",
     signal: "Last reached from the internet",
