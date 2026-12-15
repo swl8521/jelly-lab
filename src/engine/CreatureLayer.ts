@@ -90,6 +90,7 @@ export class CreatureLayer {
    */
   private firstDrawn = new Map<string, number>();
   private halo = haloTexture();
+  private lift = 1;
   private shape = lump();
   private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
 
@@ -132,6 +133,18 @@ export class CreatureLayer {
    * from; `drawnAt` is this browser's own, for the bobbing and the spin -
    * nobody compares those between two screens.
    */
+  /**
+   * How much bigger than life the bodies are drawn, and how much further.
+   *
+   * One at walking height. From high up a creature is about a unit on a ball
+   * of 173.74, which is nothing at all, so the camera's height grows it (and
+   * widens what counts as in sight by the same amount) until it reads as a
+   * dot the way the map's dots do (2026-12-15 사용자 요청).
+   */
+  setLift(lift: number): void {
+    this.lift = Math.max(1, lift);
+  }
+
   draw(
     focus: THREE.Vector3,
     now: number,
@@ -145,14 +158,15 @@ export class CreatureLayer {
       const at = new THREE.Vector3(where.x, where.y, where.z);
       // Along the ground, in units: the angle between the two directions.
       const away = Math.acos(Math.min(1, Math.max(-1, at.dot(middle)))) * MOON_SPHERE_RADIUS;
-      if (away <= SIGHT) near.push({ one, at, away });
+      // Half the way round the ball is as far as sight can reach.
+      if (away <= Math.min(SIGHT * this.lift, MOON_SPHERE_RADIUS * Math.PI)) near.push({ one, at, away });
     }
     near.sort((first, second) => first.away - second.away);
 
     near.slice(0, POOL).forEach(({ one, at }, index) => {
       const body = this.bodies[index];
       const kind = botTypeOf(one.botType);
-      const size = sizeOf(one);
+      const size = sizeOf(one) * this.lift;
       const colour = new THREE.Color(CORE_COLOURS[kind]);
 
       // Being born: still rising out of the ground, and brighter for it.

@@ -18,6 +18,27 @@ import { type MoonStone } from "../shared/stones";
  * can walk around and look at - the camera, the drag, the compass, the place
  * names, and the creatures that came out of the site's own crawler traffic.
  */
+/**
+ * How far the camera may rise above the ground, in units.
+ *
+ * Far enough to hold the whole ball: with a 48° lens the Moon's 173.74 units
+ * fit from 427 units off its middle, which is 253 above the ground under the
+ * camera. 280 leaves a margin of sky round it (2026-12-15 사용자 요청 —
+ * "지도처럼 완전한 구 형태까지").
+ */
+const MOST_HEIGHT = 280;
+/**
+ * Above this height the fine patch is put away and only the shell is drawn.
+ *
+ * The patch is 56 units across and sits `SHELL_SINK` above the shell, so from
+ * high up it is a raised disc with a rim, and its fine detail is far below a
+ * screen pixel anyway. The shell is the whole ball at real heights, which is
+ * what the map shows - so above this the view **is** the map.
+ */
+const GLOBE_FROM = 120;
+/** The height a creature is drawn its own size at; above it, it grows. */
+const CLOSE_ENOUGH = 24;
+
 export class MiningScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1200);
@@ -77,7 +98,10 @@ export class MiningScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.enablePan = false;
-    this.controls.minDistance = 4; this.controls.maxDistance = 32;
+    this.controls.minDistance = 4; this.controls.maxDistance = MOST_HEIGHT;
+    // 4 to 280 is a wheel's turn either way, and the dolly is multiplicative,
+    // so a notch of the old speed would have made the climb eighty of them.
+    this.controls.zoomSpeed = 1.8;
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.mouseButtons = { LEFT: undefined, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: undefined, TWO: THREE.TOUCH.DOLLY_ROTATE };
@@ -319,6 +343,11 @@ export class MiningScene {
       this.controls.target.add(shift); this.camera.position.add(shift);
       const cameraRadius = this.ground.radiusAt(this.camera.position.x, this.camera.position.y, this.camera.position.z) + 0.8;
       if (this.camera.position.length() < cameraRadius) this.camera.position.setLength(cameraRadius);
+      // How high the camera stands: what is worth drawing follows from it.
+      const height = this.camera.position.distanceTo(this.controls.target);
+      const close = height < GLOBE_FROM;
+      this.ground.setDetail(close);
+      this.stones.group.visible = close;
       this.ground.draw(this.controls.target);
       const coords = latLonOf(focus.x, focus.y, focus.z);
       const coordsKey = `${coords.lat.toFixed(3)}:${coords.lon.toFixed(3)}`;
@@ -328,10 +357,16 @@ export class MiningScene {
       }
       this.turnCompass();
       if (this.creatureClock) {
+        // Grown with the height: a creature is about a unit across, which
+        // from 280 units up is nothing at all. Drawn this way it stays the
+        // size it is at walking height, as the map's dots do.
+        this.creatures.setLift(Math.max(1, height / CLOSE_ENOUGH));
         this.creatures.draw(focus, this.creatureClock(), performance.now(),
           (x, y, z) => this.ground.radiusAt(x, y, z));
       }
-      this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
+      // Not from up there: a stone is a tenth of a unit, and rebuilding the
+      // field for a drag that crosses continents is work nobody sees.
+      if (close) this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
       this.renderer.render(this.scene, this.camera);
     }
   };

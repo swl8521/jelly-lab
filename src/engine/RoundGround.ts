@@ -70,11 +70,29 @@ export class RoundGround {
   private heights: Heights | null = null;
   /** Which way the patch is centred, as a unit direction, or null before one. */
   private drawnAt: THREE.Vector3 | null = null;
+  /** Whether the fine patch and the names are being drawn at all. */
+  private detailed = true;
   private thrownAway = false;
 
   private nameFilter: (place: MoonPlace) => boolean = () => true;
   private priorityName: string | null = null;
   private extraNames: readonly MoonPlace[];
+
+  /**
+   * Draws the fine patch and the names, or puts them away.
+   *
+   * Off from high up, where the patch is a raised disc of detail nobody can
+   * see and rebuilding it for every drag across the ball is work for nothing
+   * (2026-12-15 사용자 요청). Switching it back on redraws the patch wherever
+   * the view has got to, because what it last held is somewhere else now.
+   */
+  setDetail(on: boolean): void {
+    if (on === this.detailed) return;
+    this.detailed = on;
+    this.ground.visible = on;
+    this.names.visible = on;
+    if (on) this.drawnAt = null;
+  }
 
   setNameFilter(filter: (place: MoonPlace) => boolean, priority: string | null = null): void {
     this.nameFilter = filter;
@@ -129,7 +147,7 @@ export class RoundGround {
    * a thing to do sixty times a second.
    */
   draw(at: { x: number; y: number; z: number }): void {
-    if (this.thrownAway) return;
+    if (this.thrownAway || !this.detailed) return;
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return;
 
     const to = new THREE.Vector3(at.x, at.y, at.z);
