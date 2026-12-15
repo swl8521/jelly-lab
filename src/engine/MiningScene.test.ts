@@ -1,175 +1,77 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiningScene } from "./MiningScene";
-import { readMiningSave } from "../shared/mining";
-import { CLICKS_PER_ROCK, MiningHealth } from "../shared/MiningHealth";
-import { towards } from "../world/moon";
-import { rockSites } from "../shared/mining";
-import * as THREE from "three";
 
-// Exercise input handlers without creating a WebGL renderer or a browser window.
-function input(start = 1000) {
-  vi.spyOn(performance, "now").mockReturnValue(start);
-  const save = readMiningSave(null);
+/**
+ * Exercises the input handlers without a WebGL renderer or a browser window.
+ *
+ * There is nothing to mine any more (2026-12-15), so what is left to get
+ * right is small: a tap on a creature opens its reading and starts no drag,
+ * and a tap on the ground starts one.
+ */
+function input() {
   const scene = Object.create(MiningScene.prototype) as {
-    blocked: boolean; press: unknown;
-    renderer: { domElement: { setPointerCapture: ReturnType<typeof vi.fn> } };
-    getSave: () => typeof save;
-    hit: ReturnType<typeof vi.fn>; damageAt: ReturnType<typeof vi.fn>;
-    damageSite: ReturnType<typeof vi.fn>; sites: { id: string }[];
-    auto: { site: { id: string } } | null;
+    blocked: boolean; press: { id: number; x: number; y: number } | null;
+    renderer: { domElement: { setPointerCapture: ReturnType<typeof vi.fn>; style: { cursor: string } } };
+    hitCreature: ReturnType<typeof vi.fn>;
+    creatureTap: ReturnType<typeof vi.fn>;
     down: (event: Partial<PointerEvent>) => void;
     up: (event: Partial<PointerEvent>) => void;
     cancel: () => void;
     move: (event: Partial<PointerEvent>) => void;
   };
-  Object.assign(scene, { blocked: false, press: null,
-    renderer: { domElement: { setPointerCapture: vi.fn() } },
-    getSave: () => save,
-    hit: vi.fn(() => ({ id: "0:0/0" })), damageAt: vi.fn(() => true),
-    damageSite: vi.fn(() => true), auto: null,
-    sites: [{ id: "0:0/0" }, { id: "0:0/1" }] });
-  return { scene, save, start };
+  Object.assign(scene, {
+    blocked: false, press: null,
+    renderer: { domElement: { setPointerCapture: vi.fn(), style: { cursor: "" } } },
+    hitCreature: vi.fn(() => null),
+    creatureTap: vi.fn(),
+  });
+  return scene;
 }
 const click = { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 60 };
-const damage = (scene: { damageAt: ReturnType<typeof vi.fn>; damageSite: ReturnType<typeof vi.fn> }) =>
-  [...scene.damageAt.mock.calls, ...scene.damageSite.mock.calls]
-    .reduce((sum, call) => sum + (call[call.length - 1] as number), 0);
 
-describe("mining input", () => {
-  it("takes a third of a rock per click, on release, and nothing while merely held", () => {
-    const { scene } = input();
+describe("moon input", () => {
+  it("starts a drag on the ground and lets go of it on release", () => {
+    const scene = input();
     scene.down(click);
-    expect(scene.damageAt).not.toHaveBeenCalled();
+    expect(scene.press).toEqual({ id: 1, x: 50, y: 60 });
+    expect(scene.renderer.domElement.setPointerCapture).toHaveBeenCalledWith(1);
     scene.up(click);
-    expect(scene.damageAt).toHaveBeenCalledTimes(1);
-    expect(scene.damageAt).toHaveBeenLastCalledWith(click.clientX, click.clientY, 1 / CLICKS_PER_ROCK);
-    for (let rest = 1; rest < CLICKS_PER_ROCK; rest++) { scene.down(click); scene.up(click); }
-    expect(scene.damageAt).toHaveBeenCalledTimes(CLICKS_PER_ROCK);
-    expect(damage(scene)).toBeCloseTo(1);
+    expect(scene.press).toBe(null);
   });
 
-  it("never counts a click that slides off the rock it started on", () => {
-    const { scene } = input();
+  it("opens a creature instead of dragging the ground under it", () => {
+    const scene = input();
+    scene.hitCreature.mockReturnValue("c1");
     scene.down(click);
-    scene.hit.mockReturnValue(null);
-    scene.up(click);
-    expect(scene.damageAt).not.toHaveBeenCalled();
+    expect(scene.creatureTap).toHaveBeenCalledWith("c1");
+    expect(scene.press).toBe(null);
+    expect(scene.renderer.domElement.setPointerCapture).not.toHaveBeenCalled();
   });
 
-  it("blocks collection under the inventory and cancels for rotation or a second finger", () => {
-    const { scene } = input();
-    scene.blocked = true; scene.down(click); scene.up(click);
-    expect(scene.damageAt).not.toHaveBeenCalled();
-    scene.blocked = false;
-    scene.down(click); scene.down({ ...click, button: 2 }); scene.up(click);
-    scene.down(click); scene.down({ ...click, isPrimary: false, pointerId: 2 }); scene.up(click);
-    expect(scene.damageAt).not.toHaveBeenCalled();
+  it("does nothing at all while a panel is open", () => {
+    const scene = input();
+    scene.blocked = true;
+    scene.down(click);
+    expect(scene.press).toBe(null);
+    expect(scene.creatureTap).not.toHaveBeenCalled();
+    expect(scene.hitCreature).not.toHaveBeenCalled();
   });
 
-  it("never turns an empty-ground camera drag into collection", () => {
-    const { scene } = input();
-    scene.hit.mockReturnValue(null);
-    scene.down(click); scene.up(click);
-    expect(scene.damageAt).not.toHaveBeenCalled();
-  });
-});
-
-// One rock is drained at a time, so one bar stands over the clicked rock.
-function bars() {
-  const save = readMiningSave(null);
-  const spread = 0.5 / 173.74; // Half a unit apart on the sphere.
-  const sites = Array.from({ length: 8 }, (_, index) => ({
-    id: `0:0/${index}`, direction: new THREE.Vector3(1, index * spread, 0).normalize(),
-    size: 1, turn: 0, specimen: { kind: "basalt", rarity: "common", id: "basalt:common" },
-  }));
-  const scene = Object.create(MiningScene.prototype) as {
-    hpShown: Map<string, { hp: number; shown: number; until: number }>;
-    hpBars: { group: THREE.Group; fill: THREE.Mesh;
-      paint: { back: THREE.MeshBasicMaterial; fill: THREE.MeshBasicMaterial } }[];
-    press: { held: boolean; anchor: { x: number; y: number; z: number } | null } | null;
-    damageAt: (x: number, y: number, amount: number) => boolean;
-    updateHP: (now: number) => void;
-  };
-  Object.assign(scene, {
-    sites, getSave: () => save, health: new MiningHealth(), hpShown: new Map(),
-    hpBars: Array.from({ length: 3 }, () => {
-      const group = new THREE.Group(); const fill = new THREE.Mesh();
-      const paint = { back: new THREE.MeshBasicMaterial(), fill: new THREE.MeshBasicMaterial() };
-      group.add(fill); return { group, fill, paint };
-    }),
-    camera: new THREE.PerspectiveCamera(), ground: { radiusAt: () => 100 },
-    lastFrame: 0, hit: () => sites[0], press: null,
-    // The chips need a mesh and a pool to fly in; the bars are what is under test.
-    chipAt: new Map<string, number>(), spray: () => {},
-  });
-  return { scene, sites };
-}
-
-describe("mining health bars", () => {
-  it("tracks a bar for the clicked rock, and for that rock alone", () => {
-    const scene = bars().scene;
-    expect(scene.damageAt(0, 0, 0.2)).toBe(true);
-    expect(scene.hpShown.size).toBe(1);
-    expect([...scene.hpShown.values()].map(shown => shown.hp)).toEqual([0.8]);
+  it("ignores a second finger and a right button", () => {
+    const scene = input();
+    scene.down(click);
+    scene.down({ ...click, pointerId: 2, isPrimary: false });
+    expect(scene.press).toBe(null);
+    scene.down({ ...click, button: 2 });
+    expect(scene.press).toBe(null);
   });
 
-  it("shows a bar for the tracked rock, then hides it once it expires", () => {
-    const scene = bars().scene;
-    scene.damageAt(0, 0, 0.2);
-    const until = [...scene.hpShown.values()][0].until;
-    scene.updateHP(performance.now() + 500);
-    const shown = scene.hpBars.filter(bar => bar.group.visible);
-    expect(shown).toHaveLength(1);
-    for (const bar of shown) {
-      expect(bar.fill.scale.x).toBeLessThan(1);
-      expect(bar.fill.scale.x).toBeGreaterThan(0.8);
-      expect(bar.group.position.length()).toBeCloseTo(101.1);
-    }
-    scene.updateHP(until + 1);
-    expect(scene.hpShown.size).toBe(0);
-    expect(scene.hpBars.some(bar => bar.group.visible)).toBe(false);
-  });
-});
-
-// A scene with two rocks standing, for the holes the lab turns away.
-function roomScene() {
-  const save = readMiningSave(null);
-  const specimen = { kind: "basalt" as const, rarity: "common" as const, id: "basalt:common" as const };
-  const sites = [
-    { id: "near", direction: towards(0, 0.5), size: 1, turn: 0, specimen },
-    { id: "far", direction: towards(0, 20), size: 1, turn: 0, specimen },
-  ];
-  const collect = vi.fn();
-  const manager = Object.create(MiningScene.prototype) as {
-    pops: unknown[];
-    settle: (ids: readonly string[]) => void;
-    sites: typeof sites;
-  };
-  Object.assign(manager, {
-    blocked: false, sites, getSave: () => save, collect, rebuild: vi.fn(),
-    controls: { target: new THREE.Vector3(towards(0, 0).x, towards(0, 0).y, towards(0, 0).z).multiplyScalar(100) },
-    health: new MiningHealth(), hpShown: new Map(), pops: [], scene: new THREE.Scene(),
-    mesh: new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial(), 1),
-    ground: { radiusAt: () => 100 },
-  });
-  return { manager, collect, sites };
-}
-
-// What the lab would not take stands in the ground again.
-describe("what the scene is told", () => {
-  it("draws the ground again for a rock the lab would not take", () => {
-    const { manager, collect } = roomScene();
-    const rebuild = vi.fn();
-    const standing = rockSites("17:0")[0];
-    Object.assign(manager, { rebuild, sites: [...manager.sites, standing] });
-    // The page has already taken the hole out of the save; all this does is
-    // put the rock back on screen. The scene no longer holds rare rocks
-    // back on its own - it cannot tell which they are (2026-12-14, 3단계).
-    manager.settle([standing.id]);
-    expect(rebuild).toHaveBeenCalledTimes(1);
-    // Nothing refused is nothing to redraw.
-    manager.settle([]);
-    expect(rebuild).toHaveBeenCalledTimes(1);
-    expect(collect).not.toHaveBeenCalled();
+  it("points the cursor at a creature it is hovering, and grabs otherwise", () => {
+    const scene = input();
+    scene.move(click);
+    expect(scene.renderer.domElement.style.cursor).toBe("grab");
+    scene.hitCreature.mockReturnValue("c1");
+    scene.move(click);
+    expect(scene.renderer.domElement.style.cursor).toBe("pointer");
   });
 });

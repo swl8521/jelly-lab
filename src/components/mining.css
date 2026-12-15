@@ -3,35 +3,17 @@
 .mining-canvas canvas { display: block; width: 100%; height: 100%; }
 .mining-panel-toggle { display: none; }
 .mining-panel { position: absolute; top: 24px; left: 24px; width: 278px; padding: 24px; border: 1px solid #fff9; border-radius: 24px; background: #fffaf4ed; box-shadow: 0 12px 48px #0002; backdrop-filter: blur(16px); max-height: calc(100dvh - 115px); overflow: auto; }
-.mining-eyebrow { font-size: 10px; letter-spacing: .2em; color: #927c87; margin: 0 0 12px; }
-.mining-panel h1 { font-size: 23px; margin: 0; letter-spacing: -.04em; }
 .mining-intro { font-size: 12px; color: #82777d; line-height: 1.8; margin: 12px 0 22px; }
-.mining-balance { display: flex; align-items: center; justify-content: space-between; }
-.mining-balance > span { font-size: 12px; }
-.mining-balance strong { font-size: 34px; font-weight: 600; letter-spacing: -.05em; }
-.mining-balance small { font-size: 12px; margin-left: 5px; font-weight: 400; }
-.mining-total { margin: 4px 0 22px; text-align: right; color: #95858d; font-size: 11px; }
-.mining-upgrade { border-top: 1px solid #e6dce0; padding-top: 20px; }
-.mining-upgrade h2 { font-size: 17px; margin: 7px 0; }
-.mining-upgrade p { font-size: 12px; line-height: 1.7; color: #82777d; }
 .mining-panel button { width: 100%; padding: 12px 8px; border: 1px solid #d9b8c5; border-radius: 12px; background: #a85173; color: white; font: inherit; font-size: 12px; cursor: pointer; }
 .mining-panel button:disabled { background: #e9e0e3; border-color: #e9e0e3; color: #9b8a93; cursor: default; }
 .mining-panel button:focus-visible { outline: 3px solid #cb8ba7; outline-offset: 3px; }
-.mining-upgrade > small { display: block; font-size: 10px; margin-top: 9px; color: #95858d; text-align: center; }
-/* The consumables: one button each, with what they cost and how they stand
-   written in the button itself. The grey rule of an upgrade stays, with room
-   on both sides of it, and the buttons tell the two apart as well: filled for
-   an upgrade, outlined for an item. */
-/* Three panels to open, one block: a 20px gap each turned the foot of the
+/* The panels to open, one block: a 20px gap each turned the foot of the
    panel into scrolling on a phone. */
 .mining-bags { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; }
 .mining-panel .mining-bag { background: transparent; color: #775765; border-color: #e5d9df; display: flex; justify-content: space-between; gap: 8px; }
 .mining-panel .mining-bag span { color: #9b8793; }
-/* The lab sits in the mining tab, because nothing is worth anything until
-   it has been through there. */
-.mining-panel .mining-bag.is-lab { width: 100%; margin-top: 12px; border-color: #c9748f; color: #a8546f; }
-/* The corner holds the place and any standing pile in one column, so a box
-   that grows a line pushes the next one along instead of sitting on it. */
+/* The corner holds the place in a column of its own, so a box that grows a
+   line pushes the next one along instead of sitting on it. */
 .mining-corner { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100% - 48px); }
 /* One line, always: the pill reads as a single strip of where you are, so the
    coordinates and the region are kept from wrapping onto a second row. */
@@ -62,10 +44,7 @@
 .mining-credit { position: absolute; bottom: 5px; right: 12px; margin: 0; color: #c4c1c3; font-size: 9px; pointer-events: none; }
 .mining-help-mobile { display: none; }
 .mining-message { position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%); border-radius: 12px; padding: 14px; color: white; background: #3d303c; max-width: 90%; }
-.mining-gain { position: absolute; top: 43%; left: 55%; pointer-events: none; color: #fff5e0; text-shadow: 0 2px 8px #000; font-size: 19px; animation: mining-gain .75s ease-out both; }
-@keyframes mining-gain { from { transform: translateY(10px); opacity: 1; } to { transform: translateY(-40px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .mining-gain { animation-duration: .01s; } }
-@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 86px; right: 12px; max-width: calc(100% - 24px); } .mining-compass-corner { right: 12px; bottom: 22px; } .mining-compass { width: 50px; height: 50px; font-size: 9px; } .mining-compass-needle { width: 22px; height: 22px; margin: -11px; } .mining-compass-north { transform: translate(0, -18px) rotate(var(--mining-heading, 0deg)); } .mining-compass-east { transform: rotate(90deg) translate(0, -18px) rotate(-90deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-south { transform: rotate(180deg) translate(0, -18px) rotate(-180deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-west { transform: rotate(270deg) translate(0, -18px) rotate(-270deg) rotate(var(--mining-heading, 0deg)); } .mining-location { gap: 7px; padding: 7px 11px; font-size: 10px; } .mining-location > span + span::before { margin-right: 7px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } .mining-balance strong { font-size: 28px; } }
+@media (max-width: 650px) { .mining-panel { top: 12px; left: 12px; width: 210px; padding: 16px; max-height: calc(100dvh - 130px); } .mining-panel h1 { font-size: 19px; } .mining-intro { display: none; } .mining-corner { top: auto; bottom: 86px; right: 12px; max-width: calc(100% - 24px); } .mining-compass-corner { right: 12px; bottom: 22px; } .mining-compass { width: 50px; height: 50px; font-size: 9px; } .mining-compass-needle { width: 22px; height: 22px; margin: -11px; } .mining-compass-north { transform: translate(0, -18px) rotate(var(--mining-heading, 0deg)); } .mining-compass-east { transform: rotate(90deg) translate(0, -18px) rotate(-90deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-south { transform: rotate(180deg) translate(0, -18px) rotate(-180deg) rotate(var(--mining-heading, 0deg)); } .mining-compass-west { transform: rotate(270deg) translate(0, -18px) rotate(-270deg) rotate(var(--mining-heading, 0deg)); } .mining-location { gap: 7px; padding: 7px 11px; font-size: 10px; } .mining-location > span + span::before { margin-right: 7px; } .mining-help { gap: 8px 12px; font-size: 10px; bottom: 110px; } }
 @media (max-width: 650px) {
   .mining-help-desktop { display: none; }
   .mining-help-mobile { display: flex; }
@@ -82,7 +61,6 @@
 .mining-feedback button { padding: 9px 4px; background: #f4e5ec; border-color: #e5d9df; color: #775765; font-size: 11px; }
 .mining-feedback button[aria-pressed="false"] { background: transparent; color: #94858d; }
 
-
 /* The box is as wide as its one line, and no wider than the corner it sits
    in. It used to be `calc(100% - 24px)`, which is **24px narrower than the
    corner the box itself sizes** - so the place name ran out past the pill's
@@ -93,8 +71,6 @@
   .mining-location { pointer-events: none; }
 }
 
-/* The shard balance sits under the material one, so it reads as the second purse. */
-
 /* The event notice sits in the middle of the view, where the eye already is. */
 .mining-event { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 28px; border: 1px solid #ac80e680; border-radius: 16px; background: #221d2ae6; color: #e9dcff; font-size: 13px; text-align: center; pointer-events: none; animation: mining-event 6s both; }
 .mining-event strong { font-size: 17px; color: #c9a7ff; letter-spacing: -.01em; }
@@ -104,15 +80,5 @@
 .mining-event.is-creature { top: 32%; border-color: #7fd8c080; background: #1b2a28e6; color: #d7f5ec; }
 .mining-event.is-creature strong { color: #8fe3cb; }
 
-/* A lab too full to take a rock is news, so it reads where the finds do. */
-.mining-legendary { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 85%; padding: 14px 26px; border: 1px solid #edc56a; border-radius: 16px; background: #2b222899; color: #f3dca2; text-align: center; pointer-events: none; animation: catalog-discovery 6s both; box-shadow: 0 0 36px #edc56a4d; }
-.mining-legendary strong { font-size: 15px; letter-spacing: -.02em; }
-.mining-legendary span { font-size: 11px; color: #e8cfa0c0; }
-.mining-missed { position: absolute; left: 50%; top: 28%; transform: translateX(-50%); max-width: 85%; padding: 10px 18px; border: 1px solid #ffffff20; border-radius: 14px; background: #2b2228e6; color: #f0d9d9; font-size: 12px; text-align: center; pointer-events: none; animation: catalog-discovery 4s both; }
-/* In the corner with the place and the piles: a notice that stands on its
-   own was laid over them whenever both were up. */
-.mining-offline { max-width: 260px; margin: 0; padding: 9px 16px; border-radius: 12px; background: #3a2b2be6; color: #f3d9d9; font-size: 11px; text-align: right; line-height: 1.6; pointer-events: none; }
-@media (max-width: 650px) { .mining-offline { max-width: 220px; font-size: 10px; padding: 8px 12px; } }
-/* A line at the top of the panel, down to the items it counts. */
 /* The flag standing in the region underfoot. */
 /* The panel has two faces: what rocks are spent on, and everything else. */

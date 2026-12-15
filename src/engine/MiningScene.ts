@@ -1,70 +1,26 @@
-import { APOLLO_DIRECTION, APOLLO_PLACE, regionName, miningStartPose } from "../shared/miningPlaces";
+import { APOLLO_DIRECTION, APOLLO_PLACE, miningStartPose } from "../shared/miningPlaces";
 import { latLonOf, towards } from "../world/moon";
-import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
-import { UNSEEN_COLOR, UNSEEN_SHAPE } from "../shared/rockCatalog";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
-import { groundHit } from "./walkTo";
 import { aimOrbitAxis } from "./orbitAxis";
 import { headingAt } from "./compass";
 import { CreatureLayer } from "./CreatureLayer";
 import { type Creature } from "../shared/creatures";
-import { spherePartition } from "../shared/partition";
-import { rockSites, goneRocks, type MiningSave } from "../shared/mining";
-import { makeLunarMineral, mineralAt } from "../objects/LunarMineral";
 
-/** The one colour every rock in the ground wears, and its dust with it. */
-const UNSEEN = new THREE.Color(UNSEEN_COLOR);
-
-/** A rock does not vanish: it bursts into this many chips. */
-const CHIPS_PER_ROCK = 7;
-/** How many fly off a rock that is only being chipped at, and how hard. */
-const CHIPS_PER_HIT = 2;
-const HIT_FORCE = 0.55;
 /**
- * The least time between two sprays off one rock.
+ * The Moon, and whatever is living on it.
  *
- * A held press damages a rock every frame, and a spray a frame would be a
- * fountain. This is slow enough to read as blows and fast enough that a hold
- * never looks still.
+ * There is nothing to mine here any more (2026-12-15 사용자 기획): no rocks in
+ * the ground, no health, no chips, no bars. What is left is a ball a person
+ * can walk around and look at - the camera, the drag, the compass, the place
+ * names, and the creatures that came out of the site's own crawler traffic.
  */
-const CHIP_GAP = 110;
-/** How many chips can be in the air at once, over every rock breaking. */
-const CHIP_POOL = 420;
-/** How long one chip lives, in milliseconds. */
-const CHIP_LIFE = 620;
-/** How hard a chip falls back, in units a second squared. */
-const CHIP_FALL = 9;
-
-/** A rounded strip: a rectangle with half-circle ends, drawn flat. */
-function pill(width: number, height: number) {
-  const round = height / 2;
-  const reach = Math.max(0.0001, width / 2 - round);
-  const shape = new THREE.Shape();
-  shape.absarc(reach, 0, round, -Math.PI / 2, Math.PI / 2, false);
-  shape.absarc(-reach, 0, round, Math.PI / 2, Math.PI * 1.5, false);
-  shape.closePath();
-  return new THREE.ShapeGeometry(shape, 10);
-}
-/**
- * How many health bars can be on screen at once.
- *
- * One rock is mined at a time (2026-12-14 사용자 기획), but a bar lingers a
- * moment after its rock goes, so a quick hand has two or three up.
- */
-const HP_BARS = 3;
-
-/** The bar's colour while the rock is whole, and as it gives way. */
-const HP_FULL = new THREE.Color(0xf2dcc0);
-const HP_LOW = new THREE.Color(0xef8f72);
-
 export class MiningScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1200);
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private ground = new RoundGround([APOLLO_PLACE]);
-  private nameSignature: string | null = null;
   /**
    * The Moon's creatures, and where to get the time they live by.
    *
@@ -79,68 +35,23 @@ export class MiningScene {
   private compass: HTMLElement | null = null;
   private compassAt = NaN;
   private controls: OrbitControls;
-  private mesh: THREE.InstancedMesh;
-  private shineTime = { value: 0 };
-  /**
-   * How much every rock glows on its own, pulse aside.
-   *
-   * The Moon has a night side and long shadows, and a rock lit only by the
-   * sun is a rock that disappears in them (2026-12-14 사용자 보고). A steady
-   * floor under the pulse keeps one readable in the dark without making it
-   * look like a prize - every rock wears the same one.
-   */
-  private shineFloor = { value: 0.22 };
-  private shine = new THREE.InstancedBufferAttribute(new Float32Array(8000 * 4), 4);
-  private sites: ReturnType<typeof rockSites> = [];
   private ray = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private frame = 0;
   private observer: ResizeObserver;
-  private anchor = new THREE.Vector3();
-  private lastLoaded = false;
   private lastCoords = "";
-  /** anchor: where a held press started, so it keeps to that patch of ground. */
-  private press: { id: number; x: number; y: number; mining: boolean; at: number; tickAt: number; held: boolean;
-    target: string | null; anchor: { x: number; y: number; z: number } | null } | null = null;
-  private health = new MiningHealth();
-  /** When each rock last threw chips, so a held press sprays at a steady rate. */
-  private chipAt = new Map<string, number>();
-  /**
-   * The bar over a rock being mined: two rounded strips, the lower one a
-   * shadow of the upper. Slim and translucent, because it sits on top of the
-   * ground and there can be nine of them at once - a solid black box with a
-   * beige block in it read as a toolbar, not as a rock giving way.
-   */
-  private hpShape = { back: pill(1.05, 0.1), fill: pill(0.93, 0.054) };
-  private hpPaint = { back: new THREE.MeshBasicMaterial({ color: 0x120f16, transparent: true, opacity: .42, depthTest: false }) };
-  private hpBars: { group: THREE.Group; back: THREE.Mesh; fill: THREE.Mesh;
-    paint: { back: THREE.MeshBasicMaterial; fill: THREE.MeshBasicMaterial } }[] = [];
-  /** One entry per rock damaged recently, so range mining shows every bar it drains. */
-  private hpShown = new Map<string, { site: ReturnType<typeof rockSites>[number]; hp: number; shown: number; until: number }>();
-  private lastFrame = 0;
+  /** The drag in hand: where it last was, so the ground follows the finger. */
+  private press: { id: number; x: number; y: number } | null = null;
   private blocked = false;
   private disposed = false;
-  /**
-   * The chips a broken rock throws.
-   *
-   * A rock used to rise whole and shrink, which read as a balloon rather than
-   * stone giving way. Now it bursts: a handful of pieces fly out, fall back
-   * under the ground's own normal, and shrink away. All of them live in one
-   * instanced mesh, because range mining can break twenty rocks at once.
-   */
-  private pops: { born: number; origin: THREE.Vector3; fly: THREE.Vector3; up: THREE.Vector3;
-    size: number; turn: THREE.Vector3; colour: THREE.Color }[] = [];
-  private chipShape = new THREE.IcosahedronGeometry(0.1, 0);
-  private chipMesh: THREE.InstancedMesh;
 
-  private getSave: () => MiningSave;
-  private collect: (ids: string[]) => void;
-  private report: (key: string, count: number, coords: { lat: number; lon: number }) => void;
+  private report: (coords: { lat: number; lon: number }) => void;
 
-  constructor(host: HTMLElement, getSave: () => MiningSave,
-    collect: (ids: string[]) => void, report: (key: string, count: number, coords: { lat: number; lon: number }) => void,
+  constructor(host: HTMLElement,
+    start: { lat: number; lon: number } | null,
+    report: (coords: { lat: number; lon: number }) => void,
     failed: () => void) {
-    this.getSave = getSave; this.collect = collect; this.report = report;
+    this.report = report;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
     this.up = this.up.bind(this); this.cancel = this.cancel.bind(this);
     this.scene.background = new THREE.Color(0x080a10);
@@ -156,54 +67,7 @@ export class MiningScene {
     this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.mouseButtons = { LEFT: undefined, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: undefined, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    // Where this browser was standing when it last closed the page, or the
-    // landing site for a save that has never said.
-    const stood = getSave().stood;
-    const start = stood ? towards(stood.lat, stood.lon) : APOLLO_DIRECTION;
-    const pose = miningStartPose(this.ground.radiusAt(start.x, start.y, start.z), start);
-    this.controls.target.copy(pose.target);
-    this.camera.up.copy(pose.up); this.camera.position.copy(pose.camera);
-    aimOrbitAxis(this.controls, pose.up); this.controls.update();
-    const sample = makeLunarMineral(mineralAt("", 0));
-    const rock = sample.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-    rock.geometry.translate(0, rock.position.y, 0);
-    this.mesh = new THREE.InstancedMesh(rock.geometry, rock.material, 8000);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    (this.mesh.material as THREE.MeshStandardMaterial).color.setHex(0xffffff);
-    rock.geometry.setAttribute("miningShine", this.shine);
-    rock.material.onBeforeCompile = shader => {
-      shader.uniforms.miningTime = this.shineTime;
-      shader.uniforms.miningFloor = this.shineFloor;
-      shader.vertexShader = shader.vertexShader.replace("#include <common>",
-        "#include <common>\nattribute vec4 miningShine;\nvarying vec4 vMiningShine;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvMiningShine = miningShine;");
-      shader.fragmentShader = shader.fragmentShader.replace("#include <common>",
-        "#include <common>\nuniform float miningTime;\nuniform float miningFloor;\nvarying vec4 vMiningShine;")
-        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-          float miningPulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(miningTime * 4.0));
-          totalEmissiveRadiance += vMiningShine.rgb * (vMiningShine.a * miningPulse + miningFloor);`);
-    };
-    rock.material.customProgramCacheKey = () => "mining-body-shine-v2";
-    this.scene.add(this.mesh);
-    this.chipMesh = new THREE.InstancedMesh(this.chipShape,
-      new THREE.MeshStandardMaterial({ roughness: 1 }), CHIP_POOL);
-    this.chipMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.chipMesh.frustumCulled = false;
-    this.chipMesh.count = 0;
-    this.scene.add(this.chipMesh);
-    for (let bar = 0; bar < HP_BARS; bar++) {
-      const group = new THREE.Group();
-      // A material each, so one bar can fade out while the others stay.
-      const paint = {
-        back: this.hpPaint.back.clone(),
-        fill: new THREE.MeshBasicMaterial({ color: 0xf0cfa8, transparent: true, depthTest: false }),
-      };
-      const back = new THREE.Mesh(this.hpShape.back, paint.back);
-      const fill = new THREE.Mesh(this.hpShape.fill, paint.fill);
-      back.renderOrder = 10; fill.renderOrder = 11; fill.position.z = 0.001;
-      group.add(back, fill); group.visible = false;
-      this.hpBars.push({ group, back, fill, paint }); this.scene.add(group);
-    }
+    this.standAt(start);
     const canvas = this.renderer.domElement;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", this.down);
@@ -218,19 +82,31 @@ export class MiningScene {
     });
     this.observer.observe(host);
     void this.ground.load().then(() => { if (!this.disposed && !this.ground.loaded) failed(); }).catch(() => { if (!this.disposed) failed(); });
-    this.rebuild(); this.animate();
+    this.tell(); this.animate();
   }
 
-  /** Draws the Moon again: the ground fills in as rocks grow back. */
-  refresh() { this.rebuild(); }
+  /**
+   * Stands the view on a place, looking north.
+   *
+   * Where a visit begins is the server's to say now, and the landing site is
+   * only what a page falls back on when nothing answered.
+   */
+  standAt(where: { lat: number; lon: number } | null) {
+    const spot = where ? towards(where.lat, where.lon) : APOLLO_DIRECTION;
+    const start = new THREE.Vector3(spot.x, spot.y, spot.z);
+    const pose = miningStartPose(this.ground.radiusAt(start.x, start.y, start.z), start);
+    this.controls.target.copy(pose.target);
+    this.camera.up.copy(pose.up); this.camera.position.copy(pose.camera);
+    aimOrbitAxis(this.controls, pose.up); this.controls.update();
+    this.press = null;
+    this.tell();
+  }
 
   /**
-   * Stands the view somewhere else on the ball: the jump a flag pays for.
+   * Stands the view somewhere else on the ball, keeping the lean and height.
    *
-   * The same turn the drag does, done in one step - the camera is swung
-   * around the Moon's middle so the height above the ground and the way the
-   * view is leaning are kept. Any press in hand is dropped: the rock that
-   * was under the finger is not here any more.
+   * The camera is swung around the Moon's middle rather than moved, so the
+   * ground arrives under it at the same distance and tilt as before.
    */
   goTo(where: { x: number; y: number; z: number }) {
     const next = new THREE.Vector3(where.x, where.y, where.z).normalize();
@@ -240,7 +116,7 @@ export class MiningScene {
     this.controls.target.copy(next).multiplyScalar(this.ground.radiusAt(next.x, next.y, next.z));
     this.camera.up.copy(next); aimOrbitAxis(this.controls, next); this.controls.update();
     this.press = null;
-    this.rebuild();
+    this.tell();
   }
 
   /**
@@ -291,74 +167,14 @@ export class MiningScene {
   /** Which way the view is pointing, as a unit direction: where the map says "you". */
   facing() { return this.controls.target.clone().normalize(); }
 
-  /**
-   * These rocks are standing after all: the lab would not take them.
-   *
-   * The hole has already been taken out of the save by the page, so all this
-   * has to do is draw the ground again.
-   */
-  settle(ids: readonly string[]) {
-    if (ids.length > 0) this.rebuild();
-  }
-
   setBlocked(blocked: boolean) { this.blocked = blocked; this.controls.enabled = !blocked; this.cancel(); }
 
-  private rebuild() {
-    const partition = spherePartition();
+  /** Says where the view is standing now, in latitude and longitude. */
+  private tell() {
     const focus = this.controls.target.clone().normalize();
-    this.anchor.copy(focus);
-    const key = partition.keyOf(focus);
-    const harvested = goneRocks(this.getSave(), Date.now());
-    // Every rock the scene draws comes out of the ground it stands on. The
-    // rare piles that used to be added here are gone (2026-12-14), and so is
-    // the register of who took which rock - a rock belongs to whoever mined
-    // it, so one somebody else has mined is still drawn.
-    const standing = partition.within(key, 28).flatMap(rockSites);
-    this.sites = standing.filter(site =>
-      !harvested.has(site.id) && new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z).distanceTo(focus) * 174 < 28).slice(0, 8000);
-    const dummy = new THREE.Object3D();
-    const up = new THREE.Vector3(0, 1, 0);
-    this.sites.forEach((site, index) => {
-      const d = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
-      dummy.position.copy(d).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) - 0.035);
-      dummy.quaternion.setFromUnitVectors(up, d);
-      // One shape and one colour for every rock in the ground: what it is
-      // belongs to the analysis, not to the look of it.
-      dummy.rotateY(site.turn); dummy.scale.set(UNSEEN_SHAPE[0], UNSEEN_SHAPE[1], UNSEEN_SHAPE[2]).multiplyScalar(site.size);
-      this.mesh.setColorAt(index, UNSEEN);
-      this.shine.setXYZW(index, UNSEEN.r, UNSEEN.g, UNSEEN.b, 0);
-      dummy.updateMatrix(); this.mesh.setMatrixAt(index, dummy.matrix);
-    });
-    this.shine.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.mesh.count = this.sites.length;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.computeBoundingSphere();
-    // The names this browser has opened by standing in them (2026-12-15).
-    const unlocked = this.getSave().named.map(regionName).sort();
-    const currentName = regionName(key);
-    const signature = `${currentName}|${unlocked.join("|")}`;
-    if (signature !== this.nameSignature) {
-      this.nameSignature = signature;
-      const visible = new Set(unlocked);
-      this.ground.setNameFilter(place => visible.has(place.name), visible.has(currentName) ? currentName : null);
-    }
-    this.report(key, this.sites.length, latLonOf(focus.x, focus.y, focus.z));
-  }
-
-  private hit(x: number, y: number) {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.set((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
-    this.ray.setFromCamera(this.pointer, this.camera);
-    const hit = this.ray.intersectObject(this.mesh)[0];
-    if (hit?.instanceId === undefined) return null;
-    const surface = groundHit(this.ray.ray.origin, this.ray.ray.direction,
-      (x, y, z) => this.ground.radiusAt(x, y, z));
-    if (surface && this.ray.ray.origin.distanceTo(new THREE.Vector3(surface.x, surface.y, surface.z)) + 0.7 < hit.distance) return null;
-    const site = this.sites[hit.instanceId];
-    const direction = new THREE.Vector3(site.direction.x, site.direction.y, site.direction.z);
-    // Only the near side of the Moon can be mined.
-    return this.camera.position.clone().sub(hit.point).dot(direction) > 0 ? site : null;
+    const coords = latLonOf(focus.x, focus.y, focus.z);
+    this.lastCoords = `${coords.lat.toFixed(3)}:${coords.lon.toFixed(3)}`;
+    this.report(coords);
   }
 
   /** Which creature is under this point on the screen, if any. */
@@ -373,200 +189,49 @@ export class MiningScene {
     return this.creatures.hit(this.ray);
   }
 
-  private damageAt(x: number, y: number, amount: number) {
-    const site = this.hit(x, y);
-    return site ? this.damageSite(site, amount) : false;
-  }
-
-  /**
-   * Drains one rock.
-   *
-   * One, always: the range upgrade is gone (2026-12-14 사용자 기획). A rock
-   * costs a slot in the analysis queue now, so taking twenty at a press
-   * would only fill the store - and the queue is what the game is about.
-   */
-  private damageSite(site: ReturnType<typeof rockSites>[number], amount: number) {
-    const targets = [site];
-    const now = performance.now();
-    const depleted: typeof targets = [];
-    for (const target of targets) {
-      const before = this.health.hp(target.id);
-      const hp = this.health.damage(target.id, amount);
-      if (hp === 0) depleted.push(target);
-      // Stone gives way with every blow, not only on the last one: a rock
-      // that survives throws a couple of pieces off (2026-12-13 사용자 요청).
-      else if (amount > 0) this.chipHit(target, now);
-      // Hold the empty bar only briefly; a partly mined rock keeps its bar up between clicks.
-      const shown = this.hpShown.get(target.id)?.shown ?? before;
-      this.hpShown.delete(target.id);
-      this.hpShown.set(target.id, { site: target, hp, shown, until: now + (hp === 0 ? 300 : 1800) });
-    }
-    if (!depleted.length) return true;
-    for (const target of depleted) this.popRock(target);
-    const ids = depleted.map(target => target.id);
-    for (const id of ids) this.chipAt.delete(id);
-    this.health.forget(ids);
-    this.collect(ids);
-    this.rebuild();
-    return true;
-  }
-
-  /** A small spray off a rock still standing, held back to a few a second. */
-  private chipHit(target: ReturnType<typeof rockSites>[number], now: number) {
-    if (now - (this.chipAt.get(target.id) ?? 0) < CHIP_GAP) return;
-    this.chipAt.set(target.id, now);
-    this.spray(target, CHIPS_PER_HIT, HIT_FORCE, true);
-  }
-
-  private popRock(target: ReturnType<typeof rockSites>[number]) {
-    this.spray(target, CHIPS_PER_ROCK, 1);
-  }
-
-  /**
-   * Throws pieces of a rock out, by count and by force.
-   *
-   * `face` puts them on the side of the rock the camera is on. A rock that
-   * breaks is gone, so its burst may come from the ground it stood on; one
-   * that is only being chipped is still standing there, and chips born at
-   * its foot came out behind it, hidden (2026-12-13 사용자 보고).
-   */
-  private spray(target: ReturnType<typeof rockSites>[number], count: number, force: number, face = false) {
-    // The chips are the rock's own dust, and the rock gives nothing away.
-    const colour = UNSEEN;
-    const up = new THREE.Vector3(target.direction.x, target.direction.y, target.direction.z).normalize();
-    const origin = up.clone().multiplyScalar(this.ground.radiusAt(up.x, up.y, up.z) + 0.1);
-    // Two directions along the ground to throw the pieces across.
-    const east = new THREE.Vector3(0, 1, 0).cross(up);
-    if (east.lengthSq() < 1e-6) east.set(1, 0, 0);
-    east.normalize();
-    const north = up.clone().cross(east).normalize();
-    // Along the ground, towards the camera: where the rock's near face is.
-    const near = this.camera.position.clone().sub(origin);
-    near.addScaledVector(up, -near.dot(up));
-    if (near.lengthSq() < 1e-6) near.copy(east); else near.normalize();
-    if (face) origin.addScaledVector(up, target.size * 0.5).addScaledVector(near, target.size * 0.55);
-    const born = performance.now();
-    if (this.pops.length + count > CHIP_POOL) this.pops.splice(0, count);
-    for (let chip = 0; chip < count; chip++) {
-      const round = (chip / count) * Math.PI * 2 + Math.random();
-      const out = (0.9 + Math.random() * 1.5) * force;
-      this.pops.push({
-        born, origin,
-        fly: up.clone().multiplyScalar((1.5 + Math.random() * 1.8) * force)
-          .addScaledVector(east, Math.cos(round) * out).addScaledVector(north, Math.sin(round) * out)
-          // Chips off the face come at the viewer, so they read as struck off.
-          .addScaledVector(near, face ? 1.1 * force : 0),
-        up,
-        size: target.size * (0.5 + Math.random() * 0.8) * (force < 1 ? 0.7 : 1),
-        turn: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(14),
-        // Pieces of the same rock, a shade apart so the burst is not one blob.
-        colour: colour.clone().multiplyScalar(0.8 + Math.random() * 0.4),
-      });
-    }
-  }
-
-  /** Flies every chip on, and drops the ones whose moment is over. */
-  private updateChips(now: number) {
-    this.pops = this.pops.filter(chip => now - chip.born < CHIP_LIFE);
-    const spot = new THREE.Object3D();
-    this.pops.forEach((chip, index) => {
-      const age = (now - chip.born) / 1000;
-      const life = (now - chip.born) / CHIP_LIFE;
-      spot.position.copy(chip.origin)
-        .addScaledVector(chip.fly, age)
-        .addScaledVector(chip.up, -0.5 * CHIP_FALL * age * age);
-      spot.rotation.set(chip.turn.x * age, chip.turn.y * age, chip.turn.z * age);
-      // Whole for most of its life, then gone in the last third.
-      spot.scale.setScalar(chip.size * Math.min(1, (1 - life) * 3));
-      spot.updateMatrix();
-      this.chipMesh.setMatrixAt(index, spot.matrix);
-      this.chipMesh.setColorAt(index, chip.colour);
-    });
-    this.chipMesh.count = this.pops.length;
-    this.chipMesh.instanceMatrix.needsUpdate = true;
-    if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true;
-  }
-
   private down(event: PointerEvent) {
     if (this.blocked) return;
     if (event.button !== 0) { this.cancel(); return; }
     if (!event.isPrimary) { this.cancel(); return; }
-    // A creature first: it floats above the ground, so a tap on one would
-    // otherwise go through it to whatever rock is behind.
+    // A creature first: it floats above the ground, so a tap on one must not
+    // start a drag under it.
     const met = this.hitCreature(event.clientX, event.clientY);
     if (met !== null) {
       this.creatureTap?.(met);
       this.press = null;
       return;
     }
-    const target = this.hit(event.clientX, event.clientY);
-    const now = performance.now();
-    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, mining: target !== null,
-      at: now, tickAt: now, held: false, target: target?.id ?? null, anchor: target?.direction ?? null };
+    this.press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
   private move(event: PointerEvent) {
     const press = this.press;
     if (this.blocked) return;
     if (!press) {
-      const over = this.hitCreature(event.clientX, event.clientY) !== null
-        || this.hit(event.clientX, event.clientY) !== null;
+      const over = this.hitCreature(event.clientX, event.clientY) !== null;
       this.renderer.domElement.style.cursor = over ? "pointer" : "grab";
       return;
     }
     if (press.id !== event.pointerId) return;
     const dx = event.clientX - press.x, dy = event.clientY - press.y;
-    if (!press.mining) {
-      const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
-      const screenUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
-      const old = this.controls.target.clone().normalize();
-      const motion = right.multiplyScalar(-dx).addScaledVector(screenUp, dy);
-      motion.addScaledVector(old, -motion.dot(old));
-      const scale = this.camera.position.distanceTo(this.controls.target) * 0.002;
-      const next = this.controls.target.clone().addScaledVector(motion, scale).normalize();
-      const rotation = new THREE.Quaternion().setFromUnitVectors(old, next);
-      this.camera.position.applyQuaternion(rotation);
-      this.controls.target.copy(next).multiplyScalar(this.ground.radiusAt(next.x, next.y, next.z));
-      this.camera.up.copy(next); aimOrbitAxis(this.controls, next); this.controls.update();
-    }
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const screenUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    const old = this.controls.target.clone().normalize();
+    const motion = right.multiplyScalar(-dx).addScaledVector(screenUp, dy);
+    motion.addScaledVector(old, -motion.dot(old));
+    const scale = this.camera.position.distanceTo(this.controls.target) * 0.002;
+    const next = this.controls.target.clone().addScaledVector(motion, scale).normalize();
+    const rotation = new THREE.Quaternion().setFromUnitVectors(old, next);
+    this.camera.position.applyQuaternion(rotation);
+    this.controls.target.copy(next).multiplyScalar(this.ground.radiusAt(next.x, next.y, next.z));
+    this.camera.up.copy(next); aimOrbitAxis(this.controls, next); this.controls.update();
     press.x = event.clientX; press.y = event.clientY;
   }
   private up(event: PointerEvent) {
-    const press = this.press;
-    if (press?.id !== event.pointerId) return;
-    // A rock is mined by clicking it, three times, and in no other way: the
-    // held press and the auto item are gone (2026-12-14 사용자 기획).
-    if (!this.blocked && press.mining && this.hit(event.clientX, event.clientY)?.id === press.target) {
-      this.damageAt(event.clientX, event.clientY, 1 / CLICKS_PER_ROCK);
-    }
+    if (this.press?.id !== event.pointerId) return;
     this.cancel();
   }
   private cancel() { this.press = null; }
-
-  private updateHP(now: number) {
-    const elapsed = Math.min(100, Math.max(0, now - this.lastFrame)); this.lastFrame = now;
-    for (const [id, shown] of this.hpShown) if (now >= shown.until) this.hpShown.delete(id);
-    // One bar per rock, newest first when more rocks were hit than the pool holds.
-    const live = [...this.hpShown.values()].slice(-this.hpBars.length);
-    live.forEach((shown, index) => {
-      shown.shown += (shown.hp - shown.shown) * (1 - Math.exp(-elapsed / 65));
-      const bar = this.hpBars[index];
-      bar.group.visible = true;
-      const left = Math.max(0.001, shown.shown);
-      bar.fill.scale.x = left;
-      bar.fill.position.x = -0.465 + 0.465 * left;
-      // Warm sand while the rock is whole, going to a hot rose as it gives way.
-      bar.paint.fill.color.copy(HP_FULL).lerp(HP_LOW, 1 - Math.min(1, left));
-      // The last third of a second is a fade, not a disappearance.
-      const going = Math.min(1, Math.max(0, (shown.until - now) / 320));
-      bar.paint.fill.opacity = going;
-      bar.paint.back.opacity = .42 * going;
-      const d = shown.site.direction;
-      bar.group.position.set(d.x, d.y, d.z).multiplyScalar(this.ground.radiusAt(d.x, d.y, d.z) + 1.1);
-      bar.group.quaternion.copy(this.camera.quaternion);
-    });
-    for (let rest = live.length; rest < this.hpBars.length; rest++) this.hpBars[rest].group.visible = false;
-  }
 
   /** Turns the dial to where north is now, when it has moved enough to see. */
   private turnCompass() {
@@ -592,23 +257,17 @@ export class MiningScene {
       const cameraRadius = this.ground.radiusAt(this.camera.position.x, this.camera.position.y, this.camera.position.z) + 0.8;
       if (this.camera.position.length() < cameraRadius) this.camera.position.setLength(cameraRadius);
       this.ground.draw(this.controls.target);
-      if (this.anchor.distanceTo(focus) * 174 > 3 || this.lastLoaded !== this.ground.loaded) {
-        this.lastLoaded = this.ground.loaded; this.rebuild();
-      }
       const coords = latLonOf(focus.x, focus.y, focus.z);
       const coordsKey = `${coords.lat.toFixed(3)}:${coords.lon.toFixed(3)}`;
       if (coordsKey !== this.lastCoords) {
         this.lastCoords = coordsKey;
-        this.report(spherePartition().keyOf(focus), this.sites.length, coords);
+        this.report(coords);
       }
       this.turnCompass();
       if (this.creatureClock) {
         this.creatures.draw(focus, this.creatureClock(), performance.now(),
           (x, y, z) => this.ground.radiusAt(x, y, z));
       }
-      this.updateChips(performance.now());
-      this.updateHP(performance.now());
-      this.shineTime.value = performance.now() / 1000;
       this.renderer.render(this.scene, this.camera);
     }
   };
@@ -620,12 +279,7 @@ export class MiningScene {
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
     this.creatures.dispose();
-    this.hpShape.back.dispose(); this.hpShape.fill.dispose();
-    this.hpPaint.back.dispose();
-    this.hpBars.forEach(bar => { bar.paint.back.dispose(); bar.paint.fill.dispose(); });
-    this.chipShape.dispose(); (this.chipMesh.material as THREE.Material).dispose(); this.chipMesh.dispose();
-    this.controls.dispose(); this.ground.dispose(); this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose();
+    this.controls.dispose(); this.ground.dispose();
     this.renderer.dispose(); canvas.remove();
   }
 }

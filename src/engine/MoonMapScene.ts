@@ -1,19 +1,22 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { globeShell } from "../objects/MoonGlobe";
-import { paintProgress } from "../shared/moonProgress";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import type { Heights } from "../world/moonHeight";
 
-/** How finely the map's ball is cut. The Moon holds 1,478 regions to show. */
+/** How finely the map's ball is cut. */
 const SEGMENTS = 192;
 /** Where the camera sits, as a multiple of the Moon's radius. */
 const BACK = 2.6;
 
 /**
- * The Moon as a small ball you can turn, coloured by how much of it you have
- * worked. The same relief and the same shell the ground is drawn from, so the
- * map is the place rather than a picture of it.
+ * The Moon as a small ball you can turn.
+ *
+ * The same relief and the same shell the ground is drawn from, so the map is
+ * the place rather than a picture of it. It wears the ground's own colours:
+ * the brightness that used to say how much of a region had been mined went
+ * with the mining (2026-12-15), and what the stones are doing will be drawn
+ * here later (로드맵 A절 2-라).
  */
 export class MoonMapScene {
   private scene = new THREE.Scene();
@@ -29,9 +32,7 @@ export class MoonMapScene {
   private frame = 0;
   private disposed = false;
 
-  constructor(
-    host: HTMLElement, relief: Heights | null, regions: Record<string, number>, facing: THREE.Vector3,
-  ) {
+  constructor(host: HTMLElement, relief: Heights | null, facing: THREE.Vector3) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
@@ -44,7 +45,7 @@ export class MoonMapScene {
     const geometry = new THREE.BufferGeometry();
     geometry.setIndex(new THREE.BufferAttribute(shell.indices, 1));
     geometry.setAttribute("position", new THREE.BufferAttribute(shell.positions, 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(paintProgress(shell, regions), 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(shell.colours, 3));
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     this.globe = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
