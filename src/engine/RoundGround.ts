@@ -46,15 +46,18 @@ const PATCH_SLACK = 6;
  *
  * 192 was a backdrop's number, from when the shell was never looked at: at
  * 1.875° a sample is 5.7 units - 57 km - and the ground past the patch was a
- * blur (2026-12-15 사용자 지적). 384 halves that to 2.9 units, and it is
- * built once as the heights land, not while anybody is walking.
+ * blur (2026-12-15 사용자 지적). Now that the camera climbs until the whole
+ * ball is on the screen, the shell **is** the picture, so it is cut four
+ * times finer: 0.469°, 1.4 units, 14 km. 296,000 corners, built once as the
+ * heights land and never again - the patch is what is rebuilt while somebody
+ * is walking, and it is untouched.
  *
  * The ceiling is the asset, which is sampled every 0.5 units: matching it
- * would take 2,184 columns and 2.4 million corners, which is not a backdrop
- * any more. The fine patch is what carries detail underfoot - it samples at
- * a quarter of a unit, finer than the grid it reads.
+ * would take 2,184 columns and 2.4 million corners. The fine patch is what
+ * carries detail underfoot - it samples at a quarter of a unit, finer than
+ * the grid it reads.
  */
-const SHELL_SEGMENTS = 384;
+const SHELL_SEGMENTS = 768;
 /** How far over the ground a name floats, in units. */
 const NAME_CLEARANCE = 0.125;
 const NAME_COLOUR = "#1a1d22";
