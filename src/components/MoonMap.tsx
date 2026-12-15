@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
@@ -46,29 +46,60 @@ export function MoonMap({ relief, facing, lang,
   }, []);
 
   /**
-   * Where each creature stands, worked out once as the map opens.
+   * The globe itself, and the newest dots to put on it.
    *
-   * A still picture of a moment, which is what a map is: the dots are not
-   * redrawn while it is open.
+   * **The dots change; the globe does not.** The room answers every few
+   * seconds with fresh arrays, and those arrays used to be the building
+   * effect's own dependencies: the globe was thrown away and built again at
+   * every poll, which took the rotation back to where it started and blinked
+   * while it did (2026-12-15 사용자 발견). Now a poll only moves the dots, so
+   * a creature born while the map is open still shows up and the ball stays
+   * where it was turned to.
+   *
+   * `opened` is when the map was opened, by this browser's own clock: the
+   * server said where everything was at `creatureNow`, and the creatures have
+   * been walking since.
    */
-  const standing = useMemo(() => creatures
-    .map(one => ({ at: creatureAt(one, creatureNow), colour: CORE_COLOURS[botTypeOf(one.botType)] })),
-  [creatures, creatureNow]);
+  const globe = useRef<MoonMapScene | null>(null);
+  const shown = useRef({ creatures, stones });
+  const opened = useRef(0);
+
+  /** Puts what the room last said on the ball, if there is a ball yet. */
+  const paint = () => {
+    const scene = globe.current;
+    if (!scene) return;
+    const at = creatureNow + (performance.now() - opened.current);
+    scene.setCreatures(shown.current.creatures.map(one => ({
+      at: creatureAt(one, at), colour: CORE_COLOURS[botTypeOf(one.botType)],
+    })));
+    scene.setStones(shown.current.stones);
+  };
 
   useEffect(() => {
     if (!host.current) return;
-    let scene: MoonMapScene | undefined;
+    opened.current = performance.now();
     // Built on the next frame, once the panel has a size to fill.
     const start = requestAnimationFrame(() => {
       try {
-        scene = new MoonMapScene(host.current!, relief, facing);
-        scene.setCreatures(standing);
-        scene.setStones(stones);
+        globe.current = new MoonMapScene(host.current!, relief, facing);
+        paint();
       }
       catch { setFailed(true); }
     });
-    return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [relief, facing, standing, stones]);
+    return () => {
+      cancelAnimationFrame(start);
+      globe.current?.dispose();
+      globe.current = null;
+    };
+    // `paint` is this render's, and it only reads refs and the frozen clock.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relief, facing]);
+
+  useEffect(() => {
+    shown.current = { creatures, stones };
+    paint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatures, stones, creatureNow]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section ref={sheet} className="mineral-inventory moon-map drag-scroll" role="dialog" aria-modal="true" aria-labelledby="map-title"
