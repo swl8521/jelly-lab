@@ -1,3 +1,4 @@
+import { botTypeOf, numberOf } from "./creatures";
 import type { Lang } from "./language";
 
 /**
@@ -25,8 +26,6 @@ export interface MiningTexts {
   locating: string;
   /** How many stones have ever been placed, in the panel's last line. */
   stonesPlaced(count: number): string;
-  /** The stone at this visit's feet, by its own name. */
-  stoneHere(name: string): string;
   /** The compass, and the four points written on its dial. */
   compass: string;
   compassPoints: { north: string; east: string; south: string; west: string };
@@ -63,6 +62,8 @@ export interface MiningTexts {
     watch: string;
     ago(millis: number): string;
     names: Record<string, string>;
+    /** A kind's name with the creature's own number after it. */
+    numbered(name: string, number: number): string;
     crawlers: Record<string, string>;
     about: Record<string, string>;
   };
@@ -128,7 +129,6 @@ const KO: MiningTexts = {
 
   locating: "위치 확인 중",
   stonesPlaced: count => `지금까지 ${ko(count)}개의 돌멩이가 놓였어요`,
-  stoneHere: name => `발밑에 ${name}`,
   compass: "나침반 — 위쪽이 보고 있는 방향",
   compassPoints: { north: "북", east: "동", south: "남", west: "서" },
 
@@ -157,6 +157,7 @@ const KO: MiningTexts = {
       if (seconds < 86400) return `${Math.floor(seconds / 3600)}시간 전`;
       return `${Math.floor(seconds / 86400)}일 전`;
     },
+    numbered: (name, number) => `${name} ${ko(number)}호`,
     names: {
       googlebot: "구글의 정찰자",
       bingbot: "빙의 기록자",
@@ -227,7 +228,6 @@ const EN: MiningTexts = {
 
   locating: "Finding you…",
   stonesPlaced: count => `${en(count)} stones have been placed so far`,
-  stoneHere: name => `${name} at your feet`,
   compass: "Compass — up the screen is the way you face",
   compassPoints: { north: "N", east: "E", south: "S", west: "W" },
 
@@ -263,6 +263,7 @@ const EN: MiningTexts = {
       const days = Math.floor(seconds / 86400);
       return `${days} day${days === 1 ? "" : "s"} ago`;
     },
+    numbered: (name, number) => `${name} #${en(number)}`,
     names: {
       googlebot: "Google's scout",
       bingbot: "Bing's recorder",
@@ -318,6 +319,19 @@ const EN: MiningTexts = {
   mapFailed: "The map could not be drawn. Check your browser's hardware acceleration.",
   mapRelief: "The terrain is still loading, so the ball looks smooth.",
 };
+
+/**
+ * What one creature is called: its kind, and the number it was born with.
+ *
+ * Every page that names one goes through here, so the four unidentified
+ * robots read as four creatures wherever they are written (2026-12-15 사용자
+ * 지적). A server too old to give a number leaves the kind alone.
+ */
+export function creatureName(text: MiningTexts, botType: string, id: string): string {
+  const name = text.creature.names[botTypeOf(botType)];
+  const number = numberOf(id);
+  return number === null ? name : text.creature.numbered(name, number);
+}
 
 /** What the page says, in the language it is speaking. */
 export function miningTexts(lang: Lang): MiningTexts {

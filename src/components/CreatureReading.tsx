@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { botTypeOf, type Creature } from "../shared/creatures";
-import { miningTexts } from "../shared/miningTexts";
+import { creatureName, miningTexts } from "../shared/miningTexts";
 import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
 import "./creature.css";
@@ -29,7 +29,8 @@ export function CreatureReading({ one, now, lang, onClose }: {
   onClose: () => void;
 }) {
   const close = useRef<HTMLButtonElement>(null);
-  const text = miningTexts(lang).creature;
+  const all = miningTexts(lang);
+  const text = all.creature;
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -55,7 +56,7 @@ export function CreatureReading({ one, now, lang, onClose }: {
       <header>
         <div>
           <p className="creature-eyebrow">{text.crawlers[kind]} · {proof}</p>
-          <h2 id="creature-name">{text.names[kind]}</h2>
+          <h2 id="creature-name">{creatureName(all, one.botType, one.id)}</h2>
         </div>
         <button ref={close} onClick={onClose} aria-label={text.close}><CloseIcon /></button>
       </header>

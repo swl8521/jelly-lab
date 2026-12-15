@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf,
-  justBorn, legAt, risenBy, sizeOf, slerp, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
+  justBorn, legAt, numberOf, risenBy, sizeOf, slerp, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
   type Creature, type Leg,
 } from "./creatures";
 import {
@@ -297,5 +297,22 @@ describe("what the room says", () => {
     // A whole reply is the Moon as it stands, so what it leaves out is gone.
     const again = applyCreatures(left, reply({ clock: 20 })!);
     expect(again.creatures.map(one => one.id)).toEqual(["c1"]);
+  });
+});
+
+/**
+ * Four robots that would not say who they are are all `정체불명의 생명체`,
+ * so the number they were born with is what tells them apart (2026-12-15
+ * 사용자 지적).
+ */
+describe("the number a creature is known by", () => {
+  it("reads the order it was born in out of its id", () => {
+    expect(numberOf("c1")).toBe(1);
+    expect(numberOf("c42")).toBe(42);
+  });
+
+  it("has none for an id that carries none", () => {
+    expect(numberOf("c")).toBe(null);
+    expect(numberOf("")).toBe(null);
   });
 });

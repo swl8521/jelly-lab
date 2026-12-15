@@ -80,6 +80,21 @@ export interface Creature {
  * missed it), that a visit took it up a level, and that a visit woke it.
  * The server notes those three as they happen and the board reads them.
  */
+/**
+ * The number a creature is known by: the order it was born in.
+ *
+ * The server hands out `c1`, `c2`, `c3` as they stand up, so the number is
+ * already unique and already in birth order - there is nothing to invent.
+ * Four robots that would not say who they are are all called `정체불명의
+ * 생명체`, and a list of four lines with one name on them tells a person
+ * nothing (2026-12-15 사용자 지적). Null for an id that holds no number,
+ * which is only ever a server older than this one.
+ */
+export function numberOf(id: string): number | null {
+  const digits = /(\d+)$/.exec(id);
+  return digits ? Number(digits[1]) : null;
+}
+
 export interface CreatureEvent {
   id: string;
   botType: string;

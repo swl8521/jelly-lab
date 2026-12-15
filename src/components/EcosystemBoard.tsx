@@ -6,7 +6,7 @@ import {
   type BotType, type Creature, type CreatureEvent, type CreatureTotals,
 } from "../shared/creatures";
 import type { CreatureKinds } from "../shared/creatureRoom";
-import { miningTexts } from "../shared/miningTexts";
+import { creatureName, miningTexts } from "../shared/miningTexts";
 import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
 import "./inventory.css";
@@ -80,7 +80,7 @@ export function EcosystemBoard({
 
   /** What one line of the history says. */
   const happening = (one: CreatureEvent) => {
-    const name = text.creature.names[botTypeOf(one.botType)];
+    const name = creatureName(text, one.botType, one.id);
     if (one.what === "born") return text.ecosystem.born(name);
     if (one.what === "grew") return text.ecosystem.grew(name, one.level);
     // A `took` from a server that did not say which stone is still a `took`.
@@ -119,7 +119,7 @@ export function EcosystemBoard({
             {creatures.map(one => <li key={one.id}>
               <span className="ecosystem-name">
                 <span className="ecosystem-dot" style={{ background: colourOf(botTypeOf(one.botType)) }} />
-                {text.creature.names[botTypeOf(one.botType)]}
+                {creatureName(text, one.botType, one.id)}
               </span>
               <span className="ecosystem-when">
                 <small>{text.ecosystem.nearLine(one.level, one.stones ?? 0)}</small>

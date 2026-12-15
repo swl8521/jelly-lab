@@ -3,14 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
-import { botTypeOf, justBorn, type BotType } from "../shared/creatures";
+import { justBorn } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
-import { miningTexts } from "../shared/miningTexts";
+import { creatureName, miningTexts } from "../shared/miningTexts";
 import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
-import { stoneName } from "../shared/stones";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
 import "./mining.css";
@@ -80,7 +79,9 @@ export default function MiningViewer() {
    * one happens out of sight. The notice is what makes it an event rather
    * than a creature that was quietly always there.
    */
-  const [hatched, setHatched] = useState<{ kind: BotType; at: number } | null>(null);
+  // Which one was born, not what it is called: the name is the language's,
+  // and the language can change while the notice is up.
+  const [hatched, setHatched] = useState<{ botType: string; id: string; at: number } | null>(null);
   /**
    * The creature the camera is riding, if any.
    *
@@ -124,7 +125,7 @@ export default function MiningViewer() {
         if (known.has(one.id)) continue;
         known.add(one.id);
         if (!justBorn(one, at)) continue;
-        setHatched({ kind: botTypeOf(one.botType), at: Date.now() });
+        setHatched({ botType: one.botType, id: one.id, at: Date.now() });
       }
     });
     creatureRoom.current = living;
@@ -243,10 +244,11 @@ export default function MiningViewer() {
       {stones.placed > 0 && <p className="mining-placed">{text.stonesPlaced(stones.placed)}</p>}
     </section>
     <div className="mining-corner">
+      {/* The place, and nothing beside it (2026-12-15 사용자 지시): what is
+          at this visit's feet was written here too, and two readings in one
+          corner read as one sentence that is not one. */}
       <div className="mining-location">
         <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
-        {stones.here && stones.here.stone !== null
-          && <span>{text.stoneHere(stoneName(stones.here.stone))}</span>}
       </div>
     </div>
     {/* The compass stands in the bottom-right corner on its own (2026-12-15
@@ -281,12 +283,12 @@ export default function MiningViewer() {
       error === "relief" ? text.reliefError : text.sceneError
     }</p>}
     {hatched && <div key={`born-${hatched.at}`} className="mining-event is-creature" role="status">
-      <span>{text.creature.hatched(text.creature.names[hatched.kind])}</span>
+      <span>{text.creature.hatched(creatureName(text, hatched.botType, hatched.id))}</span>
     </div>}
     {followed !== null && <p className="mining-following" role="status">
-      {text.following(text.creature.names[botTypeOf(
-        creatures.creatures.find(one => one.id === followed)?.botType ?? "other",
-      )])}
+      {text.following(creatureName(text,
+        creatures.creatures.find(one => one.id === followed)?.botType ?? "other", followed,
+      ))}
     </p>}
     {met !== null && <CreatureReading
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
