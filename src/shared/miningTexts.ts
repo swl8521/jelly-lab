@@ -78,12 +78,8 @@ export interface MiningTexts {
     open: string;
     /** How many are alive in all. */
     alive: string;
-    /** How many of them this page has been sent: the nearest ones. */
-    nearby: string;
     requests: string;
-    kinds: string;
-    kindLine(now: number, ever: number): string;
-    /** The heading over the list of the creatures near enough to watch. */
+    /** The heading over the list of the creatures, one line each. */
     near: string;
     /** What one of those lines says about one creature. */
     nearLine(level: number, stones: number): string;
@@ -191,11 +187,8 @@ const KO: MiningTexts = {
     close: "닫기",
     open: "생태계",
     alive: "살아 있는 생명체",
-    nearby: "가까이 있는 수",
     requests: "누적 요청",
-    kinds: "종류별",
-    kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
-    near: "가까이 있는 생명체",
+    near: "생성된 생명체",
     nearLine: (level, stones) => `Lv.${level} · 주운 돌멩이 ${ko(stones)}개`,
     history: "최근에 일어난 일",
     historyNone: "아직 기록할 일이 없어요. 로봇이 찾아오면 여기에 남습니다.",
@@ -306,11 +299,8 @@ const EN: MiningTexts = {
     close: "Close",
     open: "Ecosystem",
     alive: "Living now",
-    nearby: "Nearest to you",
     requests: "Requests in all",
-    kinds: "By kind",
-    kindLine: (now, ever) => `${now} now · ${ever} in all`,
-    near: "Nearest creatures",
+    near: "The creatures",
     nearLine: (level, stones) => `Lv.${level} · ${en(stones)} stones`,
     history: "What has happened lately",
     historyNone: "Nothing has happened yet. It will show here when a robot calls.",
