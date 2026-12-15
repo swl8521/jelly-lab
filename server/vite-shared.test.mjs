@@ -28,6 +28,15 @@ it("serves the shared routes directly from the dev server, without a backend pro
     const lab = await fetch(`${base}/api/shared/lab`);
     expect(lab.status).toBe(404);
 
+    // The dev server places stones and issues the same anonymous token as
+    // production, so a visit can be watched on localhost.
+    const stones = await fetch(`${base}/api/shared/stones?since=0`, {
+      headers: { "x-jelly-action": "stones", "sec-fetch-site": "same-origin" },
+    });
+    expect(stones.status).toBe(200);
+    expect(stones.headers.get("set-cookie")).toContain("HttpOnly");
+    expect(await stones.json()).toMatchObject({ whole: true });
+
     // Hatching a creature by hand is for the operator, and development
     // configures no token, so there is no way in.
     const made = await fetch(`${base}/api/shared/creatures`, {

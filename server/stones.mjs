@@ -1,0 +1,208 @@
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+/**
+ * How long one visit lasts, in milliseconds.
+ *
+ * A reload inside it stands in the same place and finds the same stone: a
+ * person who looks away and comes back has not been thrown to the other side
+ * of the Moon (2026-12-15 사용자 결정, 로드맵 A절 2-가). After it, the next
+ * visit is somewhere else, with a stone of its own.
+ */
+export const VISIT_MS = 30 * 60_000;
+
+/**
+ * How long one address waits between stones, in milliseconds.
+ *
+ * The cookie's half hour is the rule; this is the floor under it, for a
+ * browser that drops its cookie on every visit. It is shorter because an
+ * address is shared - an office, a phone network - and the cost of being
+ * wrong here is somebody's stone not being placed.
+ */
+export const ADDRESS_MS = 10 * 60_000;
+
+/** How far a first answer reaches, in units. 120 units is 1,200km. */
+export const WITHIN = 120;
+
+/** How many stones one answer carries at most. */
+export const MOST_AT_ONCE = 2_000;
+
+/** The Moon's radius in units, for the great-circle distance below. */
+const RADIUS = 173.74;
+
+/** How far apart two places are, along the ground, in units. */
+export function apart(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const half = Math.sin(dLat / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * RADIUS * Math.asin(Math.min(1, Math.sqrt(half)));
+}
+
+/**
+ * The stones standing on the Moon.
+ *
+ * One is placed where a person lands, and only a creature takes it away
+ * (2026-12-15 사용자 결정): nothing expires and there is no ceiling. So the
+ * file is **append-only** - a line a stone, a line a stone taken - and it is
+ * never rewritten whole. A register that rewrote a growing file every few
+ * seconds is exactly what the creature register does, and the arithmetic
+ * says that stops working somewhere around ten thousand rows.
+ *
+ * Numbers are what a person sees (`MoonStone 1428`), so they count up from
+ * one and are never given out twice.
+ */
+export function createStones(options = {}) {
+  const file = resolve(options.file ?? "data/stones.jsonl");
+  const now = options.now ?? (() => Date.now());
+  const random = options.random ?? Math.random;
+  const visitMs = options.visitMs ?? VISIT_MS;
+  const addressMs = options.addressMs ?? ADDRESS_MS;
+  /** number -> `{ n, lat, lon, at, revision }`, the stones still standing. */
+  const standing = new Map();
+  /** The stones a creature has taken: `{ n, clock }`, for the pages to drop. */
+  const taken = [];
+  /** token -> `{ lat, lon, stone, at }`: where this browser is this half hour. */
+  const visits = new Map();
+  /** An address's last stone, by keyed hash: the floor under the cookie. */
+  const addresses = new Map();
+  let clock = 0;
+  let counter = 0;
+  let closed = false;
+
+  /**
+   * Reads the file back, a line at a time.
+   *
+   * A line that will not parse is skipped rather than fatal: the last line of
+   * an appended file can be half-written when a process dies, and losing one
+   * stone is better than losing the Moon. The next number is taken from the
+   * highest number **seen**, not only from the header, so a counter that was
+   * never written still cannot hand the same number out twice.
+   */
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      if (!row || typeof row !== "object") continue;
+      if (Number.isSafeInteger(row.counter) && row.counter > counter) counter = row.counter;
+      const gone = Number(row["-"]);
+      if (Number.isSafeInteger(gone) && gone > 0) {
+        standing.delete(gone);
+        counter = Math.max(counter, gone);
+        continue;
+      }
+      const n = Number(row.n);
+      const lat = Number(row.lat);
+      const lon = Number(row.lon);
+      if (!Number.isSafeInteger(n) || n <= 0) continue;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      counter = Math.max(counter, n);
+      standing.set(n, {
+        n,
+        lat: Math.max(-90, Math.min(90, lat)),
+        lon: Math.max(-180, Math.min(180, lon)),
+        at: Math.max(0, Math.floor(Number(row.at) || 0)),
+        revision: 0,
+      });
+    }
+  } catch { /* 없으면 빈 달에서 시작한다 */ }
+  // Every stone read is older than anything this run will say changed, so
+  // they all sit at revision one: a page asking "since nothing" gets them.
+  clock = 1;
+  for (const stone of standing.values()) stone.revision = clock;
+
+  function append(row) {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, `${JSON.stringify(row)}\n`, "utf8");
+    } catch (trouble) {
+      console.error("stones: 돌멩이를 기록하지 못했습니다", trouble);
+    }
+  }
+
+  /** Somewhere on the whole Moon, with the poles getting only their share. */
+  function somewhere() {
+    return {
+      lat: (Math.asin(2 * random() - 1) * 180) / Math.PI,
+      lon: random() * 360 - 180,
+    };
+  }
+
+  function forget(at) {
+    for (const [token, visit] of visits) if (at - visit.at >= visitMs) visits.delete(token);
+    for (const [key, when] of addresses) if (at - when >= addressMs) addresses.delete(key);
+  }
+
+  return {
+    /**
+     * Where this browser is standing, and the stone at its feet.
+     *
+     * Called once an answer: the place is the server's to give, so that the
+     * page cannot choose where it lands or where its stone goes. `address`
+     * is a keyed hash, never an address.
+     */
+    visit(token, address = "") {
+      const at = now();
+      forget(at);
+      const had = visits.get(token);
+      if (had) return { lat: had.lat, lon: had.lon, stone: had.stone };
+
+      const where = somewhere();
+      // The cookie's half hour has passed; the address's ten minutes is what
+      // is left to ask. A visit with no stone is still a visit.
+      const free = !address || !addresses.has(address);
+      let stone = null;
+      if (free && !closed) {
+        counter += 1;
+        clock += 1;
+        stone = counter;
+        standing.set(stone, { n: stone, lat: where.lat, lon: where.lon, at, revision: clock });
+        append({ n: stone, lat: Number(where.lat.toFixed(4)), lon: Number(where.lon.toFixed(4)), at, counter });
+        if (address) addresses.set(address, at);
+      }
+      visits.set(token, { lat: where.lat, lon: where.lon, stone, at });
+      return { lat: where.lat, lon: where.lon, stone };
+    },
+
+    /**
+     * The stones a page has not heard about yet.
+     *
+     * `since` is the last revision it holds, as the creatures' register
+     * does. A first answer - `since` nothing - would otherwise carry every
+     * stone on the Moon, so it carries only what is within `WITHIN` of the
+     * place the page says it is looking at.
+     */
+    since(version, view = null) {
+      const from = Number.isSafeInteger(version) && version > 0 ? version : 0;
+      const near = view && Number.isFinite(view.lat) && Number.isFinite(view.lon) ? view : null;
+      const rows = [];
+      for (const stone of standing.values()) {
+        if (stone.revision <= from) continue;
+        if (from === 0 && near && apart(near, stone) > WITHIN) continue;
+        rows.push({ n: stone.n, lat: stone.lat, lon: stone.lon, at: stone.at });
+        if (rows.length >= MOST_AT_ONCE) break;
+      }
+      return {
+        clock,
+        now: now(),
+        whole: from === 0,
+        /** How many have ever been placed: the number on the newest stone. */
+        placed: counter,
+        stones: rows,
+        gone: taken.filter(one => one.clock > from).map(one => one.n),
+      };
+    },
+
+    /** For tests: how many stones are standing. */
+    size: () => standing.size,
+    /** For tests: one stone by number. */
+    peek: n => standing.get(n),
+
+    close() {
+      if (closed) return;
+      closed = true;
+    },
+  };
+}

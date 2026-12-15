@@ -2,6 +2,7 @@ import { MoonMap } from "./MoonMap";
 import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
+import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
 import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
@@ -9,6 +10,7 @@ import { miningTexts } from "../shared/miningTexts";
 import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
+import { stoneName } from "../shared/stones";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
 import "./mining.css";
@@ -27,8 +29,12 @@ function coordsText(lat: number, lon: number) {
  * There is nothing to collect here (2026-12-15 사용자 기획). The page keeps no
  * record of its own any more - no wallet, no catalog, no analysis, no
  * explorer code - and `jelly-lab.mining.v1` is neither read nor written.
- * What is left is a ball to turn and the creatures that came out of the
- * site's own crawler traffic.
+ * What is left is a ball to turn, the creatures that came out of the site's
+ * own crawler traffic, and the stone this visit leaves behind.
+ *
+ * **Where a visit begins is the server's to say**: it answers with a place
+ * and with the stone at its feet, and the page stands there. Until it
+ * answers - or on a build with no register - the landing site stands in.
  */
 export default function MiningViewer() {
   const host = useRef<HTMLDivElement>(null);
@@ -48,6 +54,11 @@ export default function MiningViewer() {
   } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [place, setPlace] = useState({ lat: 0, lon: 0 });
+  /** The stones, and where this visit begins. */
+  const [stones, setStones] = useState<StoneState>(NO_STONES);
+  const stoneRoom = useRef<StoneRoom | null>(null);
+  /** Which place the scene has already been stood at, so it is done once. */
+  const stoodAt = useRef<string | null>(null);
   // Which trouble, not its wording: the message is read in whatever language
   // the page is speaking when it is drawn.
   const [error, setError] = useState<"" | "relief" | "scene">("");
@@ -114,18 +125,38 @@ export default function MiningViewer() {
       }
     });
     creatureRoom.current = living;
+    // The stones, and this visit's own place. The room asks with where the
+    // page is looking, so a first answer carries what is near rather than
+    // every stone ever placed.
+    const field = new StoneRoom(state => {
+      setStones(state);
+      manager?.setStones(state.stones);
+      const here = state.here;
+      if (!here) return;
+      const key = `${here.lat.toFixed(4)}:${here.lon.toFixed(4)}`;
+      if (stoodAt.current === key) return;
+      stoodAt.current = key;
+      manager?.standAt(here);
+    });
+    stoneRoom.current = field;
     const start = requestAnimationFrame(() => {
       try {
         // Where a visit begins is the server's to say (로드맵 A절 2-가). Until
         // that is built, every visit starts at the landing site.
         manager = new MiningScene(host.current!, null, coords => {
           setPlace(coords); setReady(true);
+          // The room asks with this, so a first answer is cut down to what
+          // is near. Told as the view moves, never every frame: the scene
+          // reports a place only when it has changed.
+          field.look(coords);
         }, () => setError("relief"));
         scene.current = manager;
         manager.setCompass(compass.current);
         manager.setCreatures(living.known.creatures, () => living.now());
+        manager.setStones(field.known.stones);
         manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
         living.start();
+        field.start();
       } catch {
         setError("scene");
       }
@@ -133,6 +164,7 @@ export default function MiningViewer() {
     return () => {
       cancelAnimationFrame(start);
       living.stop(); creatureRoom.current = null;
+      field.stop(); stoneRoom.current = null;
       manager?.dispose(); scene.current = null;
       board.removeEventListener("pointerdown", wake);
       document.removeEventListener("visibilitychange", doze);
@@ -201,10 +233,15 @@ export default function MiningViewer() {
           <span>{text.creature.count(creatures.creatures.length)}</span></button>
       </div>
       <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
+      {/* What the numbers on the stones mean, without saying "visitors": the
+          count is the newest stone's number (2026-12-15 권고). */}
+      {stones.placed > 0 && <p className="mining-placed">{text.stonesPlaced(stones.placed)}</p>}
     </section>
     <div className="mining-corner">
       <div className="mining-location">
         <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
+        {stones.here && stones.here.stone !== null
+          && <span>{text.stoneHere(stoneName(stones.here.stone))}</span>}
       </div>
     </div>
     {/* The compass stands in the bottom-right corner on its own (2026-12-15
@@ -249,7 +286,7 @@ export default function MiningViewer() {
       now={life.now} lang={lang}
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
       onClose={() => setLife(null)} />}
-    {map && <MoonMap creatures={creatures.creatures} creatureNow={map.now}
+    {map && <MoonMap stones={stones.stones} creatures={creatures.creatures} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>

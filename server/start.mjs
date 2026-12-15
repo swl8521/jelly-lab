@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { createStaticServer } from "./static-server.mjs";
 import { createSharedApi } from "./shared-api.mjs";
 import { createCreatures } from "./creatures.mjs";
+import { createStones } from "./stones.mjs";
 
 const root = resolve(process.env.STATIC_ROOT ?? "dist");
 const port = Number(process.env.PORT ?? 3200);
@@ -15,16 +16,21 @@ const host = process.env.HOST ?? "127.0.0.1";
 // The creatures are this server's own traffic, read as it is answered, so the
 // register is wired to the request hook below as well as to the API.
 const creatures = createCreatures({ file: process.env.JELLY_CREATURES ?? "data/creatures.json" });
-const api = createSharedApi({ creatures });
+// 접속하면 발밑에 돌멩이 하나가 놓인다. 줄 단위로 덧붙이기만 하므로 파일이 자라도
+// 통째로 다시 쓰지 않는다(2026-12-15, 로드맵 A절 2-라).
+const stones = createStones({ file: process.env.JELLY_STONES ?? "data/stones.jsonl" });
+const api = createSharedApi({ creatures, stones });
 const server = createStaticServer(root, api, request => creatures.note(request));
 server.on("close", () => {
   api.close();
   creatures.close();
+  stones.close();
 });
 // PM2가 멈출 때도 마지막 기록을 남긴다.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
     creatures.close();
+    stones.close();
     process.exit(0);
   });
 }

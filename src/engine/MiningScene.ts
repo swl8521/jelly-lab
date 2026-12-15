@@ -6,7 +6,9 @@ import { RoundGround } from "./RoundGround";
 import { aimOrbitAxis } from "./orbitAxis";
 import { headingAt } from "./compass";
 import { CreatureLayer } from "./CreatureLayer";
+import { StoneField } from "./StoneField";
 import { type Creature } from "../shared/creatures";
+import { type MoonStone } from "../shared/stones";
 
 /**
  * The Moon, and whatever is living on it.
@@ -29,6 +31,8 @@ export class MiningScene {
    * minutes out would draw them all somewhere nobody else sees them.
    */
   private creatures = new CreatureLayer();
+  /** The stones standing on the ground, as the room last said. */
+  private stones = new StoneField();
   private creatureClock: (() => number) | null = null;
   private creatureTap: ((id: string) => void) | null = null;
   /** The page's compass dial, and the bearing last written to it. */
@@ -57,7 +61,8 @@ export class MiningScene {
     this.scene.background = new THREE.Color(0x080a10);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.scene.add(this.ground.group, this.creatures.group, new THREE.AmbientLight(0xffffff, 2));
+    this.scene.add(this.ground.group, this.creatures.group, this.stones.group,
+      new THREE.AmbientLight(0xffffff, 2));
     const sun = new THREE.DirectionalLight(0xfff4df, 3);
     sun.position.set(60, 150, 100); this.scene.add(sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -154,6 +159,16 @@ export class MiningScene {
   setCreatures(rows: readonly Creature[], clock: () => number) {
     this.creatures.set(rows);
     this.creatureClock = clock;
+  }
+
+  /**
+   * What the room says is standing on the ground.
+   *
+   * Told again on every reply. A stone does not move, so the field redraws
+   * only when this changes or the view does.
+   */
+  setStones(rows: readonly MoonStone[]) {
+    this.stones.set(rows);
   }
 
   /** What to call when a creature is tapped: the page opens its reading. */
@@ -268,6 +283,7 @@ export class MiningScene {
         this.creatures.draw(focus, this.creatureClock(), performance.now(),
           (x, y, z) => this.ground.radiusAt(x, y, z));
       }
+      this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
       this.renderer.render(this.scene, this.camera);
     }
   };
@@ -278,7 +294,7 @@ export class MiningScene {
     canvas.removeEventListener("pointerdown", this.down); canvas.removeEventListener("pointermove", this.move);
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
-    this.creatures.dispose();
+    this.creatures.dispose(); this.stones.dispose();
     this.controls.dispose(); this.ground.dispose();
     this.renderer.dispose(); canvas.remove();
   }

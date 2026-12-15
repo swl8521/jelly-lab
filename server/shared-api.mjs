@@ -150,6 +150,11 @@ export function createSharedApi(options = {}) {
    * the creature route answers 404 and the page draws none.
    */
   const creatures = options.creatures ?? null;
+  /**
+   * The stones. Without it a visit has nowhere of its own to begin and
+   * nothing at its feet, and the page says so rather than inventing a place.
+   */
+  const stones = options.stones ?? null;
 
   /**
    * How many codes have been tried, by browser and by address.
@@ -179,6 +184,45 @@ export function createSharedApi(options = {}) {
       const url = new URL(request.url ?? "/", "http://localhost");
       const path = url.pathname;
       if (!path.startsWith("/api/shared/")) return false;
+
+      /**
+       * Where this visit is, and the stones it can see.
+       *
+       * The place is the server's to give: the page does not choose where it
+       * lands, and `lat`·`lon` in the query say only **where it is looking**,
+       * for cutting the first answer down to what is near (로드맵 A절 6-다).
+       * A browser that arrives without a cookie is given one in this answer,
+       * and its place and its stone come back in the same one.
+       *
+       * Crawlers and other sites are answered without a visit: a stone is
+       * placed for somebody looking at the Moon, and `x-jelly-action` is a
+       * header neither of those can set.
+       */
+      if (path === "/api/shared/stones" && request.method === "GET") {
+        if (!stones) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+
+        const token = readToken(request);
+        const headers = { "content-type": "application/json", "cache-control": "no-store" };
+        headers["set-cookie"] = cookieFor(request, token ?? freshToken());
+
+        const since = Number(url.searchParams.get("since"));
+        // Asked for, or not at all. `Number(null)` is 0, which would read as
+        // "looking at the Atlantic" and cut every stone past 1,200km of it.
+        const lat = Number(url.searchParams.get("lat") ?? NaN);
+        const lon = Number(url.searchParams.get("lon") ?? NaN);
+        const view = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+        // A browser with no token yet has no visit either; it is given one on
+        // the next ask, with the cookie it has just been handed.
+        const here = token && sameOrigin(request, "stones")
+          ? stones.visit(token, addressOf(request))
+          : null;
+        response.writeHead(200, headers)
+          .end(JSON.stringify({ ...stones.since(since, view), here }));
+        return true;
+      }
 
       /**
        * The creatures standing on the Moon, as the register knows them.

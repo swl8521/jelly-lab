@@ -3,6 +3,7 @@ import { normalizePath } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { createSharedApi } from './server/shared-api.mjs'
 import { createCreatures } from './server/creatures.mjs'
+import { createStones } from './server/stones.mjs'
 
 /**
  * The registers the dev and preview servers share with the page.
@@ -11,19 +12,20 @@ import { createCreatures } from './server/creatures.mjs'
  */
 function devRegisters() {
   const creatures = createCreatures({ file: 'data/creatures.dev.json' });
+  const stones = createStones({ file: 'data/stones.dev.jsonl' });
   // The dev server takes a fixed admin token when none is in the environment.
   // Only this server and `vite preview` do; the real one (server/start.mjs)
   // stays shut without `JELLY_ADMIN_TOKEN`. Hatching a creature by hand is
   // the only way to watch a birth, and a token that has to be exported into
   // the right window first is a footgun, not a safeguard, on localhost.
   const api = createSharedApi({
-    creatures,
+    creatures, stones,
     adminToken: process.env.JELLY_ADMIN_TOKEN || 'dev',
   });
   return {
     api,
     creatures,
-    close() { api.close(); creatures.close(); },
+    close() { api.close(); creatures.close(); stones.close(); },
   };
 }
 

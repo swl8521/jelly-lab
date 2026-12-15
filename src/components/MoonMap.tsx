@@ -4,6 +4,7 @@ import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { botTypeOf, CORE_COLOURS, creatureAt, stageOf, type Creature } from "../shared/creatures";
+import type { MoonStone } from "../shared/stones";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
 import type { Heights } from "../world/moonHeight";
@@ -20,8 +21,10 @@ import "./moonMap.css";
  * they earned went with the mining (2026-12-15).
  */
 export function MoonMap({ relief, facing, lang,
-  creatures = [], creatureNow = 0, onClose }: {
+  stones = [], creatures = [], creatureNow = 0, onClose }: {
   relief: Heights | null;
+  /** The stones the page knows of: the ones near it, as pale dots. */
+  stones?: readonly MoonStone[];
   facing: THREE.Vector3;
   lang: Lang;
   /** What is living on the Moon, as the room last said. */
@@ -61,11 +64,12 @@ export function MoonMap({ relief, facing, lang,
       try {
         scene = new MoonMapScene(host.current!, relief, facing);
         scene.setCreatures(standing);
+        scene.setStones(stones);
       }
       catch { setFailed(true); }
     });
     return () => { cancelAnimationFrame(start); scene?.dispose(); };
-  }, [relief, facing, standing]);
+  }, [relief, facing, standing, stones]);
 
   return <div className="inventory-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <section ref={sheet} className="mineral-inventory moon-map drag-scroll" role="dialog" aria-modal="true" aria-labelledby="map-title"

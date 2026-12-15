@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 /**
- * What this server holds for the page: the creatures, each browser's own
- * record, and the analysis that says what a rock was.
+ * What this server holds for the page: the creatures, and the stones that
+ * are placed where a person lands.
  *
  * Each register is optional. Without one its routes answer 404 and the page
  * plays on alone.
@@ -16,11 +16,11 @@ export function createSharedApi(
      */
     creatures?: import("./creatures.d.mts").CreatureRegister;
     /**
-     * The analysis lab. Without it the page can mine but cannot find out
-     * what it has mined.
+     * The stones. Without it a visit has nowhere of its own to begin and
+     * nothing at its feet.
      */
-    lab?: import("./lab.d.mts").LabRegister;
-    /** For tests: the counter that holds back a flood of code tries. */
+    stones?: import("./stones.d.mts").StonesRegister;
+    /** For tests: the counter that holds one browser to a rate. */
     limiter?: { allow(name: string, most: number, overMs: number): boolean };
   },
 ): {

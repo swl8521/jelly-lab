@@ -21,6 +21,10 @@ export interface MiningTexts {
   language: string;
 
   locating: string;
+  /** How many stones have ever been placed, in the panel's last line. */
+  stonesPlaced(count: number): string;
+  /** The stone at this visit's feet, by its own name. */
+  stoneHere(name: string): string;
   /** The compass, and the four points written on its dial. */
   compass: string;
   compassPoints: { north: string; east: string; south: string; west: string };
@@ -119,6 +123,8 @@ const KO: MiningTexts = {
   language: "언어",
 
   locating: "위치 확인 중",
+  stonesPlaced: count => `지금까지 ${ko(count)}개의 돌멩이가 놓였어요`,
+  stoneHere: name => `발밑에 ${name}`,
   compass: "나침반 — 위쪽이 보고 있는 방향",
   compassPoints: { north: "북", east: "동", south: "남", west: "서" },
 
@@ -231,6 +237,8 @@ const EN: MiningTexts = {
   language: "Language",
 
   locating: "Finding you…",
+  stonesPlaced: count => `${en(count)} stones have been placed so far`,
+  stoneHere: name => `${name} at your feet`,
   compass: "Compass — up the screen is the way you face",
   compassPoints: { north: "N", east: "E", south: "S", west: "W" },
 
