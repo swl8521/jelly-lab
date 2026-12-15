@@ -22,7 +22,7 @@ const stones = createStones({ file: process.env.JELLY_STONES ?? "data/stones.jso
 // It is handed two functions rather than the stones themselves: a creature
 // knows "there is a stone that way", and nothing about the file it lives in.
 const creatures = createCreatures({
-  file: process.env.JELLY_CREATURES ?? "data/creatures.json",
+  file: process.env.JELLY_CREATURES ?? "data/creatures.jsonl",
   nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
   takeStone: (n, by, at) => stones.take(n, by, at),
 });

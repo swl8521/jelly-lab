@@ -13,7 +13,8 @@ const EVENT = (clock: number, what: CreatureEvent["what"] = "born"): CreatureEve
   ({ id: "c1", botType: "googlebot", what, level: 1, at: 1_000 + clock, clock });
 
 const reply = (over: Partial<CreatureReply> = {}): CreatureReply => ({
-  clock: 9, now: 5_000, whole: false, creatures: [], gone: [], events: [], past: [], ...over,
+  clock: 9, now: 5_000, whole: false, creatures: [], gone: [], events: [], past: [],
+  alive: 0, kinds: [], ...over,
 });
 
 it("keeps the events a patch did not mention", () => {
@@ -108,4 +109,35 @@ it("takes a creature from a server that knows nothing of stones or legs", () => 
   });
   expect(bare!.events[0].what).toBe("took");
   expect(bare!.events[0].stone).toBeUndefined();
+});
+
+it("lets go of what is no longer near, and keeps the totals it was given", () => {
+  // The answer to a page that says where it is looking is whole every time,
+  // so a creature that walked out of the circle simply is not in it - and
+  // the page must not keep drawing it where it last stood.
+  const two: Creature = { ...ONE, id: "c2" };
+  const first = applyCreatures(NO_CREATURES, reply({
+    whole: true, creatures: [ONE, two], alive: 40,
+    kinds: [{ botType: "googlebot", alive: 40, requests: 900 }],
+  }));
+  expect(first.creatures.map(one => one.id)).toEqual(["c1", "c2"]);
+  expect(first.alive).toBe(40);
+  expect(first.kinds[0].requests).toBe(900);
+
+  const walked = applyCreatures(first, reply({
+    clock: 12, whole: true, creatures: [two], alive: 41, kinds: [],
+  }));
+  expect(walked.creatures.map(one => one.id)).toEqual(["c2"]);
+  // Not "gone": the Moon still holds it, and one more besides - which is
+  // what the count says and the list cannot.
+  expect(walked.alive).toBe(41);
+});
+
+it("takes a server that knows nothing of the circle as sending everything", () => {
+  const reply = readCreatureReply({
+    clock: 7, now: 5_000, whole: true, gone: [], past: [], events: [],
+    creatures: [{ ...ONE }, { ...ONE, id: "c2" }],
+  });
+  expect(reply!.alive).toBe(2);
+  expect(reply!.kinds).toEqual([]);
 });

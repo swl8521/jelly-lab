@@ -123,6 +123,24 @@ export function normalize(userAgent) {
 }
 
 /**
+ * The network an address sits in: the first three bytes of an IPv4 address,
+ * or the first three groups of an IPv6 one.
+ *
+ * Which is to say a `/24` and a `/48`, the blocks these are handed out in.
+ * Anything that does not look like an address is passed through whole.
+ */
+export function networkOf(ip) {
+  const address = String(ip).trim().replace(/^::ffff:/i, "");
+  const four = address.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/);
+  if (four) return `${four[1]}.${four[2]}.${four[3]}.0/24`;
+  if (address.includes(":")) {
+    const groups = address.split(":");
+    if (groups.length >= 4) return `${groups.slice(0, 3).join(":")}::/48`;
+  }
+  return address;
+}
+
+/**
  * A name for an unconfirmed robot, which gives nothing away.
  *
  * The address is in it, because that is most of what separates one scanner
@@ -130,11 +148,20 @@ export function normalize(userAgent) {
  * So the two are put through a keyed hash and only the hash is kept: the
  * record on disk and the answer on the wire hold no address at all.
  *
- * An estimate, and nothing more. Two robots behind one address look like one
- * robot, and one robot that moves looks like two.
+ * **The network, not the address** (2026-12-15, 로드맵 A절 6-마). There is no
+ * ceiling on how many creatures may live any more, and so no rule that used
+ * to push the oldest unconfirmed one off the Moon to make room. A scanner
+ * coming in on ten thousand addresses would have been ten thousand
+ * creatures; by the `/24` it is one. That is the job the pushing used to do.
+ *
+ * An estimate, and nothing more - a coarser one than before. Two robots in
+ * one network look like one robot, and one robot that moves between networks
+ * looks like two.
  */
 export function botKeyOf(secret, ip, userAgent) {
-  return createHmac("sha256", secret).update(`${ip}\n${normalize(userAgent)}`).digest("hex").slice(0, 20);
+  return createHmac("sha256", secret)
+    .update(`${networkOf(ip)}\n${normalize(userAgent)}`)
+    .digest("hex").slice(0, 20);
 }
 
 /**

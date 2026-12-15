@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { botKeyOf, classify, clientIpOf, confirmHost, isPageRequest, normalize } from "./botClass.mjs";
+import {
+  botKeyOf, classify, clientIpOf, confirmHost, isPageRequest, networkOf, normalize,
+} from "./botClass.mjs";
 
 /** Names taken from what these crawlers actually send. */
 const NAMES = {
@@ -68,6 +70,17 @@ describe("botKeyOf", () => {
     expect(normalize(one)).toBe(normalize(two));
   });
 
+  it("is one robot for a whole network, so a scanner is one creature", () => {
+    // What the pushing-out rule used to do, now that there is no ceiling to
+    // push against (로드맵 A절 6-마): ten thousand addresses in one network
+    // are one creature, not ten thousand.
+    const ua = NAMES.ahrefs;
+    expect(botKeyOf("k", "203.0.113.7", ua)).toBe(botKeyOf("k", "203.0.113.200", ua));
+    expect(botKeyOf("k", "203.0.113.7", ua)).not.toBe(botKeyOf("k", "203.0.114.7", ua));
+    // And two different robots in one network are still two.
+    expect(botKeyOf("k", "203.0.113.7", ua)).not.toBe(botKeyOf("k", "203.0.113.7", NAMES.chrome));
+  });
+
   it("gives the address away to nobody", () => {
     const key = botKeyOf("k", "203.0.113.7", NAMES.ahrefs);
     expect(key).not.toContain("203");
@@ -122,5 +135,19 @@ describe("confirmHost", () => {
       reverse: async () => { throw new Error("NXDOMAIN"); },
     })).toBe(false);
     expect(await confirmHost("198.51.100.4", [], {})).toBe(false);
+  });
+});
+
+describe("networkOf", () => {
+  it("cuts an address down to the block it was handed out in", () => {
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.0/24");
+    expect(networkOf("::ffff:203.0.113.7")).toBe("203.0.113.0/24");
+    expect(networkOf("2001:db8:1234:5678::1")).toBe("2001:db8:1234::/48");
+    // Nothing that looks like an address is passed through as it came.
+    expect(networkOf("")).toBe("");
+    expect(networkOf("not-an-address")).toBe("not-an-address");
+    // Four numbers is enough to cut; whether they are a real address is the
+    // socket's business, and this only ever sees what a socket gave it.
+    expect(networkOf("999.1.1.1")).toBe("999.1.1.0/24");
   });
 });

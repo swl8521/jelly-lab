@@ -14,7 +14,7 @@ function devRegisters() {
   // 돌멩이가 먼저다: 생명체가 가장 가까운 돌을 겨눈다.
   const stones = createStones({ file: 'data/stones.dev.jsonl' });
   const creatures = createCreatures({
-    file: 'data/creatures.dev.json',
+    file: 'data/creatures.dev.jsonl',
     nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
     takeStone: (n, by, at) => stones.take(n, by, at),
   });

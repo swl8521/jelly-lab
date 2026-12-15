@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import {
-  botTypeOf, BOT_TYPES, CORE_COLOURS, stageOf,
+  botTypeOf, BOT_TYPES, CORE_COLOURS,
   type BotType, type Creature, type CreatureEvent, type CreatureTotals,
 } from "../shared/creatures";
+import type { CreatureKinds } from "../shared/creatureRoom";
 import { miningTexts } from "../shared/miningTexts";
 import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
@@ -19,22 +20,30 @@ function colourOf(kind: BotType): string {
 /**
  * The Moon's ecosystem, as a board.
  *
- * Two halves, and the difference between them is the point. Above: what is
- * standing on the Moon right now, which the page works out from the clock -
- * so it is the same number in every browser. Below: what happened, which
- * **cannot** be worked out afterwards. A creature's timestamps say when it
- * was last reached, not that a visit woke it or that one took it up a level;
- * the server writes those three down as they happen and a page reads them
- * with the same `since` it asks for creatures with.
+ * Three parts, and the differences between them are the point.
+ *
+ * **Above**: how many there are in all, which only the server can say now
+ * that nothing ever leaves the Moon and the page is sent only what is near
+ * (로드맵 A절 6-바). **The middle**: what is near enough to walk to, which is
+ * the only range in which `관측` means anything. **Below**: what happened,
+ * which cannot be worked out afterwards - a creature's timestamps say when it
+ * was last reached, not that a visit took it up a level or that it picked up
+ * a stone, so the server writes those down as they happen.
  *
  * Which is also why the board is honest about the join: the counts and the
- * requests are measured traffic, and sleeping is the game's reading of a
- * timestamp.
+ * requests are measured traffic, and the creatures are the game's.
  */
-export function EcosystemBoard({ creatures, events, past, now, lang, onCreature, onClose }: {
+export function EcosystemBoard({
+  creatures, events, past, alive, kinds, now, lang, onCreature, onClose,
+}: {
+  /** The ones near enough to be drawn - not all of them. */
   creatures: readonly Creature[];
   events: readonly CreatureEvent[];
   past: readonly CreatureTotals[];
+  /** How many are alive in all, as the server counts them. */
+  alive: number;
+  /** What is alive by kind, which the near list cannot say. */
+  kinds: readonly CreatureKinds[];
   /** The server's clock when the board opened: every count is read from it. */
   now: number;
   lang: Lang;
@@ -59,29 +68,33 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
    * it is open, so the counts and the list cannot disagree with each other.
    */
   const tally = useMemo(() => {
-    const standing = creatures.filter(one => stageOf(one, now) !== "gone");
     const ever = new Map<string, CreatureTotals>();
     for (const row of past) ever.set(row.botType, row);
-    const kinds = BOT_TYPES.map(kind => {
-      const mine = standing.filter(one => botTypeOf(one.botType) === kind);
-      const gone = ever.get(kind) ?? { botType: kind, creatures: 0, requests: 0 };
+    const living = new Map<string, CreatureKinds>();
+    for (const row of kinds) living.set(botTypeOf(row.botType), row);
+    const rows = BOT_TYPES.map(kind => {
+      const mine = creatures.filter(one => botTypeOf(one.botType) === kind);
+      const live = living.get(kind) ?? { botType: kind, alive: 0, requests: 0 };
+      const left = ever.get(kind) ?? { botType: kind, creatures: 0, requests: 0 };
       return {
         kind,
-        now: mine.length,
-        ever: gone.creatures + mine.length,
-        requests: gone.requests + mine.reduce((sum, one) => sum + one.totalRequests, 0),
-        // One of this kind to watch, if any of them is still standing: the
-        // row says "3 now", and the button goes to one of those three.
+        now: live.alive,
+        // Nobody leaves any more, so "ever" is the living plus whatever had
+        // already gone before that was so.
+        ever: live.alive + left.creatures,
+        requests: live.requests + left.requests,
+        // One of this kind **near enough to watch**, if any: the camera
+        // rides it, and riding something on the far side of the Moon would
+        // be a view of nothing.
         watch: mine[0]?.id ?? null,
       };
     }).filter(row => row.ever > 0);
     return {
-      standing,
-      kinds,
-      ever: kinds.reduce((sum, row) => sum + row.ever, 0),
-      requests: kinds.reduce((sum, row) => sum + row.requests, 0),
+      kinds: rows,
+      near: creatures.length,
+      requests: rows.reduce((sum, row) => sum + row.requests, 0),
     };
-  }, [creatures, past, now]);
+  }, [creatures, kinds, past]);
 
   /** What one line of the history says. */
   const happening = (one: CreatureEvent) => {
@@ -106,8 +119,8 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
         <button ref={close} onClick={onClose} aria-label={text.ecosystem.close}><CloseIcon /></button>
       </header>
       <div className="ecosystem-tiles">
-        <div><span>{text.ecosystem.alive}</span><strong>{tally.standing.length.toLocaleString()}</strong></div>
-        <div><span>{text.ecosystem.visited}</span><strong>{tally.ever.toLocaleString()}</strong></div>
+        <div><span>{text.ecosystem.alive}</span><strong>{alive.toLocaleString()}</strong></div>
+        <div><span>{text.ecosystem.nearby}</span><strong>{tally.near.toLocaleString()}</strong></div>
         <div><span>{text.ecosystem.requests}</span><strong>{tally.requests.toLocaleString()}</strong></div>
       </div>
       {tally.kinds.length === 0
@@ -141,7 +154,7 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
             </span>
             <span className="ecosystem-when">
               <small>{text.creature.ago(now - one.at)}</small>
-              {onCreature && tally.standing.some(alive => alive.id === one.id)
+              {onCreature && creatures.some(near => near.id === one.id)
                 && <button className="is-quiet" onClick={() => onCreature(one.id)}>{text.creature.watch}</button>}
             </span>
           </li>)}

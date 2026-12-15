@@ -19,6 +19,15 @@ export const CREATURE_URL = "/api/shared/creatures";
 export const CREATURE_POLL_MS = 30_000;
 /** How soon it asks again after a miss: a deploy or a red light is seconds. */
 export const CREATURE_RETRY_MS = 5_000;
+/**
+ * How far around the page's own place it asks about, in units.
+ *
+ * Nothing leaves the Moon any more and nothing expires, so the register grows
+ * without end and "all of them" stops being an answer (로드맵 A절 6-다). A
+ * page asks about the ground it is standing on - twice as far as it can see -
+ * and is told the totals for the board separately.
+ */
+export const CREATURE_WITHIN = 200;
 
 export interface CreatureReply {
   clock: number;
@@ -30,18 +39,37 @@ export interface CreatureReply {
   events: CreatureEvent[];
   /** Totals by kind, sent whole every time because they are a few numbers. */
   past: CreatureTotals[];
+  /** How many are alive in all, however few of them are near. */
+  alive: number;
+  /** What is alive by kind, which a list of only the near ones cannot say. */
+  kinds: CreatureKinds[];
+}
+
+/** One kind's share of the whole Moon, as the server counts it. */
+export interface CreatureKinds {
+  botType: string;
+  alive: number;
+  requests: number;
 }
 
 export interface CreatureState {
   clock: number;
-  /** Alive, oldest first, so a list does not shuffle as replies arrive. */
+  /**
+   * The ones near enough to be drawn, oldest first, so a list does not
+   * shuffle as replies arrive. **Not all of them**: `alive` says how many
+   * there are, and what is not here is not near rather than gone.
+   */
   creatures: readonly Creature[];
   /** What has happened, newest first, as far back as the server remembers. */
   events: readonly CreatureEvent[];
   past: readonly CreatureTotals[];
+  alive: number;
+  kinds: readonly CreatureKinds[];
 }
 
-export const NO_CREATURES: CreatureState = { clock: 0, creatures: [], events: [], past: [] };
+export const NO_CREATURES: CreatureState = {
+  clock: 0, creatures: [], events: [], past: [], alive: 0, kinds: [],
+};
 
 const NUMBERS = [
   "level", "seed", "speed", "spawnLat", "spawnLon", "spawnedAt",
@@ -150,7 +178,23 @@ export function readCreatureReply(value: unknown): CreatureReply | null {
       .map(readEvent).filter((one): one is CreatureEvent => one !== null),
     past: (Array.isArray(reply.past) ? reply.past : [])
       .map(readTotals).filter((one): one is CreatureTotals => one !== null),
+    // A server from before the circle sends neither. Then what it sent is
+    // everything there is, which is exactly what those two would have said.
+    alive: Number.isFinite(reply.alive)
+      ? Math.max(0, Math.floor(Number(reply.alive)))
+      : reply.creatures.length,
+    kinds: (Array.isArray(reply.kinds) ? reply.kinds : [])
+      .map(readKinds).filter((one): one is CreatureKinds => one !== null),
   };
+}
+
+/** One kind's share of the Moon, or null. */
+export function readKinds(value: unknown): CreatureKinds | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.botType !== "string") return null;
+  if (!Number.isFinite(row.alive) || !Number.isFinite(row.requests)) return null;
+  return { botType: row.botType, alive: Number(row.alive), requests: Number(row.requests) };
 }
 
 /**
@@ -174,6 +218,8 @@ export function applyCreatures(state: CreatureState, reply: CreatureReply): Crea
     creatures: [...held.values()].sort((a, b) => a.spawnedAt - b.spawnedAt || a.id.localeCompare(b.id)),
     events: [...history.values()].sort((a, b) => b.clock - a.clock).slice(0, KEPT_EVENTS),
     past: reply.past.length > 0 || reply.whole ? reply.past : state.past,
+    alive: reply.alive,
+    kinds: reply.kinds.length > 0 || reply.whole ? reply.kinds : state.kinds,
   };
 }
 
@@ -185,6 +231,8 @@ export class CreatureRoom {
   /** The server's clock less this browser's, in milliseconds. */
   private skew = 0;
   private heard = false;
+  /** Where the page is looking, so the answer is what is near it. */
+  private view: { lat: number; lon: number } | null = null;
   private changed: (state: CreatureState) => void;
   private clock: () => number;
 
@@ -207,6 +255,21 @@ export class CreatureRoom {
     this.timer = null;
   }
 
+  /**
+   * Says where the page is standing, so the next answer is what is near.
+   *
+   * Told on every step the scene reports. Only a move worth a new answer
+   * starts one: a creature crosses a tenth of a unit in half a second, so
+   * asking again for every footfall would be asking every frame.
+   */
+  look(at: { lat: number; lon: number }) {
+    const had = this.view;
+    this.view = { lat: at.lat, lon: at.lon };
+    if (!had) { void this.poll(); return; }
+    const moved = Math.abs(had.lat - at.lat) + Math.abs(had.lon - at.lon);
+    if (moved > 0.2) void this.poll();
+  }
+
   /** Asks for everything again: what a page does when it has been away. */
   refresh() {
     this.state = NO_CREATURES;
@@ -217,7 +280,11 @@ export class CreatureRoom {
     if (this.stopped) return;
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     try {
-      const response = await fetch(`${CREATURE_URL}?since=${this.state.clock}`, {
+      const view = this.view;
+      const where = view
+        ? `&lat=${view.lat.toFixed(4)}&lon=${view.lon.toFixed(4)}&within=${CREATURE_WITHIN}`
+        : "";
+      const response = await fetch(`${CREATURE_URL}?since=${this.state.clock}${where}`, {
         headers: { accept: "application/json" },
       });
       // A build with no register answers 404, and there is nothing to ask again.

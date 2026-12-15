@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { botKeyOf, classify, clientIpOf, confirmHost, isPageRequest } from "./botClass.mjs";
-import { apart, NEAR_ANTIPODE } from "./moonGeo.mjs";
+import { apart, between, NEAR_ANTIPODE } from "./moonGeo.mjs";
 
 /**
  * The Moon's creatures: the robots that read this site, as living things.
@@ -27,15 +27,20 @@ import { apart, NEAR_ANTIPODE } from "./moonGeo.mjs";
  */
 
 /**
- * How many creatures can be alive at once.
+ * How far an answer reaches when a page says where it is looking, in units.
  *
- * The limit is about the page, not the server: a hundred creatures to draw
- * and to hand over is already more than a person can look at. When it is
- * full, a **confirmed** crawler is never the one to go - one scanner network
- * coming in on fifty addresses must not be able to crowd Googlebot off the
- * Moon - so the oldest unconfirmed one makes room instead.
+ * **Nothing ever leaves the Moon any more** (2026-12-15 사용자 결정): there is
+ * no ceiling on how many creatures may live and nothing expires, so the
+ * register grows for ever and the answer cannot be "all of them". A page is
+ * told what is within this of the ground it is standing on, which is twice as
+ * far as it can see, plus the totals for the board.
+ *
+ * What is outside it is **not gone** - it is not near. The two are different
+ * answers and the page keeps them apart (로드맵 A절 6-다).
  */
-export const MOST_ALIVE = 100;
+export const WITHIN = 200;
+/** How many creatures one answer carries at most. */
+const MOST_AT_ONCE = 500;
 /**
  * The least time between two visits that count towards growing.
  *
@@ -55,8 +60,6 @@ export const GROWTH_GAP_MS = 60_000;
  * re-levels every creature that already exists.
  */
 export const LEVELS = [1, 5, 25, 120, 600];
-/** How long after its last visit a creature leaves the Moon altogether. */
-export const GONE_MS = 7 * 24 * 60 * 60_000;
 /**
  * How fast a creature crosses the ground, in units a second.
  *
@@ -93,8 +96,17 @@ const MOST_QUEUED = 500;
 const SAVE_AFTER_MS = 5_000;
 /** How often the queue is emptied. */
 const DRAIN_MS = 250;
-/** How many departures are remembered, so a page can be told what went. */
-const MOST_GONE = 200;
+/**
+ * How many lines of slack the file is allowed before it is written afresh.
+ *
+ * The file is appended to, a line a change, so a creature that is visited a
+ * thousand times leaves a thousand lines of which only the last counts. The
+ * reading folds them, and when it has folded away more than this much, the
+ * file is written out whole **once, at startup** - never while it is
+ * answering.
+ */
+const SLACK_LINES = 4;
+const LEAST_SLACK = 400;
 /**
  * How many things that happened are remembered, for the board.
  *
@@ -157,11 +169,19 @@ export function waypoint(seed, index) {
 }
 
 export function createCreatures(options = {}) {
-  const file = resolve(options.file ?? "data/creatures.json");
+  const file = resolve(options.file ?? "data/creatures.jsonl");
+  /**
+   * The whole-file register this one grew out of, read once if it is there.
+   *
+   * `data/creatures.json` was rewritten entire every few seconds, which stops
+   * working somewhere around ten thousand creatures (로드맵 A절 6-나). The old
+   * file is **read and left alone** - not deleted - so there is somewhere to
+   * go back to.
+   */
+  const before = options.before ?? file.replace(/\.jsonl$/, ".json");
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const growthGapMs = options.growthGapMs ?? GROWTH_GAP_MS;
-  const goneMs = options.goneMs ?? GONE_MS;
   /** How fast a creature walks, in units a second. Hurried by tests. */
   const speed = options.speed ?? SPEED_UNITS_S;
   /**
@@ -174,13 +194,16 @@ export function createCreatures(options = {}) {
   const nearestStone = options.nearestStone ?? (() => null);
   /** Takes a stone away, when a creature has walked all the way to it. */
   const takeStone = options.takeStone ?? (() => null);
-  const mostAlive = options.mostAlive ?? MOST_ALIVE;
+  /** How far an answer reaches from the place a page says it is looking. */
+  const within = options.within ?? WITHIN;
   const lookup = options.lookup;
   const random = options.random ?? Math.random;
   /** botKey -> creature. The key is the service's name, or a keyed hash. */
   const alive = new Map();
-  /** The newest departures first: `{ id, clock }`. */
-  const gone = [];
+  /** Which creatures have changed since the last write. */
+  const dirty = new Set();
+  /** Which events have happened since the last write. */
+  const unwritten = [];
   /** What happened, oldest first: `{ id, botType, what, at, clock }`. */
   const events = [];
   /** `${ip}/${type}` -> { ok, at } or a promise while it is being looked up. */
@@ -192,60 +215,118 @@ export function createCreatures(options = {}) {
   let clock = 0;
   let counter = 0;
   let secret = options.secret ?? process.env.JELLY_CREATURE_SECRET ?? "";
+  /** How many rows the file held, so one thick with slack is written afresh. */
+  let readLines = 0;
   let saveTimer = null;
   let drainTimer = null;
   let draining = false;
   let closed = false;
 
-  try {
-    const read = JSON.parse(readFileSync(file, "utf8"));
+  /** Everything a whole-file register from before this held. */
+  function useWhole(read) {
     if (typeof read?.secret === "string" && read.secret.length >= 32 && !secret) secret = read.secret;
     if (Number.isSafeInteger(read?.clock) && read.clock > 0) clock = read.clock;
     if (Number.isSafeInteger(read?.counter) && read.counter > 0) counter = read.counter;
-    for (const row of Array.isArray(read?.creatures) ? read.creatures : []) {
-      const one = readCreature(row);
-      if (one) alive.set(one.botKey, one);
-    }
-    // The clock has to stand above every revision in the register, or a page
-    // asking for "everything since nothing" would be told about a creature
-    // whose revision is zero - that is, about nothing. A row that comes back
-    // without one is given the next number.
-    for (const one of alive.values()) clock = Math.max(clock, one.revision);
-    for (const one of alive.values()) if (one.revision < 1) { clock += 1; one.revision = clock; }
-    for (const row of Array.isArray(read?.events) ? read.events : []) {
-      const what = row?.what;
-      if (what !== "born" && what !== "grew" && what !== "woke" && what !== "took") continue;
-      if (typeof row.id !== "string" || typeof row.botType !== "string") continue;
-      const stone = Math.floor(Number(row.stone) || 0);
-      events.push({
-        id: row.id.slice(0, 32),
-        botType: row.botType.slice(0, 32),
-        what,
-        level: Math.max(0, Math.floor(Number(row.level) || 0)),
-        at: Math.max(0, Math.floor(Number(row.at) || 0)),
-        clock: Math.max(0, Math.floor(Number(row.clock) || 0)),
-        ...(stone > 0 ? { stone } : {}),
-      });
-    }
+    for (const row of Array.isArray(read?.creatures) ? read.creatures : []) useCreature(row);
+    for (const row of Array.isArray(read?.events) ? read.events : []) useEvent(row);
+    for (const row of Array.isArray(read?.past) ? read.past : []) usePast(row);
+  }
+
+  function useCreature(row) {
+    const one = readCreature(row);
+    // Last line wins: a creature's newest row is the one that counts, and
+    // the ones before it are the slack the reading folds away.
+    if (one) alive.set(one.botKey, one);
+  }
+
+  function useEvent(row) {
+    const what = row?.what;
+    if (what !== "born" && what !== "grew" && what !== "woke" && what !== "took") return;
+    if (typeof row.id !== "string" || typeof row.botType !== "string") return;
+    const stone = Math.floor(Number(row.stone) || 0);
+    events.push({
+      id: row.id.slice(0, 32),
+      botType: row.botType.slice(0, 32),
+      what,
+      level: Math.max(0, Math.floor(Number(row.level) || 0)),
+      at: Math.max(0, Math.floor(Number(row.at) || 0)),
+      clock: Math.max(0, Math.floor(Number(row.clock) || 0)),
+      ...(stone > 0 ? { stone } : {}),
+    });
     while (events.length > MOST_EVENTS) events.shift();
-    // The same rule the revisions follow: a saved event must not sit above
-    // the clock, or the next thing to happen would take a number a page has
-    // already been told it holds.
-    for (const one of events) clock = Math.max(clock, one.clock);
-    for (const row of Array.isArray(read?.past) ? read.past : []) {
-      if (typeof row?.botType !== "string") continue;
-      past.set(row.botType, {
-        creatures: Math.max(0, Math.floor(Number(row.creatures) || 0)),
-        requests: Math.max(0, Math.floor(Number(row.requests) || 0)),
-      });
+  }
+
+  function usePast(row) {
+    if (typeof row?.botType !== "string") return;
+    past.set(row.botType, {
+      creatures: Math.max(0, Math.floor(Number(row.creatures) || 0)),
+      requests: Math.max(0, Math.floor(Number(row.requests) || 0)),
+    });
+  }
+
+  /**
+   * Reads the register back, a line at a time.
+   *
+   * Three kinds of line and nothing else: `m` the register's own numbers,
+   * `c` a creature as it stood when the line was written, `e` something that
+   * happened. A line that will not parse is skipped rather than fatal - the
+   * last line of an appended file can be half-written when a process dies -
+   * and a kind this version does not know is skipped too.
+   */
+  let found = false;
+  let wasWhole = false;
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      found = true;
+      readLines += 1;
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      if (row?.t === "c") useCreature(row);
+      else if (row?.t === "e") useEvent(row);
+      // The whole-file register from before this, written where this one
+      // keeps its own. Read it and write the file out again in this shape.
+      else if (Array.isArray(row?.creatures) || Array.isArray(row?.past)
+        || Number.isSafeInteger(row?.format)) {
+        useWhole(row);
+        wasWhole = true;
+      }
+      else if (row?.t === "m") {
+        if (typeof row.secret === "string" && row.secret.length >= 32 && !secret) secret = row.secret;
+        if (Number.isSafeInteger(row.clock) && row.clock > clock) clock = row.clock;
+        if (Number.isSafeInteger(row.counter) && row.counter > counter) counter = row.counter;
+        for (const kind of Array.isArray(row.past) ? row.past : []) usePast(kind);
+      }
     }
   } catch {
     // Nothing written yet: an empty Moon is the same start.
   }
+  // Nothing of this register's own, but there may be the one it grew out of.
+  if (!found) {
+    try { useWhole(JSON.parse(readFileSync(before, "utf8"))); }
+    catch { /* 둘 다 없으면 빈 달에서 시작한다 */ }
+  }
+  // The clock has to stand above every revision in the register, or a page
+  // asking for "everything since nothing" would be told about a creature
+  // whose revision is zero - that is, about nothing. A row that comes back
+  // without one is given the next number.
+  for (const one of alive.values()) clock = Math.max(clock, one.revision);
+  for (const one of alive.values()) if (one.revision < 1) { clock += 1; one.revision = clock; }
+  // The same rule the revisions follow: a saved event must not sit above the
+  // clock, or the next thing to happen would take a number a page has
+  // already been told it holds.
+  for (const one of events) clock = Math.max(clock, one.clock);
+
   // Without a key there is no identifier for an unconfirmed robot. One is
   // made here and written with the register, because a key that changed on
   // every restart would hatch every scanner as a brand new creature.
   if (!secret) secret = randomBytes(32).toString("hex");
+  // A file read with more slack in it than substance is written out afresh -
+  // once, here, before anything is answered. And a register that came from
+  // the whole-file one before it is written out so that a file exists.
+  if (wasWhole) writeWhole();
+  else if (readLines > LEAST_SLACK && readLines > (alive.size + events.length) * SLACK_LINES) writeWhole();
+  else if (!found && (alive.size > 0 || events.length > 0)) writeWhole();
 
   /** A stored row, or null if it is not one. Nothing on disk is trusted. */
   function readCreature(row) {
@@ -306,27 +387,74 @@ export function createCreatures(options = {}) {
     };
   }
 
-  function writeNow() {
-    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
-    const body = JSON.stringify({
-      format: 1,
+  /** One line of the register's own numbers. */
+  function metaLine() {
+    return {
+      t: "m",
       saved: now(),
       // Not a credential for anything but the hashes above, and the file is
       // the operator's own. `JELLY_CREATURE_SECRET` overrides it.
       secret,
       clock,
       counter,
-      creatures: [...alive.values()],
-      events,
+      // Read-only from here on: nothing departs, so nothing is added to it.
+      // It is carried forward for the creatures that left before 3-c.
       past: [...past].map(([botType, totals]) => ({ botType, ...totals })),
-    });
+    };
+  }
+
+  function lines(rows) {
+    return `${rows.map(row => JSON.stringify(row)).join("\n")}\n`;
+  }
+
+  /**
+   * Writes out what has changed, by adding to the end of the file.
+   *
+   * Never the whole file: it grows for ever now, and rewriting a growing
+   * file every few seconds is the thing this register was moved off
+   * (로드맵 A절 6-나). One line for the numbers, one for each creature that
+   * changed, one for each thing that happened.
+   */
+  function writeNow() {
+    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
+    if (dirty.size === 0 && unwritten.length === 0) return;
+    const rows = [metaLine()];
+    for (const key of dirty) {
+      const one = alive.get(key);
+      if (one) rows.push({ t: "c", ...one });
+    }
+    for (const one of unwritten) rows.push({ t: "e", ...one });
+    dirty.clear();
+    unwritten.length = 0;
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, lines(rows), "utf8");
+    } catch (trouble) {
+      console.error("creatures: 기록을 저장하지 못했습니다", trouble);
+    }
+  }
+
+  /**
+   * Writes the file afresh, with one line a creature and nothing folded away.
+   *
+   * **At startup and nowhere else.** A file read with more slack in it than
+   * substance is rewritten once, before the server answers anything; while it
+   * is answering, the only writing that happens is appending.
+   */
+  function writeWhole() {
+    const rows = [metaLine()];
+    for (const one of alive.values()) rows.push({ t: "c", ...one });
+    for (const one of events) rows.push({ t: "e", ...one });
+    dirty.clear();
+    unwritten.length = 0;
     try {
       mkdirSync(dirname(file), { recursive: true });
       const temp = `${file}.${process.pid}.tmp`;
-      writeFileSync(temp, body, "utf8");
+      writeFileSync(temp, lines(rows), "utf8");
       renameSync(temp, file);
+      readLines = rows.length;
     } catch (trouble) {
-      console.error("creatures: 기록을 저장하지 못했습니다", trouble);
+      console.error("creatures: 기록을 다시 쓰지 못했습니다", trouble);
     }
   }
 
@@ -340,6 +468,7 @@ export function createCreatures(options = {}) {
   function touch(one) {
     clock += 1;
     one.revision = clock;
+    dirty.add(one.botKey);
     later();
   }
 
@@ -365,54 +494,27 @@ export function createCreatures(options = {}) {
       ...(stone > 0 ? { stone } : {}),
     });
     while (events.length > MOST_EVENTS) events.shift();
+    unwritten.push(events[events.length - 1]);
     later();
-  }
-
-  function remember(one) {
-    const totals = past.get(one.botType) ?? { creatures: 0, requests: 0 };
-    past.set(one.botType, {
-      creatures: totals.creatures + 1,
-      requests: totals.requests + one.totalRequests,
-    });
   }
 
   /**
-   * Takes away whatever has been silent for a week.
+   * Where a creature is standing now, in latitude and longitude.
    *
-   * Called before anything is read rather than on a timer: an empty Moon with
-   * nobody looking at it has nothing to do.
+   * The server works this out for one thing only - whether a creature is
+   * inside the circle a page is asking about. The sway the page draws is not
+   * in it: eight kilometres does not decide a two-thousand-kilometre circle.
    */
-  function tick() {
-    const at = now();
-    for (const [key, one] of alive) if (at - one.lastSeen > goneMs) depart(key, one);
-  }
-
-  /** Takes one creature off the Moon, and leaves word that it went. */
-  function depart(key, one) {
-    alive.delete(key);
-    remember(one);
-    clock += 1;
-    gone.unshift({ id: one.id, clock });
-    while (gone.length > MOST_GONE) gone.pop();
-    later();
-  }
-
-  /** Clears room for a new creature, confirmed ones last. */
-  function makeRoom() {
-    while (alive.size >= mostAlive) {
-      let worst = null;
-      for (const [key, one] of alive) {
-        if (!worst) { worst = { key, one }; continue; }
-        // An unconfirmed creature goes before a confirmed one, whatever the
-        // times; between two of a kind, the one unheard from longest goes.
-        const sooner = worst.one.verified === one.verified
-          ? one.lastSeen < worst.one.lastSeen
-          : !one.verified;
-        if (sooner) worst = { key, one };
-      }
-      if (!worst) return;
-      depart(worst.key, worst.one);
-    }
+  function whereNow(one, at) {
+    const leg = one.leg;
+    if (!leg) return { lat: one.spawnLat, lon: one.spawnLon };
+    const span = leg.arriveAt - leg.startedAt;
+    const part = span > 0 ? Math.min(1, Math.max(0, (at - leg.startedAt) / span)) : 1;
+    return between(
+      { lat: leg.fromLat, lon: leg.fromLon },
+      { lat: leg.toLat, lon: leg.toLon },
+      part,
+    );
   }
 
   /**
@@ -585,7 +687,6 @@ export function createCreatures(options = {}) {
       return held;
     }
 
-    makeRoom();
     counter += 1;
     // Where the operator asked for, if this is a hatch rather than real
     // traffic. A crawler never chooses: its place is the Moon's to give.
@@ -722,30 +823,67 @@ export function createCreatures(options = {}) {
     },
 
     /**
-     * The creatures a page has not heard about yet, and the server's clock.
+     * What a page may see from where it is standing, and the server's clock.
      *
-     * `since` is the last revision the page holds. The page needs the clock
-     * because every position is worked out from it: a browser whose own clock
-     * is two minutes out would otherwise draw every creature somewhere else.
+     * `view` is where it is looking, and when it is given the answer is
+     * **what is near**: every creature within `within` of that place, whole
+     * every time. A register with no ceiling cannot hand over everything, and
+     * a page that was sent only the changes would keep drawing a creature it
+     * stopped hearing about long after that creature walked away.
+     *
+     * Without a view it is the old answer - what has changed since `since` -
+     * which is what the admin path and the tests ask for.
+     *
+     * The page needs the clock because every position is worked out from it:
+     * a browser whose own clock is two minutes out would otherwise draw every
+     * creature somewhere else.
      */
-    since(version) {
-      tick();
-      walk(now());
+    since(version, view = null) {
+      const at = now();
+      walk(at);
       const from = Number.isSafeInteger(version) && version > 0 ? version : 0;
+      const near = view && Number.isFinite(view.lat) && Number.isFinite(view.lon) ? view : null;
+      const reach = near && Number.isFinite(view.within)
+        ? Math.max(1, Math.min(600, view.within))
+        : within;
+      const rows = [];
+      for (const one of alive.values()) {
+        if (near) {
+          if (apart(near, whereNow(one, at)) > reach) continue;
+        } else if (one.revision <= from) continue;
+        rows.push(shown(one));
+        if (rows.length >= MOST_AT_ONCE) break;
+      }
+      const kinds = new Map();
+      for (const one of alive.values()) {
+        const totals = kinds.get(one.botType) ?? { alive: 0, requests: 0 };
+        kinds.set(one.botType, {
+          alive: totals.alive + 1,
+          requests: totals.requests + one.totalRequests,
+        });
+      }
       return {
         clock,
-        now: now(),
-        whole: from === 0,
-        creatures: [...alive.values()].filter(one => one.revision > from).map(shown),
-        gone: gone.filter(one => one.clock > from).map(one => one.id),
+        now: at,
+        // What is near is the whole of what is near: the page replaces its
+        // Moon rather than adding to it, and so lets go of what walked away.
+        whole: from === 0 || Boolean(near),
+        creatures: rows,
+        // Nothing ever leaves the Moon now. The field stays so that a page
+        // from before this still reads the answer.
+        gone: [],
         events: events.filter(one => one.clock > from),
-        // Small, and it changes only when a creature leaves, so it goes
-        // whole every time rather than being chased through revisions.
+        /** How many are alive in all, however few of them are near. */
+        alive: alive.size,
+        /** The totals the board reads, which the near list cannot give it. */
+        kinds: [...kinds].map(([botType, totals]) => ({ botType, ...totals })),
+        // Small, and it no longer changes at all, so it goes whole every time
+        // rather than being chased through revisions.
         past: [...past].map(([botType, totals]) => ({ botType, ...totals })),
       };
     },
 
-    /** Everything alive, for the page that has just arrived. */
+    /** Everything alive, for the admin path and the tests. */
     all() {
       return this.since(0);
     },

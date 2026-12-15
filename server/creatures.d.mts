@@ -1,13 +1,11 @@
 import type { IncomingMessage } from "node:http";
 
-/** How many creatures can be alive at once. */
-export const MOST_ALIVE: number;
+/** How far an answer reaches from where a page says it is looking, in units. */
+export const WITHIN: number;
 /** The least time between two visits that count towards growing. */
 export const GROWTH_GAP_MS: number;
 /** How many counting visits each level takes. */
 export const LEVELS: readonly number[];
-/** How long after its last visit a creature leaves the Moon. */
-export const GONE_MS: number;
 /** How many things that happened are remembered. */
 export const MOST_EVENTS: number;
 
@@ -117,17 +115,28 @@ export interface CreatureRegister {
    * nothing up: it is called in front of every answer this server gives.
    */
   note(request: Partial<IncomingMessage> & { url?: string; method?: string }): void;
-  /** What has changed since a revision the page holds, and the server's clock. */
-  since(version: number): {
+  /**
+   * What a page may see, and the server's clock.
+   *
+   * With a `view` it is everything within `within` units of that place,
+   * whole every time. Without one it is what has changed since the revision
+   * the page holds.
+   */
+  since(version: number, view?: { lat: number; lon: number; within?: number } | null): {
     clock: number;
     now: number;
     whole: boolean;
     creatures: CreatureRow[];
+    /** Always empty: nothing leaves the Moon. Kept for older pages. */
     gone: string[];
     events: CreatureEventRow[];
     past: CreaturePastRow[];
+    /** How many are alive in all, however few are near. */
+    alive: number;
+    /** What is alive by kind, which a list of the near ones cannot say. */
+    kinds: { botType: string; alive: number; requests: number }[];
   };
-  /** Everything alive, for a page that has just arrived. */
+  /** Everything alive, for the admin path and the tests. */
   all(): ReturnType<CreatureRegister["since"]>;
   /** Empties the queue now. For tests, and for the admin path. */
   flush(): Promise<void>;
@@ -147,8 +156,10 @@ export function createCreatures(options?: {
   /** The key the hashes are made with. Falls back to the file's own. */
   secret?: string;
   growthGapMs?: number;
-  goneMs?: number;
-  mostAlive?: number;
+  /** How far an answer reaches when a page says where it is looking. */
+  within?: number;
+  /** The whole-file register to read once if this one has nothing yet. */
+  before?: string;
   random?: () => number;
   /** How fast a creature walks, in units a second. */
   speed?: number;

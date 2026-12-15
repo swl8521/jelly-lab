@@ -243,9 +243,17 @@ export function createSharedApi(options = {}) {
           return true;
         }
 
+        // Where the page is looking, when it says: the answer is then what
+        // is near that place rather than every creature there has ever been.
+        // `?? NaN` rather than the bare value, because `Number(null)` is 0
+        // and a page that sent no view would read as looking at 0°, 0°.
+        const lat = Number(url.searchParams.get("lat") ?? NaN);
+        const lon = Number(url.searchParams.get("lon") ?? NaN);
+        const within = Number(url.searchParams.get("within") ?? NaN);
+        const view = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon, within } : null;
         response
           .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
-          .end(JSON.stringify(creatures.since(Number(url.searchParams.get("since")))));
+          .end(JSON.stringify(creatures.since(Number(url.searchParams.get("since")), view)));
         return true;
       }
 

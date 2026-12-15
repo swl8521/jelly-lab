@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import {
   botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf, justBorn, risenBy, sizeOf,
-  stageOf,
   type Creature,
 } from "../shared/creatures";
 
@@ -25,8 +24,17 @@ import {
 
 /** How far from the middle of the view a creature is drawn at all, in units. */
 export const SIGHT = 60;
-/** How many can be drawn at once. More than are ever in sight together. */
-const POOL = 12;
+/**
+ * How many can be drawn at once.
+ *
+ * Not a limit on how many may live - there is none of those any more
+ * (로드맵 A절 6-라) - but on how many are drawn. Twelve was more than were
+ * ever within sight together when a hundred was the ceiling; with the ceiling
+ * gone, "the nearest twelve" would become a lie about a crowded Moon. Forty
+ * eight bodies, haloes and chips together is some 340 objects, which three.js
+ * carries without trouble.
+ */
+const POOL = 48;
 /** How many chips go round a body, at most. One more every other level. */
 const CHIPS = 5;
 
@@ -133,7 +141,6 @@ export class CreatureLayer {
     const middle = focus.clone().normalize();
     const near: { one: Creature; at: THREE.Vector3; away: number }[] = [];
     for (const one of this.rows) {
-      if (stageOf(one, now) === "gone") continue;
       const where = creatureAt(one, now);
       const at = new THREE.Vector3(where.x, where.y, where.z);
       // Along the ground, in units: the angle between the two directions.
@@ -221,7 +228,7 @@ export class CreatureLayer {
    */
   placeOf(id: string, now: number): THREE.Vector3 | null {
     const one = this.rows.find(row => row.id === id);
-    if (!one || stageOf(one, now) === "gone") return null;
+    if (!one) return null;
     const where = creatureAt(one, now);
     return new THREE.Vector3(where.x, where.y, where.z);
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf,
-  justBorn, legAt, risenBy, sizeOf, slerp, stageOf, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
+  justBorn, legAt, risenBy, sizeOf, slerp, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
   type Creature, type Leg,
 } from "./creatures";
 import {
@@ -73,19 +73,6 @@ describe("rising out of the ground", () => {
     expect(justBorn(one, BORN + BIRTH_FRESH_MS - 1)).toBe(true);
     expect(justBorn(one, BORN + BIRTH_FRESH_MS)).toBe(false);
     expect(justBorn(one, BORN + 60 * 60_000)).toBe(false);
-  });
-});
-
-describe("the stages of a life", () => {
-  it("names the stage from the last visit alone, and nothing sleeps", () => {
-    const one = creature();
-    expect(stageOf(one, BORN)).toBe("lively");
-    expect(stageOf(one, BORN + 11 * 60_000)).toBe("calm");
-    expect(stageOf(one, BORN + 2 * 60 * 60_000)).toBe("slow");
-    // A day of silence is still only "slow": the creature is walking either
-    // way, and the week is the server letting it go.
-    expect(stageOf(one, BORN + 30 * 60 * 60_000)).toBe("slow");
-    expect(stageOf(one, BORN + 8 * 24 * 60 * 60_000)).toBe("gone");
   });
 });
 

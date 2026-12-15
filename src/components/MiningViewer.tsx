@@ -148,10 +148,11 @@ export default function MiningViewer() {
         // that is built, every visit starts at the landing site.
         manager = new MiningScene(host.current!, null, coords => {
           setPlace(coords); setReady(true);
-          // The room asks with this, so a first answer is cut down to what
-          // is near. Told as the view moves, never every frame: the scene
+          // Both rooms ask with this, so an answer is cut down to what is
+          // near. Told as the view moves, never every frame: the scene
           // reports a place only when it has changed.
           field.look(coords);
+          living.look(coords);
         }, () => setError("relief"));
         scene.current = manager;
         manager.setCompass(compass.current);
@@ -291,7 +292,7 @@ export default function MiningViewer() {
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
       now={met.now} lang={lang} onClose={() => setMet(null)} />}
     {life && <EcosystemBoard creatures={creatures.creatures} events={creatures.events} past={creatures.past}
-      now={life.now} lang={lang}
+      alive={creatures.alive} kinds={creatures.kinds} now={life.now} lang={lang}
       onCreature={id => { scene.current?.follow(id); setLife(null); }}
       onClose={() => setLife(null)} />}
     {map && <MoonMap stones={stones.stones} creatures={creatures.creatures} creatureNow={map.now}

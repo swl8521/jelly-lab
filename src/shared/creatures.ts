@@ -136,29 +136,6 @@ export const CORE_COLOURS: Record<BotType, number> = {
 };
 
 /**
- * How long since its last signal each stage gives way to the next.
- *
- * **Nothing sleeps any more** (2026-12-15 사용자 결정, 로드맵 A절 3-바): a
- * creature walks whether a robot has called lately or not. What is left is
- * how lately one called, and the last step is the week after which the
- * server lets it go - so `stageOf` says "gone" exactly when the server has
- * already stopped sending it.
- */
-export const STAGES = [
-  { stage: "lively", until: 10 * 60_000 },
-  { stage: "calm", until: 60 * 60_000 },
-  { stage: "slow", until: 7 * 24 * 60 * 60_000 },
-] as const;
-export type Stage = typeof STAGES[number]["stage"] | "gone";
-
-/** Which stage of its life a creature is in. */
-export function stageOf(one: Creature, now: number): Stage {
-  const elapsed = Math.max(0, now - one.lastSeen);
-  for (const step of STAGES) if (elapsed < step.until) return step.stage;
-  return "gone";
-}
-
-/**
  * How wide a creature is, in units, at the level it has reached.
  *
  * On a log scale with a ceiling, as the ladder itself is: a robot that has

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
-import { botTypeOf, stageOf, type Creature } from "../shared/creatures";
+import { botTypeOf, type Creature } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
 import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
@@ -46,7 +46,6 @@ export function CreatureReading({ one, now, lang, onClose }: {
   if (!one) return null;
 
   const kind = botTypeOf(one.botType);
-  const stage = stageOf(one, now);
   const last = one.recent?.at(-1);
   const proof = one.verified ? text.verified : one.claimed ? text.claimed : text.unknown;
 
@@ -63,7 +62,6 @@ export function CreatureReading({ one, now, lang, onClose }: {
       <p className="creature-intro">{text.intro(text.crawlers[kind])}</p>
       <p className="creature-about">{text.about[kind]}</p>
       <dl className="creature-facts">
-        <div><dt>{text.stage}</dt><dd>{text.stages[stage]}</dd></div>
         <div><dt>{text.level}</dt><dd>Lv.{one.level}</dd></div>
         <div><dt>{text.requests}</dt><dd>{one.totalRequests.toLocaleString()}</dd></div>
         <div><dt>{text.signal}</dt><dd>{text.ago(Math.max(0, now - one.lastSeen))}</dd></div>

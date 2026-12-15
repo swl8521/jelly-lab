@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createCreatures, levelOf, LEVELS, MOST_ALIVE, MOST_EVENTS, SPEED_UNITS_S, waypoint,
+  createCreatures, levelOf, LEVELS, MOST_EVENTS, SPEED_UNITS_S, waypoint, WITHIN,
 } from "./creatures.mjs";
 import { apart } from "./moonGeo.mjs";
 
@@ -33,7 +33,7 @@ function start(options = {}) {
   clock = options.clock ?? 1_700_000_000_000;
   let seeded = 0;
   register = createCreatures({
-    file: join(folder, "creatures.json"),
+    file: join(folder, "creatures.jsonl"),
     now: () => clock,
     // Steady numbers, so a spawn is a place rather than a surprise.
     random: () => { seeded += 0.37; return seeded % 1; },
@@ -161,42 +161,47 @@ it("takes OpenAI and Anthropic at their word, and says so", async () => {
   expect(one).toMatchObject({ botType: "gptbot", verified: false, claimed: true });
 });
 
-it("never lets unknown robots crowd a confirmed one off the Moon", async () => {
-  start({ lookup: GOOGLE_DNS, mostAlive: 4 });
+it("pushes nobody off the Moon, and takes a whole scanner network as one", async () => {
+  // There is no ceiling any more (2026-12-15 사용자 결정), so nothing has to
+  // make room. What used to protect Googlebot is now the `/24`: a scanner on
+  // a hundred addresses in one network is one creature, not a hundred.
+  start({ lookup: GOOGLE_DNS });
   await call(GOOGLE);
-  for (let scanner = 0; scanner < 12; scanner++) {
+  for (let scanner = 0; scanner < 100; scanner++) {
     clock += 1_000;
     await call(AHREFS, { ip: `198.51.100.${scanner}` });
   }
-  expect(register.size()).toBe(4);
+  expect(register.size()).toBe(2);
   expect(register.peek("googlebot")).toBeTruthy();
-  // The newest scanners are the ones still standing; the oldest made room.
-  const types = register.all().creatures.map(one => one.botType);
-  expect(types.filter(type => type === "googlebot")).toHaveLength(1);
-  expect(MOST_ALIVE).toBeGreaterThan(4);
+  // A second network is a second creature.
+  clock += 1_000;
+  await call(AHREFS, { ip: "203.0.113.9" });
+  expect(register.size()).toBe(3);
 });
 
-it("sends only what has changed, and says what went", async () => {
-  start({ goneMs: 10_000 });
+it("sends only what has changed when nobody says where they are looking", async () => {
+  start();
   await call(AHREFS, { ip: "198.51.100.1" });
   const first = register.all();
   expect(first.whole).toBe(true);
   expect(first.creatures).toHaveLength(1);
+  expect(first.alive).toBe(1);
   // Nothing has happened since: nothing to send.
   expect(register.since(first.clock).creatures).toHaveLength(0);
 
   clock += 1_000;
-  await call(AHREFS, { ip: "198.51.100.2" });
+  await call(AHREFS, { ip: "203.0.113.2" });
   const next = register.since(first.clock);
   expect(next.creatures).toHaveLength(1);
   expect(next.now).toBe(clock);
   expect(next.gone).toHaveLength(0);
 
-  // A week of silence - ten seconds, here - and the Moon takes them back.
-  clock += 11_000;
+  // A week of silence, and both are still standing: nothing expires.
+  clock += 8 * 24 * 60 * 60_000;
   const after = register.since(next.clock);
-  expect(after.gone).toHaveLength(2);
-  expect(register.size()).toBe(0);
+  expect(after.gone).toEqual([]);
+  expect(after.alive).toBe(2);
+  expect(register.size()).toBe(2);
 });
 
 it("gives away neither the identifier nor the address", async () => {
@@ -218,7 +223,7 @@ it("keeps its creatures, and its key, across a restart", async () => {
   register.close();
 
   const again = createCreatures({
-    file: join(folder, "creatures.json"), now: () => clock, timer: false, lookup: NO_DNS,
+    file: join(folder, "creatures.jsonl"), now: () => clock, timer: false, lookup: NO_DNS,
     secret: "a-key-for-the-tests-only-0123456789", saveAfterMs: 1,
   });
   register = again;
@@ -239,25 +244,27 @@ it("keeps its creatures, and its key, across a restart", async () => {
 
 it("writes a key of its own when it is given none", async () => {
   folder = mkdtempSync(join(tmpdir(), "creatures-"));
-  const file = join(folder, "creatures.json");
+  const file = join(folder, "creatures.jsonl");
   register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, saveAfterMs: 1 });
   await call(AHREFS);
   register.close();
-  const written = JSON.parse(readFileSync(file, "utf8"));
-  expect(written.secret).toHaveLength(64);
-  expect(written.creatures).toHaveLength(1);
+  const rows = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const meta = rows.filter(row => row.t === "m").at(-1);
+  expect(meta.secret).toHaveLength(64);
+  expect(rows.filter(row => row.t === "c")).toHaveLength(1);
   // Without this the register would hatch every scanner afresh on every
   // restart, because the hash it recognises them by would be a new one.
-  expect(JSON.stringify(written)).not.toContain("66.249.66.1");
+  expect(readFileSync(file, "utf8")).not.toContain("66.249.66.1");
 });
 
 it("drops a flood rather than holding it in memory", async () => {
   start();
   for (let again = 0; again < 900; again++) register.note(hit(AHREFS, { ip: `198.51.100.${again % 250}` }));
   await register.flush();
-  // Whatever got in, the queue did not grow without end and the register
-  // stayed inside its own limit.
-  expect(register.size()).toBeLessThanOrEqual(MOST_ALIVE);
+  // Whatever got in, the queue did not grow without end. There is no limit
+  // on the register itself any more; the networks are the limit.
+  expect(register.size()).toBeGreaterThan(0);
+  expect(register.size()).toBeLessThanOrEqual(2);
 });
 
 it("survives a file it did not write", async () => {
@@ -268,16 +275,19 @@ it("survives a file it did not write", async () => {
     format: 1, clock: "soon", counter: -4,
     creatures: [
       {}, { id: "c1" },
-      // A row with no last visit at all is ancient by definition, so it goes.
-      { id: "c3", botKey: "old", botType: "other", spawnLat: 0, spawnLon: 0 },
+        { id: "c3", botKey: "old", botType: "other", spawnLat: 0, spawnLon: 0 },
       { id: "c2", botKey: "k", botType: "other", spawnLat: 800, spawnLon: 0, effectiveVisits: -3, lastSeen: 1_700_000_000_000 },
     ],
     past: [{ botType: "other", creatures: "many" }],
   }), "utf8");
   register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, secret: "k".repeat(40) });
   const kept = register.all().creatures;
-  expect(kept).toHaveLength(1);
-  expect(kept[0]).toMatchObject({ id: "c2", spawnLat: 90, effectiveVisits: 1, level: 1 });
+  // Both rows that have the fields a creature needs are kept, however old
+  // their last visit: nothing expires any more. The two that have not are
+  // dropped, and a nonsense latitude is folded onto the pole.
+  expect(kept.map(one => one.id).sort()).toEqual(["c2", "c3"]);
+  expect(kept.find(one => one.id === "c2"))
+    .toMatchObject({ spawnLat: 90, effectiveVisits: 1, level: 1 });
 });
 
 it("writes down a birth, a level and a waking, and nothing else", async () => {
@@ -330,9 +340,9 @@ it("remembers the last so many events and no more", async () => {
   // A birth apiece: enough robots that the oldest entries fall off the end.
   for (let again = 0; again < MOST_EVENTS + 20; again++) {
     clock += 60_000;
-    await call(AHREFS, { ip: `203.0.113.${again % 256}`, method: "GET" });
+    // A network apiece, because a whole `/24` is one creature now.
     await call(`Mozilla/5.0 (compatible; TestBot/${again}; +http://example.test/bot)`, {
-      ip: `198.51.100.${again % 256}`,
+      ip: `198.51.${again % 256}.4`,
     });
   }
   const history = register.history();
@@ -358,14 +368,21 @@ it("does not hand out an event with a revision a page already holds", async () =
   for (const one of register.since(held).events) expect(one.clock).toBeGreaterThan(held);
 });
 
-it("counts the kinds that have left, so the board's totals do not drop", async () => {
-  start();
-  await call(AHREFS);
-  // A week of silence takes it off the Moon; what it did stays in the totals.
-  clock += 8 * 24 * 60 * 60_000;
-  const after = register.all();
-  expect(after.creatures).toHaveLength(0);
-  expect(after.past).toEqual([{ botType: "other", creatures: 1, requests: 1 }]);
+it("hands the board the totals the near list cannot give it", async () => {
+  start({ lookup: GOOGLE_DNS });
+  await call(GOOGLE);
+  clock += 1_000;
+  await call(GOOGLE);
+  clock += 1_000;
+  await call(AHREFS, { ip: "203.0.113.9" });
+  const all = register.all();
+  expect(all.alive).toBe(2);
+  expect(all.kinds).toEqual([
+    { botType: "googlebot", alive: 1, requests: 2 },
+    { botType: "other", alive: 1, requests: 1 },
+  ]);
+  // What left before 3-c is carried forward and never added to again.
+  expect(all.past).toEqual([]);
 });
 
 /** A stand-in for the stones' register: a few places, and taking them away. */
@@ -526,4 +543,121 @@ it("reads an old file with a kind of event it has never heard of", () => {
   const kept = register.history();
   expect(kept.map(one => one.what)).toEqual(["took", "woke"]);
   expect(kept[0].stone).toBe(42);
+});
+
+it("moves the whole-file register of before into lines, and keeps everything", () => {
+  folder ??= mkdtempSync(join(tmpdir(), "creatures-"));
+  const before = join(folder, "creatures.json");
+  const file = join(folder, "creatures.jsonl");
+  const born = 1_700_000_000_000;
+  writeFileSync(before, JSON.stringify({
+    format: 1, clock: 12, counter: 3, secret: "a-key-for-the-tests-only-0123456789",
+    creatures: [{
+      id: "c3", botKey: "googlebot", botType: "googlebot", verified: true, claimed: false,
+      seed: 7, spawnLat: 10, spawnLon: 20, spawnedAt: born, firstSeen: born,
+      lastSeen: born, totalRequests: 9, effectiveVisits: 6, lastGrowthAt: born, revision: 12,
+    }],
+    events: [{ id: "c3", botType: "googlebot", what: "born", level: 1, at: born, clock: 5 }],
+    past: [{ botType: "other", creatures: 2, requests: 40 }],
+  }), "utf8");
+
+  start({ file, before, clock: born });
+  const answer = register.all();
+  expect(answer.creatures).toHaveLength(1);
+  expect(answer.creatures[0]).toMatchObject({ id: "c3", totalRequests: 9, effectiveVisits: 6 });
+  expect(answer.past).toEqual([{ botType: "other", creatures: 2, requests: 40 }]);
+  expect(register.history().map(one => one.what)).toEqual(["born"]);
+  // The old file is left where it was - it is the way back - and the new one
+  // is lines.
+  expect(JSON.parse(readFileSync(before, "utf8")).format).toBe(1);
+  const rows = readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line));
+  expect(rows[0].t).toBe("m");
+  expect(rows.filter(row => row.t === "c")).toHaveLength(1);
+  expect(rows.filter(row => row.t === "e")).toHaveLength(1);
+});
+
+it("reads back the last line a creature wrote, not the first", async () => {
+  folder = mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.jsonl");
+  start({ file });
+  await call(AHREFS, { ip: "203.0.113.7" });
+  for (let again = 0; again < 5; again += 1) {
+    clock += 60_000;
+    await call(AHREFS, { ip: "203.0.113.7" });
+  }
+  const before = register.all().creatures[0];
+  expect(before.totalRequests).toBe(6);
+  register.close();
+  // Six visits, so several lines for the one creature. The folding keeps the
+  // last of them.
+  const rows = readFileSync(file, "utf8").trim().split("\n");
+  expect(rows.length).toBeGreaterThan(2);
+
+  register = createCreatures({
+    file, now: () => clock, timer: false, lookup: NO_DNS,
+    secret: "a-key-for-the-tests-only-0123456789",
+  });
+  const after = register.all().creatures;
+  expect(after).toHaveLength(1);
+  expect(after[0]).toMatchObject({
+    id: before.id, totalRequests: 6, effectiveVisits: before.effectiveVisits,
+    stones: before.stones, revision: before.revision,
+  });
+});
+
+it("answers with what is near, which is not the same as what is left", async () => {
+  start();
+  await call(AHREFS, { ip: "203.0.113.7" });
+  clock += 1_000;
+  await call(AHREFS, { ip: "198.51.100.7" });
+  expect(register.size()).toBe(2);
+
+  const [one, two] = register.all().creatures;
+  const here = { lat: one.leg.fromLat, lon: one.leg.fromLon };
+  const near = register.since(0, { ...here, within: 1 });
+  // Standing on one of them: the other is thousands of kilometres away.
+  expect(near.creatures.map(row => row.id)).toEqual([one.id]);
+  // And it is not "gone" - it is not near. Nothing has left the Moon.
+  expect(near.gone).toEqual([]);
+  expect(near.alive).toBe(2);
+  expect(near.whole).toBe(true);
+  expect(register.size()).toBe(2);
+
+  // A circle big enough for the whole Moon holds both of them.
+  const all = register.since(0, { ...here, within: 600 });
+  expect(all.creatures.map(row => row.id).sort()).toEqual([one.id, two.id].sort());
+  expect(WITHIN).toBeGreaterThan(60);
+});
+
+it("folds a file of ten thousand lines quickly enough to serve a page", () => {
+  folder = mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.jsonl");
+  const born = 1_700_000_000_000;
+  const rows = [JSON.stringify({ t: "m", clock: 1, counter: 0, secret: "k".repeat(40) })];
+  for (let index = 0; index < 10_000; index += 1) {
+    rows.push(JSON.stringify({
+      t: "c",
+      id: `c${index}`, botKey: `k${index}`, botType: "other", verified: false, claimed: false,
+      seed: index + 1, spawnLat: (index % 180) - 90, spawnLon: (index % 360) - 180,
+      spawnedAt: born, firstSeen: born, lastSeen: born, totalRequests: 1, effectiveVisits: 1,
+      lastGrowthAt: born, stones: 0, recent: [], legs: 0, leg: null, next: null,
+      revision: index + 2,
+    }));
+  }
+  writeFileSync(file, `${rows.join("\n")}\n`, "utf8");
+
+  const began = performance.now();
+  register = createCreatures({
+    file, now: () => born, timer: false, lookup: NO_DNS, secret: "k".repeat(40),
+  });
+  const took = performance.now() - began;
+  expect(register.size()).toBe(10_000);
+  // Reading is once, at startup, and it is not allowed to be a minute of it.
+  expect(took).toBeLessThan(3_000);
+
+  // And answering from ten thousand is still an answer: one circle's worth,
+  // not the lot.
+  const near = register.since(0, { lat: 0, lon: 0, within: 60 });
+  expect(near.alive).toBe(10_000);
+  expect(near.creatures.length).toBeLessThan(10_000);
 });

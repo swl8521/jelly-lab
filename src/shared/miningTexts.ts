@@ -47,7 +47,6 @@ export interface MiningTexts {
     signal: string;
     requests: string;
     level: string;
-    stage: string;
     /** The heading on the line below. */
     stones: string;
     /** `주운 돌멩이 312개 · 마지막은 MoonStone 1428` */
@@ -64,7 +63,6 @@ export interface MiningTexts {
     names: Record<string, string>;
     crawlers: Record<string, string>;
     about: Record<string, string>;
-    stages: Record<string, string>;
   };
 
   /**
@@ -78,8 +76,10 @@ export interface MiningTexts {
     title: string;
     close: string;
     open: string;
+    /** How many are alive in all. */
     alive: string;
-    visited: string;
+    /** How many of them are near enough to walk to. */
+    nearby: string;
     requests: string;
     kinds: string;
     kindLine(now: number, ever: number): string;
@@ -141,7 +141,6 @@ const KO: MiningTexts = {
     signal: "마지막 인터넷 접근",
     requests: "누적 요청",
     level: "성장 레벨",
-    stage: "접근 빈도",
     stones: "주운 돌멩이",
     stonesTaken: (count, last) => `${ko(count)}개 · 마지막은 ${last}`,
     stonesNone: "아직 주운 돌멩이가 없어요",
@@ -180,12 +179,6 @@ const KO: MiningTexts = {
       claudebot: "Anthropic이 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
       other: "검색·수집·점검 등 알 수 없는 목적으로 돌아다니는 로봇입니다. 이름만으로는 누구인지 알 수 없어요.",
     },
-    stages: {
-      lively: "자주 찾아옴",
-      calm: "가끔 찾아옴",
-      slow: "뜸해짐",
-      gone: "소멸",
-    },
   },
 
   ecosystem: {
@@ -194,7 +187,7 @@ const KO: MiningTexts = {
     close: "닫기",
     open: "생태계",
     alive: "살아 있는 생명체",
-    visited: "지금까지 다녀간 수",
+    nearby: "이 둘레에 있는 수",
     requests: "누적 요청",
     kinds: "종류별",
     kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
@@ -254,7 +247,6 @@ const EN: MiningTexts = {
     signal: "Last reached from the internet",
     requests: "Requests in all",
     level: "Level",
-    stage: "How often it calls",
     stones: "Stones taken",
     stonesTaken: (count, last) => `${en(count)} · last was ${last}`,
     stonesNone: "No stones taken yet",
@@ -300,12 +292,6 @@ const EN: MiningTexts = {
       claudebot: "Anthropic's robot, gathering text for AI training. It can be turned away in robots.txt.",
       other: "A robot going about for reasons of its own - searching, collecting, checking. Its name alone does not say whose it is.",
     },
-    stages: {
-      lively: "Calling often",
-      calm: "Calling now and then",
-      slow: "Quiet lately",
-      gone: "Gone",
-    },
   },
 
   ecosystem: {
@@ -314,7 +300,7 @@ const EN: MiningTexts = {
     close: "Close",
     open: "Ecosystem",
     alive: "Living now",
-    visited: "Have ever lived here",
+    nearby: "Within reach",
     requests: "Requests in all",
     kinds: "By kind",
     kindLine: (now, ever) => `${now} now · ${ever} in all`,

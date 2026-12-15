@@ -4,10 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
-import { createCreatures, GONE_MS, LEVELS, SPEED_UNITS_S } from "./creatures.mjs";
+import { createCreatures, LEVELS, SPEED_UNITS_S, WITHIN } from "./creatures.mjs";
 import { apart } from "./moonGeo.mjs";
 import { readCreatureReply } from "../src/shared/creatureRoom";
-import { creatureAt, STAGES } from "../src/shared/creatures";
+import { creatureAt } from "../src/shared/creatures";
+import { CREATURE_WITHIN } from "../src/shared/creatureRoom";
 import { latLonOf } from "../src/world/moon";
 
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
@@ -25,7 +26,7 @@ afterEach(async () => {
 async function start(options = {}) {
   folder = mkdtempSync(join(tmpdir(), "creatures-api-"));
   creatures = createCreatures({
-    file: join(folder, "creatures.json"), saveAfterMs: 1, timer: false, lookup: NO_DNS,
+    file: join(folder, "creatures.jsonl"), saveAfterMs: 1, timer: false, lookup: NO_DNS,
     secret: "a-key-for-the-tests-only-0123456789",
   });
   api = createSharedApi({ creatures, ...options });
@@ -158,11 +159,11 @@ it("sends a creature the page can read, field for field", async () => {
   expect(reply.now).toBe(body.now);
 });
 
-it("agrees with the page about when a creature is gone", () => {
-  // The server takes the creature off the Moon; the page stops drawing it.
-  // One outliving the other is either a creature that cannot be clicked or a
-  // gap in the Moon where something used to be.
-  expect(GONE_MS).toBe(STAGES[STAGES.length - 1].until);
+it("agrees with the page about how far an answer reaches", () => {
+  // The page asks for a circle and the server cuts to one. If the server's
+  // were the smaller, a page would draw a hole around itself and call it an
+  // empty Moon.
+  expect(CREATURE_WITHIN).toBe(WITHIN);
   expect(LEVELS).toHaveLength(5);
 });
 
@@ -199,4 +200,33 @@ it("is not there at all in a build that watches no traffic", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
   expect((await fetch(`${base}/api/shared/creatures`)).status).toBe(404);
+});
+
+it("answers with the circle a page says it is standing in", async () => {
+  const base = await start();
+  await crawl(AHREFS, "198.51.100.4");
+  await crawl("Mozilla/5.0 (compatible; TestBot/1.0; +http://example.test/bot)", "203.0.113.9");
+
+  const all = await (await fetch(`${base}/api/shared/creatures`)).json();
+  expect(all.creatures).toHaveLength(2);
+  expect(all.alive).toBe(2);
+
+  // Standing on one of them, with a circle a kilometre wide: the other is
+  // somewhere else on the Moon, and the answer says so by leaving it out -
+  // not by calling it gone.
+  const one = all.creatures[0];
+  const near = await (await fetch(
+    `${base}/api/shared/creatures?since=0&lat=${one.leg.fromLat}&lon=${one.leg.fromLon}&within=1`,
+  )).json();
+  expect(near.creatures.map(row => row.id)).toEqual([one.id]);
+  expect(near.gone).toEqual([]);
+  expect(near.alive).toBe(2);
+  expect(near.whole).toBe(true);
+  // The board's own numbers come with it, because the near list cannot say
+  // what the whole Moon holds.
+  expect(near.kinds.reduce((sum, kind) => sum + kind.alive, 0)).toBe(2);
+
+  // A page that sends no view is not read as looking at 0°, 0°.
+  const bare = await (await fetch(`${base}/api/shared/creatures?since=0`)).json();
+  expect(bare.creatures).toHaveLength(2);
 });
