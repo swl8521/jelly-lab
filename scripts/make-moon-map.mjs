@@ -147,11 +147,28 @@ const fetched = (url) => async () => {
 
 const page = (await cached("moon-gazetteer.html", fetched(GAZETTEER))).toString("utf8");
 
+/**
+ * A cell's text, as a person reads it.
+ *
+ * The gazetteer writes an apostrophe as `&#39;`, and sixty-two of the Moon's
+ * names have one - `van&#39;t Hoff`, `d&#39;Alembert`. Left as it came, the
+ * code was drawn on the ground letter by letter (2026-12-15 사용자 발견).
+ */
+function plain(text) {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    // Last, or an `&amp;#39;` would be turned twice.
+    .replace(/&amp;/g, "&");
+}
+
 /** The gazetteer answers in a web page; this is its table, one row a feature. */
 function rowsOf(html) {
   return [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/gs)]
     .map((row) => [...row[1].matchAll(/<t[dh][^>]*>(.*?)<\/t[dh]>/gs)]
-      .map((cell) => cell[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()))
+      .map((cell) => plain(cell[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()))
     .filter((cells) => cells.length >= 23 && /^\d+$/.test(cells[0]));
 }
 
