@@ -27,10 +27,8 @@ import { MOON_PLACES, type MoonPlace } from "../world/moonPlaces";
  * How far the ground patch reaches, in units.
  *
  * Past the horizon, which from a camera three units up on a ball of 173.74
- * is 32 units away. That is what lets the coarse shell be sunk out of the
- * way: if the patch stopped short of the horizon the shell would have to
- * meet it where the player can see, and a shell cannot be both coarse and
- * flush.
+ * is 32 units away. The outer quarter blends into the shell's triangles;
+ * the nearby ground keeps the height grid's unmodified heights.
  *
  * Fifty-six rather than thirty-two because the camera stands some way behind
  * the jelly and the patch is only rebuilt once the player is `PATCH_SLACK`
@@ -80,6 +78,10 @@ export class RoundGround {
   private readonly ground: THREE.Mesh;
   private readonly shell: THREE.Mesh;
   private readonly names = new THREE.Group();
+  private readonly patchUp = { value: new THREE.Vector3() };
+  private readonly patchEast = { value: new THREE.Vector3() };
+  private readonly patchNorth = { value: new THREE.Vector3() };
+  private readonly patchVisible = { value: 1 };
   private readonly drawn = new Map<string, FloorLabel>();
 
   private heights: Heights | null = null;
@@ -96,8 +98,8 @@ export class RoundGround {
   /**
    * Draws the fine patch and the names, or puts them away.
    *
-   * Off from high up, where the patch is a raised disc of detail nobody can
-   * see and rebuilding it for every drag across the ball is work for nothing
+   * Off from high up, where the patch's extra detail is below a pixel
+   * and rebuilding it for every drag across the ball is work for nothing
    * (2026-12-15 사용자 요청). Switching it back on redraws the patch wherever
    * the view has got to, because what it last held is somewhere else now.
    */
@@ -105,6 +107,7 @@ export class RoundGround {
     if (on === this.detailed) return;
     this.detailed = on;
     this.ground.visible = on;
+    this.patchVisible.value = Number(on);
     this.names.visible = on;
     if (on) this.drawnAt = null;
   }
@@ -126,6 +129,26 @@ export class RoundGround {
       new THREE.BufferGeometry(),
       new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
     );
+    // Cut out the shell under the patch instead of sinking the entire Moon.
+    // Keep a narrow overlap at the rim to cover float32/rasterization rounding.
+    (this.shell.material as THREE.MeshStandardMaterial).onBeforeCompile = shader => {
+      shader.uniforms.patchUp = this.patchUp;
+      shader.uniforms.patchEast = this.patchEast;
+      shader.uniforms.patchNorth = this.patchNorth;
+      shader.uniforms.patchVisible = this.patchVisible;
+      shader.vertexShader = `varying vec3 patchPosition;\n${shader.vertexShader}`.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\npatchPosition = position;",
+      );
+      shader.fragmentShader = `varying vec3 patchPosition;
+uniform vec3 patchUp;
+uniform vec3 patchEast;
+uniform vec3 patchNorth;
+uniform float patchVisible;
+${shader.fragmentShader}`.replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+float patchForward = dot(patchPosition, patchUp);
+vec2 patchPlane = vec2(dot(patchPosition, patchEast), dot(patchPosition, patchNorth)) * ${MOON_SPHERE_RADIUS.toFixed(8)} / max(patchForward, 0.00001);
+if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patchPlane.y)) < ${(PATCH_HALF - 0.15).toFixed(2)}) discard;`);
+    };
     // The ground takes shadows but does not cast them: one of its triangles
     // is about a texel of the shadow map, so its own shadow comes out
     // speckled. The flat floor made the same choice.
@@ -213,16 +236,20 @@ export class RoundGround {
   }
 
   private rebuildGround(to: THREE.Vector3): void {
+    const basis = basisAt(to.x, to.y, to.z);
+    this.patchUp.value.copy(basis.up);
+    this.patchEast.value.copy(basis.east);
+    this.patchNorth.value.copy(basis.north);
     this.ground.geometry.dispose();
     this.ground.geometry = meshOf(
-      groundPatch(to, PATCH_HALF, PATCH_ACROSS, this.heights),
+      groundPatch(to, PATCH_HALF, PATCH_ACROSS, this.heights, undefined, SHELL_SEGMENTS),
     );
     this.drawnAt = to.clone();
   }
 
   private rebuildShell(): void {
     this.shell.geometry.dispose();
-    this.shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, this.heights));
+    this.shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, this.heights, undefined, 0));
   }
 
   private rebuildNames(to: THREE.Vector3): void {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import * as THREE from "three";
 import {
   basisAt, drapedOnGlobe, globeShell, groundPatch, patchSpacing,
-  PATCH_NEARNESS, SHELL_SINK,
+  PATCH_NEARNESS, SHELL_SINK, shellRadius,
 } from "./MoonGlobe";
 import { NAME_SIZE } from "./floorNames";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
@@ -96,6 +97,40 @@ describe("the frame at a place on the ball", () => {
 });
 
 describe("the fine ground under the player", () => {
+  it("joins the unsunk shell at every rim vertex while keeping underfoot heights", () => {
+    for (const centre of [towards(12, 34), towards(89, 179), towards(-60, -179)]) {
+      const patch = groundPatch(centre, 56, 31, EVEN, GRID, 64);
+      const corners = cornersOf(patch);
+      expect(Math.hypot(...corners[15 * 31 + 15])).toBeCloseTo(EVEN_RADIUS, 4);
+      for (let row = 0; row < 31; row++) for (let col = 0; col < 31; col++) {
+        if (row !== 0 && row !== 30 && col !== 0 && col !== 30) continue;
+        const [x, y, z] = corners[row * 31 + col];
+        const r = Math.hypot(x, y, z);
+        expect(r).toBeCloseTo(shellRadius({ x: x / r, y: y / r, z: z / r }, 64, EVEN, GRID), 4);
+      }
+    }
+  });
+
+  it("matches triangle intersections on uneven shell terrain, including poles and the seam", () => {
+    const heights = Int16Array.from([1000, -2000, 4000, 0, -1000, 3000, 200, -500]);
+    const shell = globeShell(32, heights, GRID, 0);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(shell.positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(shell.indices, 1));
+    const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geometry, material);
+    for (const lat of [-89.9, -61, -0.1, 40, 89.9]) for (const lon of [-179.99, -90, 0.1, 78, 179.99]) {
+      const d = towards(lat, lon);
+      const direction = new THREE.Vector3(d.x, d.y, d.z);
+      const ray = new THREE.Raycaster(direction.clone().multiplyScalar(200), direction.clone().negate());
+      const hit = ray.intersectObject(mesh)[0];
+      expect(hit).toBeDefined();
+      expect(shellRadius(d, 32, heights, GRID)).toBeCloseTo(hit.point.length(), 5);
+    }
+    geometry.dispose();
+    material.dispose();
+  });
+
   it("puts every corner on the ground, not on the sphere it was laid out on", () => {
     const patch = groundPatch(towards(12, 34), 8, 17, EVEN, GRID);
 

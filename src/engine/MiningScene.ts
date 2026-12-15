@@ -36,10 +36,8 @@ const MOST_HEIGHT = 380;
 /**
  * Above this height the fine patch is put away and only the shell is drawn.
  *
- * The patch is 56 units across and sits `SHELL_SINK` above the shell, so from
- * high up it is a raised disc with a rim, and its fine detail is far below a
- * screen pixel anyway. The shell is the whole ball at real heights, which is
- * what the map shows - so above this the view **is** the map.
+ * The patch joins the shell at its rim. From high up its extra detail is
+ * below a screen pixel, so only the full shell is worth drawing.
  */
 const GLOBE_FROM = 120;
 /** The height a creature is drawn its own size at; above it, it grows. */

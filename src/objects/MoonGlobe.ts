@@ -180,6 +180,7 @@ export function groundPatch(
   across: number,
   heights: Heights | null,
   grid?: HeightGrid,
+  shellSegments?: number,
 ): GlobeMesh {
   const { up, east, north } = basisAt(centre.x, centre.y, centre.z);
   const wide = Math.max(2, Math.round(across));
@@ -202,10 +203,15 @@ export function groundPatch(
         up.y * MOON_SPHERE_RADIUS + east.y * a + north.y * b,
         up.z * MOON_SPHERE_RADIUS + east.z * a + north.z * b,
       );
-      const radius = heights
+      let radius = heights
         ? radiusAt(heights, out.x, out.y, out.z, grid)
         : MOON_SPHERE_RADIUS;
       const grey = greyOf(radius);
+      if (shellSegments) {
+        const edge = Math.max(Math.abs(a), Math.abs(b)) / halfSize;
+        const t = Math.max(0, Math.min(1, (edge - 0.75) / 0.25));
+        if (t > 0) radius += (shellRadius(out, shellSegments, heights, grid) - radius) * t * t * (3 - 2 * t);
+      }
 
       positions[at] = out.x * radius;
       positions[at + 1] = out.y * radius;
@@ -231,6 +237,7 @@ export function globeShell(
   segments: number,
   heights: Heights | null,
   grid?: HeightGrid,
+  sink = SHELL_SINK,
 ): GlobeMesh {
   const columns = Math.max(4, Math.round(segments)) + 1;
   const rows = Math.max(2, Math.round(segments / 2)) + 1;
@@ -247,8 +254,8 @@ export function globeShell(
       const out = towards(lat, lon);
       const radius = (heights
         ? radiusAt(heights, out.x, out.y, out.z, grid)
-        : MOON_SPHERE_RADIUS) - SHELL_SINK;
-      const grey = greyOf(radius + SHELL_SINK);
+        : MOON_SPHERE_RADIUS) - sink;
+      const grey = greyOf(radius + sink);
 
       positions[at] = out.x * radius;
       positions[at + 1] = out.y * radius;
@@ -260,6 +267,36 @@ export function globeShell(
   }
 
   return { positions, colours, indices: knit(columns, rows), columns, rows };
+}
+
+/** Intersects the actual shell triangles, rather than resampling the height grid. */
+export function shellRadius(direction: Vector, segments: number, heights: Heights | null, grid?: HeightGrid): number {
+  const columns = Math.max(4, Math.round(segments));
+  const rows = Math.max(2, Math.round(segments / 2));
+  const lon = Math.atan2(direction.x, direction.z) * 180 / Math.PI;
+  const lat = Math.asin(Math.max(-1, Math.min(1, direction.y))) * 180 / Math.PI;
+  const column = Math.min(columns - 1, Math.floor((lon + 180) / 360 * columns));
+  const row = Math.min(rows - 1, Math.floor((90 - lat) / 180 * rows));
+  const corner = (x: number, y: number) => {
+    const d = towards(90 - y * 180 / rows, -180 + x * 360 / columns);
+    const r = heights ? radiusAt(heights, d.x, d.y, d.z, grid) : MOON_SPHERE_RADIUS;
+    // Match the shell's float32 vertex positions.
+    return new THREE.Vector3(Math.fround(d.x * r), Math.fround(d.y * r), Math.fround(d.z * r));
+  };
+  const ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(direction.x, direction.y, direction.z));
+  const hit = new THREE.Vector3();
+  // A latitude line bows between vertices; its triangle can belong to the
+  // neighbouring row even when the direction's latitude belongs to this one.
+  for (const y of [row, row - 1, row + 1]) {
+    if (y < 0 || y >= rows) continue;
+    for (const offset of [0, -1, 1]) {
+      const x = (column + offset + columns) % columns;
+      const a = corner(x, y), b = corner(x + 1, y);
+      const c = corner(x, y + 1), d = corner(x + 1, y + 1);
+      if (ray.intersectTriangle(a, c, b, false, hit) || ray.intersectTriangle(b, c, d, false, hit)) return hit.length();
+    }
+  }
+  return heights ? radiusAt(heights, direction.x, direction.y, direction.z, grid) : MOON_SPHERE_RADIUS;
 }
 
 /**
