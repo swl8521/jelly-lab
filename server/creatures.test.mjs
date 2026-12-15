@@ -607,25 +607,32 @@ it("reads back the last line a creature wrote, not the first", async () => {
 
 it("answers with what is near, which is not the same as what is left", async () => {
   start();
-  await call(AHREFS, { ip: "203.0.113.7" });
-  clock += 1_000;
-  await call(AHREFS, { ip: "198.51.100.7" });
-  expect(register.size()).toBe(2);
+  // Twenty of them, so there are more than the handful that come whether or
+  // not they are near.
+  for (let again = 0; again < 20; again += 1) {
+    clock += 1_000;
+    await call(`Mozilla/5.0 (compatible; TestBot/${again}; +http://example.test/bot)`, {
+      ip: `198.51.${again}.4`,
+    });
+  }
+  expect(register.size()).toBe(20);
 
-  const [one, two] = register.all().creatures;
+  const [one] = register.all().creatures;
   const here = { lat: one.leg.fromLat, lon: one.leg.fromLon };
   const near = register.since(0, { ...here, within: 1 });
-  // Standing on one of them: the other is thousands of kilometres away.
-  expect(near.creatures.map(row => row.id)).toEqual([one.id]);
-  // And it is not "gone" - it is not near. Nothing has left the Moon.
+  // A circle a kilometre wide: what comes is the nearest few, nearest first,
+  // and the one being stood on is the first of them.
+  expect(near.creatures).toHaveLength(12);
+  expect(near.creatures[0].id).toBe(one.id);
+  // And the rest are not "gone" - they are not near. Nothing has left.
   expect(near.gone).toEqual([]);
-  expect(near.alive).toBe(2);
+  expect(near.alive).toBe(20);
   expect(near.whole).toBe(true);
-  expect(register.size()).toBe(2);
+  expect(register.size()).toBe(20);
 
-  // A circle big enough for the whole Moon holds both of them.
+  // A circle big enough for the whole Moon holds every one of them.
   const all = register.since(0, { ...here, within: 600 });
-  expect(all.creatures.map(row => row.id).sort()).toEqual([one.id, two.id].sort());
+  expect(all.creatures).toHaveLength(20);
   expect(WITHIN).toBeGreaterThan(60);
 });
 
@@ -660,4 +667,22 @@ it("folds a file of ten thousand lines quickly enough to serve a page", () => {
   const near = register.since(0, { lat: 0, lon: 0, within: 60 });
   expect(near.alive).toBe(10_000);
   expect(near.creatures.length).toBeLessThan(10_000);
+});
+
+it("always has somebody near enough to watch, however empty the Moon is", async () => {
+  // Five creatures on a Moon 1,091 units round: the circle a page asks about
+  // is usually empty, and an empty answer is a board with nothing to watch.
+  start();
+  for (let again = 0; again < 5; again += 1) {
+    clock += 1_000;
+    await call(`Mozilla/5.0 (compatible; TestBot/${again}; +http://example.test/bot)`, {
+      ip: `198.51.${again}.4`,
+    });
+  }
+  expect(register.size()).toBe(5);
+  const near = register.since(0, { lat: 0, lon: 0, within: 1 });
+  expect(near.creatures).toHaveLength(5);
+  // And the history is still only what the page has not been told of.
+  expect(near.wholeEvents).toBe(true);
+  expect(register.since(near.clock, { lat: 0, lon: 0, within: 1 }).wholeEvents).toBe(false);
 });

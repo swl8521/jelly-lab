@@ -211,14 +211,15 @@ it("answers with the circle a page says it is standing in", async () => {
   expect(all.creatures).toHaveLength(2);
   expect(all.alive).toBe(2);
 
-  // Standing on one of them, with a circle a kilometre wide: the other is
-  // somewhere else on the Moon, and the answer says so by leaving it out -
-  // not by calling it gone.
+  // Standing on one of them, with a circle a kilometre wide. On a Moon this
+  // empty the nearest few come anyway - otherwise there would be nothing to
+  // draw and nothing to watch - but they come nearest first, and nothing is
+  // ever called gone.
   const one = all.creatures[0];
   const near = await (await fetch(
     `${base}/api/shared/creatures?since=0&lat=${one.leg.fromLat}&lon=${one.leg.fromLon}&within=1`,
   )).json();
-  expect(near.creatures.map(row => row.id)).toEqual([one.id]);
+  expect(near.creatures[0].id).toBe(one.id);
   expect(near.gone).toEqual([]);
   expect(near.alive).toBe(2);
   expect(near.whole).toBe(true);

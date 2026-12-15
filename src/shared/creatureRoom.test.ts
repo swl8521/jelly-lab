@@ -13,8 +13,8 @@ const EVENT = (clock: number, what: CreatureEvent["what"] = "born"): CreatureEve
   ({ id: "c1", botType: "googlebot", what, level: 1, at: 1_000 + clock, clock });
 
 const reply = (over: Partial<CreatureReply> = {}): CreatureReply => ({
-  clock: 9, now: 5_000, whole: false, creatures: [], gone: [], events: [], past: [],
-  alive: 0, kinds: [], ...over,
+  clock: 9, now: 5_000, whole: false, wholeEvents: false,
+  creatures: [], gone: [], events: [], past: [], alive: 0, kinds: [], ...over,
 });
 
 it("keeps the events a patch did not mention", () => {
@@ -25,8 +25,8 @@ it("keeps the events a patch did not mention", () => {
 });
 
 it("replaces the history when the server sends a whole Moon", () => {
-  const first = applyCreatures(NO_CREATURES, reply({ whole: true, events: [EVENT(4)] }));
-  const again = applyCreatures(first, reply({ whole: true, events: [EVENT(11, "woke")] }));
+  const first = applyCreatures(NO_CREATURES, reply({ whole: true, wholeEvents: true, events: [EVENT(4)] }));
+  const again = applyCreatures(first, reply({ whole: true, wholeEvents: true, events: [EVENT(11, "woke")] }));
   expect(again.events.map(one => one.clock)).toEqual([11]);
 });
 
@@ -40,7 +40,7 @@ it("holds no more history than the server itself does", () => {
 });
 
 it("does not count one event twice when a reply repeats it", () => {
-  const first = applyCreatures(NO_CREATURES, reply({ whole: true, events: [EVENT(4)] }));
+  const first = applyCreatures(NO_CREATURES, reply({ whole: true, wholeEvents: true, events: [EVENT(4)] }));
   const again = applyCreatures(first, reply({ events: [EVENT(4)] }));
   expect(again.events).toHaveLength(1);
 });
@@ -140,4 +140,21 @@ it("takes a server that knows nothing of the circle as sending everything", () =
   });
   expect(reply!.alive).toBe(2);
   expect(reply!.kinds).toEqual([]);
+});
+
+it("keeps the history when only the creatures are sent whole", () => {
+  // The bug this exists to stop: a page that says where it is looking is
+  // sent the near creatures whole every poll. If that emptied the history
+  // too, the board would read "nothing has happened yet" for ever after the
+  // first answer, however much had happened.
+  const first = applyCreatures(NO_CREATURES, reply({
+    whole: true, wholeEvents: true, creatures: [ONE], events: [EVENT(4), EVENT(5, "took")],
+  }));
+  expect(first.events).toHaveLength(2);
+
+  const again = applyCreatures(first, reply({
+    clock: 12, whole: true, wholeEvents: false, creatures: [ONE], events: [],
+  }));
+  expect(again.events.map(one => one.clock)).toEqual([5, 4]);
+  expect(again.creatures.map(one => one.id)).toEqual(["c1"]);
 });

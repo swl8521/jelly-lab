@@ -42,6 +42,16 @@ export const WITHIN = 200;
 /** How many creatures one answer carries at most. */
 const MOST_AT_ONCE = 500;
 /**
+ * How many of the nearest are sent even when none of them is near.
+ *
+ * A Moon with five creatures on it is a Moon where the circle above is
+ * usually empty, and an empty circle is a board with nothing to watch and a
+ * page that never draws a creature. So the nearest few come anyway: the
+ * circle is what bounds the answer when the Moon is full, and this is what
+ * fills it when the Moon is empty.
+ */
+const LEAST_NEAR = 12;
+/**
  * The least time between two visits that count towards growing.
  *
  * A crawler can ask for a page many times a second; growth is meant to
@@ -846,13 +856,22 @@ export function createCreatures(options = {}) {
       const reach = near && Number.isFinite(view.within)
         ? Math.max(1, Math.min(600, view.within))
         : within;
-      const rows = [];
-      for (const one of alive.values()) {
-        if (near) {
-          if (apart(near, whereNow(one, at)) > reach) continue;
-        } else if (one.revision <= from) continue;
-        rows.push(shown(one));
-        if (rows.length >= MOST_AT_ONCE) break;
+      let rows = [];
+      if (near) {
+        // Nearest first, so what is cut is always what is furthest away.
+        const sorted = [...alive.values()]
+          .map(one => ({ one, away: apart(near, whereNow(one, at)) }))
+          .sort((first, second) => first.away - second.away);
+        rows = sorted
+          .filter((row, index) => index < LEAST_NEAR || row.away <= reach)
+          .slice(0, MOST_AT_ONCE)
+          .map(row => shown(row.one));
+      } else {
+        for (const one of alive.values()) {
+          if (one.revision <= from) continue;
+          rows.push(shown(one));
+          if (rows.length >= MOST_AT_ONCE) break;
+        }
       }
       const kinds = new Map();
       for (const one of alive.values()) {
@@ -868,6 +887,10 @@ export function createCreatures(options = {}) {
         // What is near is the whole of what is near: the page replaces its
         // Moon rather than adding to it, and so lets go of what walked away.
         whole: from === 0 || Boolean(near),
+        // The history is a patch even when the creatures are not: a page
+        // that threw away what it holds on every reply would show an empty
+        // board for ever after its first one.
+        wholeEvents: from === 0,
         creatures: rows,
         // Nothing ever leaves the Moon now. The field stays so that a page
         // from before this still reads the answer.

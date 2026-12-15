@@ -78,7 +78,7 @@ export interface MiningTexts {
     open: string;
     /** How many are alive in all. */
     alive: string;
-    /** How many of them are near enough to walk to. */
+    /** How many of them this page has been sent: the nearest ones. */
     nearby: string;
     requests: string;
     kinds: string;
@@ -187,7 +187,7 @@ const KO: MiningTexts = {
     close: "닫기",
     open: "생태계",
     alive: "살아 있는 생명체",
-    nearby: "이 둘레에 있는 수",
+    nearby: "가까이 있는 수",
     requests: "누적 요청",
     kinds: "종류별",
     kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
@@ -300,7 +300,7 @@ const EN: MiningTexts = {
     close: "Close",
     open: "Ecosystem",
     alive: "Living now",
-    nearby: "Within reach",
+    nearby: "Nearest to you",
     requests: "Requests in all",
     kinds: "By kind",
     kindLine: (now, ever) => `${now} now · ${ever} in all`,

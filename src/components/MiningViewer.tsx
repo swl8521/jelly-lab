@@ -218,7 +218,7 @@ export default function MiningViewer() {
     <button className="mining-panel-toggle" aria-expanded={panelOpen} aria-controls="mining-panel"
       onClick={() => setPanelOpen(open => !open)}>
       <span>{panelOpen ? text.closePanel : text.openPanel}</span>
-      <span>{text.creature.count(creatures.creatures.length)}</span>
+      <span>{text.creature.count(creatures.alive)}</span>
     </button>
     <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
       <div className="mining-feedback mining-language" aria-label={text.language}>
@@ -235,7 +235,7 @@ export default function MiningViewer() {
       <div className="mining-bags">
         <button className="mining-bag" onClick={toggleMap}>{text.mapButton}</button>
         <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
-          <span>{text.creature.count(creatures.creatures.length)}</span></button>
+          <span>{text.creature.count(creatures.alive)}</span></button>
       </div>
       <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
       {/* What the numbers on the stones mean, without saying "visitors": the

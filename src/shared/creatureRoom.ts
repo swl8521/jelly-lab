@@ -37,6 +37,15 @@ export interface CreatureReply {
   gone: string[];
   /** What happened that the page has not been told about yet. */
   events: CreatureEvent[];
+  /**
+   * Whether `events` is the whole history or only what is new.
+   *
+   * **Not the same question as `whole`.** The creatures are sent whole every
+   * time a page says where it is looking, because what is not near must be
+   * let go of; the history is still only what the page has not seen, and
+   * throwing the rest of it away on every reply would empty the board.
+   */
+  wholeEvents: boolean;
   /** Totals by kind, sent whole every time because they are a few numbers. */
   past: CreatureTotals[];
   /** How many are alive in all, however few of them are near. */
@@ -169,6 +178,9 @@ export function readCreatureReply(value: unknown): CreatureReply | null {
     clock: Number(reply.clock),
     now: Number(reply.now),
     whole: reply.whole === true,
+    // A server from before this said nothing, and then `whole` was the
+    // answer to both questions.
+    wholeEvents: reply.wholeEvents === undefined ? reply.whole === true : reply.wholeEvents === true,
     creatures: reply.creatures.map(readCreature).filter((one): one is Creature => one !== null),
     gone: reply.gone.filter((id): id is string => typeof id === "string"),
     // A server from before the board sends neither, and a Moon without a
@@ -211,7 +223,7 @@ export function applyCreatures(state: CreatureState, reply: CreatureReply): Crea
   // The events are a patch as well: a reply carries the ones this page has
   // not been told of, and `clock` is unique per event, so it is both the
   // order and the identity.
-  const history = new Map(reply.whole ? [] : state.events.map(one => [one.clock, one]));
+  const history = new Map(reply.wholeEvents ? [] : state.events.map(one => [one.clock, one]));
   for (const one of reply.events) history.set(one.clock, one);
   return {
     clock: reply.clock,
