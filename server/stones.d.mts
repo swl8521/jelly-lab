@@ -34,6 +34,12 @@ export interface StonesAnswer {
 export interface StonesRegister {
   visit(token: string, address?: string): { lat: number; lon: number; stone: number | null };
   since(version: number, view?: { lat: number; lon: number } | null): StonesAnswer;
+  /** The stone still standing nearest to a place, or null. */
+  nearest(
+    from: { lat: number; lon: number } | null, skip?: number | null,
+  ): { n: number; lat: number; lon: number } | null;
+  /** A creature takes a stone away. Returns what went, or null. */
+  take(n: number, by?: string, at?: number): { n: number; lat: number; lon: number } | null;
   size(): number;
   peek(n: number): { n: number; lat: number; lon: number; at: number; revision: number } | undefined;
   close(): void;

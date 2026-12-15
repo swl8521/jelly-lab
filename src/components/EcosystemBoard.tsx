@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import {
-  awake, botTypeOf, BOT_TYPES, CORE_COLOURS, stageOf,
+  botTypeOf, BOT_TYPES, CORE_COLOURS, stageOf,
   type BotType, type Creature, type CreatureEvent, type CreatureTotals,
 } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
@@ -77,7 +77,6 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
     return {
       standing,
       kinds,
-      awake: standing.filter(one => awake(one, now)).length,
       ever: kinds.reduce((sum, row) => sum + row.ever, 0),
       requests: kinds.reduce((sum, row) => sum + row.requests, 0),
     };
@@ -105,8 +104,6 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
       </header>
       <div className="ecosystem-tiles">
         <div><span>{text.ecosystem.alive}</span><strong>{tally.standing.length.toLocaleString()}</strong></div>
-        <div><span>{text.ecosystem.awake}</span><strong>{tally.awake.toLocaleString()}</strong></div>
-        <div><span>{text.ecosystem.asleep}</span><strong>{(tally.standing.length - tally.awake).toLocaleString()}</strong></div>
         <div><span>{text.ecosystem.visited}</span><strong>{tally.ever.toLocaleString()}</strong></div>
         <div><span>{text.ecosystem.requests}</span><strong>{tally.requests.toLocaleString()}</strong></div>
       </div>

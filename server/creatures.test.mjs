@@ -2,7 +2,10 @@ import { afterEach, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCreatures, ENERGY_MS, levelOf, LEVELS, MOST_ALIVE, MOST_EVENTS } from "./creatures.mjs";
+import {
+  createCreatures, levelOf, LEVELS, MOST_ALIVE, MOST_EVENTS, SPEED_UNITS_S, waypoint,
+} from "./creatures.mjs";
+import { apart } from "./moonGeo.mjs";
 
 const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
@@ -69,25 +72,7 @@ it("hatches one creature for a crawler, and nothing for a person", async () => {
   expect(register.size()).toBe(1);
 });
 
-it("counts the waking, not the sleeping, so a creature wakes where it lay down", async () => {
-  start();
-  await call(AHREFS);
-  const born = clock;
-  expect(register.all().creatures[0].motion).toBe(0);
-
-  // An hour later, still awake: the whole hour counts.
-  clock = born + 60 * 60_000;
-  await call(AHREFS);
-  expect(register.all().creatures[0].motion).toBe(60 * 60_000);
-
-  // Three days later. It ran out of energy six hours in and slept the rest,
-  // so only those six hours are added - not the three days.
-  clock = born + 60 * 60_000 + 3 * 24 * 60 * 60_000;
-  await call(AHREFS);
-  expect(register.all().creatures[0].motion).toBe(60 * 60_000 + ENERGY_MS);
-});
-
-it("takes a stored creature from before motion as awake since it was born", async () => {
+it("sets a stored creature from before the legs walking from where it stood", async () => {
   folder ??= mkdtempSync(join(tmpdir(), "creatures-"));
   const file = join(folder, "creatures.json");
   const born = 1_700_000_000_000;
@@ -102,9 +87,12 @@ it("takes a stored creature from before motion as awake since it was born", asyn
   }));
   start({ file, clock: born + 90 * 60_000 });
 
-  // No `motion` in the file: the ninety minutes from its spawn to its last
-  // visit, which is what the old reading drew for an awake creature.
-  expect(register.all().creatures[0].motion).toBe(90 * 60_000);
+  // No leg in the file: it sets out from where it was standing, now.
+  const [one] = register.all().creatures;
+  expect(one.leg.fromLat).toBe(10);
+  expect(one.leg.fromLon).toBe(20);
+  expect(one.leg.startedAt).toBe(born + 90 * 60_000);
+  expect(one.leg.arriveAt).toBeGreaterThan(one.leg.startedAt);
 });
 
 it("counts only what a crawler reads, not what the page loads", async () => {
@@ -312,12 +300,10 @@ it("writes down a birth, a level and a waking, and nothing else", async () => {
   expect(grew).toHaveLength(1);
   expect(grew[0].level).toBe(2);
 
-  // And so is the visit that finds it out of energy.
-  clock += ENERGY_MS + 60_000;
-  await call(AHREFS);
-  const woke = register.history().filter(one => one.what === "woke");
-  expect(woke).toHaveLength(1);
-  expect(woke[0].at).toBe(clock);
+  // Nothing else is ever written down: there is no waking to write (로드맵
+  // A절 3-바), so a day of calling adds no events but the levels.
+  const kinds = new Set(register.history().map(one => one.what));
+  expect([...kinds].sort()).toEqual(["born", "grew"]);
 });
 
 it("hands a page only the events it has not been told of", async () => {
@@ -330,22 +316,27 @@ it("hands a page only the events it has not been told of", async () => {
   // Nothing new: the same page asking again is told about nothing at all.
   expect(register.since(first.clock).events).toEqual([]);
 
-  clock += ENERGY_MS + 60_000;
-  await call(AHREFS);
+  // The visits that take it up a level are the next thing it is told.
+  for (let again = 0; again < LEVELS[1]; again++) {
+    clock += 60_000;
+    await call(AHREFS);
+  }
   const next = register.since(first.clock);
-  expect(next.events.map(one => one.what)).toEqual(["woke"]);
+  expect(next.events.map(one => one.what)).toEqual(["grew"]);
 });
 
 it("remembers the last so many events and no more", async () => {
   start();
+  // A birth apiece: enough robots that the oldest entries fall off the end.
   for (let again = 0; again < MOST_EVENTS + 20; again++) {
-    clock += ENERGY_MS + 60_000;
-    await call(AHREFS);
+    clock += 60_000;
+    await call(AHREFS, { ip: `203.0.113.${again % 256}`, method: "GET" });
+    await call(`Mozilla/5.0 (compatible; TestBot/${again}; +http://example.test/bot)`, {
+      ip: `198.51.100.${again % 256}`,
+    });
   }
   const history = register.history();
   expect(history).toHaveLength(MOST_EVENTS);
-  // The oldest went, so the birth is no longer in it, and the newest is last.
-  expect(history.map(one => one.what)).not.toContain("born");
   expect(history.at(-1).at).toBe(clock);
 });
 
@@ -360,8 +351,10 @@ it("does not hand out an event with a revision a page already holds", async () =
   // next thing to happen would take a number pages have been told they hold.
   register = createCreatures({ file, now: () => clock, timer: false, lookup: NO_DNS, saveAfterMs: 1 });
   const held = register.all().clock;
-  clock += ENERGY_MS + 60_000;
-  await call(AHREFS);
+  for (let again = 0; again < LEVELS[1]; again++) {
+    clock += 60_000;
+    await call(AHREFS);
+  }
   for (const one of register.since(held).events) expect(one.clock).toBeGreaterThan(held);
 });
 
@@ -373,4 +366,115 @@ it("counts the kinds that have left, so the board's totals do not drop", async (
   const after = register.all();
   expect(after.creatures).toHaveLength(0);
   expect(after.past).toEqual([{ botType: "other", creatures: 1, requests: 1 }]);
+});
+
+/** A stand-in for the stones' register: a few places, and taking them away. */
+function someStones(rows) {
+  const standing = new Map(rows.map(row => [row.n, row]));
+  const taken = [];
+  return {
+    standing,
+    taken,
+    nearestStone(lat, lon, skip = null) {
+      let best = null;
+      let least = Infinity;
+      for (const stone of standing.values()) {
+        if (skip !== null && stone.n === skip) continue;
+        const away = apart({ lat, lon }, stone);
+        if (away >= least) continue;
+        least = away;
+        best = stone;
+      }
+      return best ? { n: best.n, lat: best.lat, lon: best.lon } : null;
+    },
+    takeStone(n, by, at) {
+      if (!standing.has(n)) return null;
+      standing.delete(n);
+      taken.push({ n, by, at });
+      return { n };
+    },
+  };
+}
+
+it("walks to the nearest stone standing, and takes it when it gets there", async () => {
+  const stones = someStones([
+    { n: 1, lat: 60, lon: -120 },
+    { n: 2, lat: 12, lon: 36 },
+  ]);
+  start({ ...stones });
+  await call(AHREFS);
+  const [born] = register.all().creatures;
+  // Its spawn is wherever the seeded numbers put it; the leg is aimed at
+  // whichever of the two stones is nearer to that.
+  const near = stones.nearestStone(born.spawnLat, born.spawnLon);
+  expect(born.leg.stone).toBe(near.n);
+  expect(born.leg.toLat).toBe(near.lat);
+  expect(born.leg.toLon).toBe(near.lon);
+  // Cut to the speed it walks at: 0.2 units a second.
+  const away = apart({ lat: born.leg.fromLat, lon: born.leg.fromLon }, near);
+  expect(born.leg.arriveAt - born.leg.startedAt)
+    .toBe(Math.round((away / SPEED_UNITS_S) * 1000));
+  // And one leg is already sent ahead, to wherever it goes next.
+  expect(born.next.startedAt).toBe(born.leg.arriveAt);
+  expect(born.next.stone).not.toBe(born.leg.stone);
+
+  clock = born.leg.arriveAt;
+  const after = register.all().creatures[0];
+  expect(stones.taken).toEqual([{ n: near.n, by: born.id, at: born.leg.arriveAt }]);
+  expect(stones.standing.has(near.n)).toBe(false);
+  // The leg that was sent ahead is the one it is walking now.
+  expect(after.leg.startedAt).toBe(born.leg.arriveAt);
+  expect(after.leg.fromLat).toBe(born.leg.toLat);
+});
+
+it("never changes a leg it has started, however near a new stone turns up", async () => {
+  const stones = someStones([{ n: 1, lat: -60, lon: 150 }]);
+  start({ ...stones });
+  await call(AHREFS);
+  const [born] = register.all().creatures;
+  expect(born.leg.stone).toBe(1);
+
+  // A stone placed right where it is standing, half a minute in.
+  clock = born.leg.startedAt + 30_000;
+  stones.standing.set(2, { n: 2, lat: born.leg.fromLat, lon: born.leg.fromLon });
+  const after = register.all().creatures[0];
+  expect(after.leg).toEqual(born.leg);
+  // The leg it has not started yet is the one that is swapped: from where
+  // this one ends, the new stone is now the nearest.
+  expect(after.next.stone).toBe(2);
+  expect(after.next.startedAt).toBe(after.leg.arriveAt);
+});
+
+it("keeps walking when there is no stone anywhere on the Moon", async () => {
+  start();
+  await call(AHREFS);
+  const [born] = register.all().creatures;
+  expect(born.leg.stone).toBeNull();
+
+  // A day later it is still on a leg, and on a different one.
+  clock = born.leg.startedAt + 24 * 60 * 60_000;
+  const [after] = register.all().creatures;
+  expect(after.leg.stone).toBeNull();
+  expect(after.leg.arriveAt).toBeGreaterThan(clock);
+  expect(after.leg.startedAt).toBeGreaterThan(born.leg.startedAt);
+  expect(apart(
+    { lat: born.leg.toLat, lon: born.leg.toLon },
+    { lat: after.leg.toLat, lon: after.leg.toLon },
+  )).toBeGreaterThan(1);
+});
+
+it("draws its waypoints evenly over the whole Moon", () => {
+  // Uniform on the sphere, not on the latitude: the three bands below are of
+  // equal area, so a third of the waypoints belongs in each.
+  const bands = [0, 0, 0];
+  const total = 6_000;
+  for (let index = 0; index < total; index++) {
+    const spot = waypoint(index * 7 + 1, (index % 50) * 2);
+    const share = Math.sin((spot.lat * Math.PI) / 180);
+    bands[share < -1 / 3 ? 0 : share < 1 / 3 ? 1 : 2] += 1;
+    expect(Math.abs(spot.lat)).toBeLessThanOrEqual(90);
+    expect(Math.abs(spot.lon)).toBeLessThanOrEqual(180);
+  }
+  for (const band of bands) expect(band / total).toBeGreaterThan(0.3);
+  for (const band of bands) expect(band / total).toBeLessThan(0.37);
 });

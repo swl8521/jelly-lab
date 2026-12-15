@@ -13,10 +13,31 @@ export const MOST_EVENTS: number;
 
 /** What level this many counting visits is worth. */
 export function levelOf(visits: number): number;
-/** How fast a creature with this seed wanders, in units a second. */
+/** How fast a creature with this seed wobbles, in units a second. */
 export function speedOf(seed: number): number;
-/** How long a creature keeps moving after a visit. Matches the page's. */
-export const ENERGY_MS: number;
+/** How fast a creature crosses the ground, in units a second. */
+export const SPEED_UNITS_S: number;
+/** A number from a seed, the same everywhere, in 0 to 1. */
+export function roll(seed: number, index: number): number;
+/** Where a creature wanders to when there is no stone to fetch. */
+export function waypoint(seed: number, index: number): { lat: number; lon: number };
+
+/**
+ * One leg: a creature is always on its way from somewhere to somewhere.
+ *
+ * The two ends and the two times are everything the page is sent; where the
+ * creature is now is the ratio between them.
+ */
+export interface CreatureLeg {
+  fromLat: number;
+  fromLon: number;
+  toLat: number;
+  toLon: number;
+  startedAt: number;
+  arriveAt: number;
+  /** The stone waiting at the far end, if the far end is a stone. */
+  stone: number | null;
+}
 
 /** One creature, as everybody outside the server may see it. */
 export interface CreatureRow {
@@ -37,12 +58,12 @@ export interface CreatureRow {
   lastSeen: number;
   totalRequests: number;
   effectiveVisits: number;
-  /**
-   * How long this creature has spent awake, in milliseconds, up to
-   * `lastSeen`. The page adds the time awake since then and walks its path
-   * by the total, so a creature that slept wakes where it lay down.
-   */
+  /** Kept from before sleep was taken away, and never read. */
   motion: number;
+  /** The leg it is walking now. A started leg is never changed. */
+  leg: CreatureLeg | null;
+  /** The leg after it, sent early so the arrival is not a gap. */
+  next: CreatureLeg | null;
   revision: number;
 }
 
@@ -123,6 +144,14 @@ export function createCreatures(options?: {
   goneMs?: number;
   mostAlive?: number;
   random?: () => number;
+  /** How fast a creature walks, in units a second. */
+  speed?: number;
+  /** The nearest stone still standing, with one number passed over. */
+  nearestStone?: (
+    lat: number, lon: number, skip?: number | null,
+  ) => { n: number; lat: number; lon: number } | null;
+  /** Takes a stone away, when a creature has walked all the way to it. */
+  takeStone?: (n: number, by: string, at: number) => unknown;
   /** How often the queue is emptied, and `false` to run no timer at all. */
   drainMs?: number;
   timer?: false;

@@ -4,9 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
-import { createCreatures, ENERGY_MS as SERVER_ENERGY_MS, GONE_MS, LEVELS } from "./creatures.mjs";
+import { createCreatures, GONE_MS, LEVELS, SPEED_UNITS_S } from "./creatures.mjs";
+import { apart } from "./moonGeo.mjs";
 import { readCreatureReply } from "../src/shared/creatureRoom";
-import { ENERGY_MS, STAGES } from "../src/shared/creatures";
+import { creatureAt, STAGES } from "../src/shared/creatures";
+import { latLonOf } from "../src/world/moon";
 
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
 const NO_DNS = { reverse: async () => { throw new Error("NXDOMAIN"); } };
@@ -164,12 +166,31 @@ it("agrees with the page about when a creature is gone", () => {
   expect(LEVELS).toHaveLength(5);
 });
 
-it("agrees with the page about how long a creature stays awake", () => {
-  // The server counts the waking into `motion`; the page adds the waking
-  // since the last visit. Two different numbers here would make a creature
-  // jump the moment a reply arrived, which is the thing `motion` exists to
-  // stop.
-  expect(SERVER_ENERGY_MS).toBe(ENERGY_MS);
+it("stands exactly on the stone at the moment the server takes it", () => {
+  // The one place the two sides must agree to the metre. The server takes
+  // the stone away at `arriveAt`; the page draws the creature from the same
+  // leg. If the sway did not die away at the end, the stone would vanish
+  // from under a creature standing eight kilometres off.
+  const stone = { n: 9, lat: -37.5, lon: 141.25 };
+  const from = { lat: 18, lon: -22 };
+  const away = apart(from, stone);
+  const startedAt = 1_700_000_000_000;
+  const leg = {
+    fromLat: from.lat, fromLon: from.lon, toLat: stone.lat, toLon: stone.lon,
+    startedAt,
+    arriveAt: startedAt + Math.round((away / SPEED_UNITS_S) * 1000),
+    stone: stone.n,
+  };
+  const one = {
+    id: "c1", botType: "other", verified: false, claimed: false,
+    level: 1, seed: 424_242, speed: 0.04,
+    spawnLat: from.lat, spawnLon: from.lon,
+    spawnedAt: startedAt, firstSeen: startedAt, lastSeen: startedAt,
+    totalRequests: 1, effectiveVisits: 1, motion: 0, leg, next: null, revision: 1,
+  };
+  const where = creatureAt(one, leg.arriveAt);
+  const place = latLonOf(where.x, where.y, where.z);
+  expect(apart(place, stone)).toBeLessThan(0.001);
 });
 
 it("is not there at all in a build that watches no traffic", async () => {

@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import {
-  awake, botTypeOf, CORE_COLOURS, creatureAt, energyOf, floatOf, justBorn, risenBy, sizeOf,
-  stageOf,
+  botTypeOf, CORE_COLOURS, creatureAt, floatOf, justBorn, risenBy, sizeOf, stageOf,
   type Creature,
 } from "../shared/creatures";
 
@@ -18,8 +17,8 @@ import {
  * Each body is a rock with a glowing core and a few chips going round it. The
  * rock is the Moon's own material, because that is what the creature is made
  * of: a signal from the Earth reached the surface and what was lying there
- * stood up. How bright the core is says how lately the signal came; a
- * sleeping one is dim and still, a fossil is dimmer again and grey.
+ * stood up. Every one of them is walking - nothing sleeps and nothing is a
+ * fossil (로드맵 A절 3-바) - so they are all lit and all turning.
  */
 
 /** How far from the middle of the view a creature is drawn at all, in units. */
@@ -144,11 +143,8 @@ export class CreatureLayer {
     near.slice(0, POOL).forEach(({ one, at }, index) => {
       const body = this.bodies[index];
       const kind = botTypeOf(one.botType);
-      const stage = stageOf(one, now);
-      const fossil = stage === "fossil";
-      const lively = awake(one, now);
       const size = sizeOf(one);
-      const colour = new THREE.Color(fossil ? 0x6f6a73 : CORE_COLOURS[kind]);
+      const colour = new THREE.Color(CORE_COLOURS[kind]);
 
       // Being born: still rising out of the ground, and brighter for it.
       // Timed from when this page first saw it rather than from the birth
@@ -164,7 +160,7 @@ export class CreatureLayer {
       body.id = one.id;
       body.group.visible = true;
       body.group.position.copy(at).multiplyScalar(
-        radiusAt(at.x, at.y, at.z) + floatOf(one, now, drawnAt)
+        radiusAt(at.x, at.y, at.z) + floatOf(one, drawnAt)
         // Buried by its own height at the moment it is born, so it comes up
         // through the surface rather than fading in over it.
         - (1 - risen) * (size + 0.9),
@@ -173,12 +169,13 @@ export class CreatureLayer {
       body.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), at);
       body.group.scale.setScalar(size);
 
-      // The core fades with the energy, so how lately the signal came is
-      // something you can see across a crater.
-      const charge = lively ? 0.35 + energyOf(one, now) * 0.65 : fossil ? 0.05 : 0.14;
+      // The core's light. Nothing sleeps, so there is no energy to fade with
+      // (로드맵 A절 3-바); 3-b hangs the stones it has picked up on this same
+      // handle, from 0.85 up to 1.30.
+      const charge = 0.85;
       // The flare of the signal arriving, gone by the time it stands.
       const flare = (1 - risen) ** 2;
-      body.rock.material.color.set(fossil ? 0x6c6670 : 0x8d8792);
+      body.rock.material.color.set(0x8d8792);
       body.rock.material.emissive.copy(colour).multiplyScalar(charge * 0.5);
       body.core.material.color.copy(colour).lerp(new THREE.Color(0xffffff), charge * 0.4);
       body.core.position.set(0, 0.42, 0);
@@ -190,7 +187,7 @@ export class CreatureLayer {
 
       // One chip at the first level, one more every other level after it.
       const flying = Math.min(CHIPS, 1 + Math.floor(one.level / 2));
-      const spin = lively ? drawnAt / 1000 : 0;
+      const spin = drawnAt / 1000;
       body.chips.forEach((chip, place) => {
         chip.visible = place < flying;
         if (!chip.visible) return;
@@ -201,7 +198,7 @@ export class CreatureLayer {
         const reach = (0.52 + place * 0.05) * risen;
         chip.position.set(Math.cos(turn) * reach, lift, Math.sin(turn) * reach);
         chip.scale.setScalar(risen);
-        chip.material.color.set(fossil ? 0x6c6670 : 0x9c94a0);
+        chip.material.color.set(0x9c94a0);
       });
     });
 

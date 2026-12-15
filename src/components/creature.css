@@ -15,8 +15,6 @@
 .creature-facts .creature-wide { grid-column: 1 / -1; }
 .creature-facts dt { margin: 0; font-size: 10px; color: #a79cb3; }
 .creature-facts dd { margin: 5px 0 0; font-size: 13px; }
-.creature-meter { height: 5px; margin-top: 14px; border-radius: 999px; background: #ffffff1c; overflow: hidden; }
-.creature-meter span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7f7bd6, #9ad0ff); }
 .creature-note { margin: 12px 0 0; font-size: 10px; line-height: 1.7; color: #938a98; }
 @media (max-width: 480px) {
   .creature-reading { padding: 18px 18px 16px; }

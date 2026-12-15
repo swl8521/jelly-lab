@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
-import { botTypeOf, creatureAt, energyOf, stageOf, type Creature } from "../shared/creatures";
+import { botTypeOf, creatureAt, stageOf, type Creature } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
 import { eastWest, latLonOf, northSouth } from "../world/moon";
 import type { Lang } from "../shared/language";
@@ -11,8 +11,8 @@ import "./creature.css";
  *
  * Two kinds of line, and the panel keeps them apart. The robot's own record -
  * when it first called, when it last called, how many times - is measured,
- * and so is whether its name could be confirmed. The energy, the stage of
- * life and the level are the game's: nothing out there is sleeping.
+ * and so is whether its name could be confirmed. The stage and the level are
+ * the Moon's own: nothing out there has either.
  *
  * It never says a crawler is here now. HTTP is a knock at the door, not a
  * visit, and the page has no way of knowing whether anybody is still outside.
@@ -45,7 +45,6 @@ export function CreatureReading({ one, now, lang, onClose }: {
   const where = creatureAt(one, now);
   const place = latLonOf(where.x, where.y, where.z);
   const stage = stageOf(one, now);
-  const energy = Math.round(energyOf(one, now) * 100);
   const proof = one.verified ? text.verified : one.claimed ? text.claimed : text.unknown;
 
   return <div className="creature-backdrop"
@@ -62,7 +61,6 @@ export function CreatureReading({ one, now, lang, onClose }: {
       <p className="creature-about">{text.about[kind]}</p>
       <dl className="creature-facts">
         <div><dt>{text.stage}</dt><dd>{text.stages[stage]}</dd></div>
-        <div><dt>{text.energy}</dt><dd>{energy}%</dd></div>
         <div><dt>{text.level}</dt><dd>Lv.{one.level}</dd></div>
         <div><dt>{text.requests}</dt><dd>{one.totalRequests.toLocaleString()}</dd></div>
         <div><dt>{text.signal}</dt><dd>{text.ago(Math.max(0, now - one.lastSeen))}</dd></div>
@@ -72,9 +70,6 @@ export function CreatureReading({ one, now, lang, onClose }: {
           <dd>{northSouth(place.lat, 3)} · {eastWest(place.lon, 3)}</dd>
         </div>
       </dl>
-      <div className="creature-meter" aria-hidden="true">
-        <span style={{ width: `${energy}%` }} />
-      </div>
       <p className="creature-note">{text.note}</p>
     </section>
   </div>;

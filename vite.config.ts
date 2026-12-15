@@ -11,8 +11,13 @@ import { createStones } from './server/stones.mjs'
  * 개발 기록은 서비스 파일과 섞지 않는다.
  */
 function devRegisters() {
-  const creatures = createCreatures({ file: 'data/creatures.dev.json' });
+  // 돌멩이가 먼저다: 생명체가 가장 가까운 돌을 겨눈다.
   const stones = createStones({ file: 'data/stones.dev.jsonl' });
+  const creatures = createCreatures({
+    file: 'data/creatures.dev.json',
+    nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
+    takeStone: (n, by, at) => stones.take(n, by, at),
+  });
   // The dev server takes a fixed admin token when none is in the environment.
   // Only this server and `vite preview` do; the real one (server/start.mjs)
   // stays shut without `JELLY_ADMIN_TOKEN`. Hatching a creature by hand is

@@ -13,12 +13,19 @@ const host = process.env.HOST ?? "127.0.0.1";
 
 // 공유 기록은 빌드 산출물(root)이 아니라 저장소 옆 data/에 둔다.
 // 배포가 dist를 갈아치워도 기록은 남아야 한다.
-// The creatures are this server's own traffic, read as it is answered, so the
-// register is wired to the request hook below as well as to the API.
-const creatures = createCreatures({ file: process.env.JELLY_CREATURES ?? "data/creatures.json" });
 // 접속하면 발밑에 돌멩이 하나가 놓인다. 줄 단위로 덧붙이기만 하므로 파일이 자라도
 // 통째로 다시 쓰지 않는다(2026-12-15, 로드맵 A절 2-라).
+// 생명체가 돌을 겨누므로 돌멩이 기록이 먼저 선다.
 const stones = createStones({ file: process.env.JELLY_STONES ?? "data/stones.jsonl" });
+// The creatures are this server's own traffic, read as it is answered, so the
+// register is wired to the request hook below as well as to the API.
+// It is handed two functions rather than the stones themselves: a creature
+// knows "there is a stone that way", and nothing about the file it lives in.
+const creatures = createCreatures({
+  file: process.env.JELLY_CREATURES ?? "data/creatures.json",
+  nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
+  takeStone: (n, by, at) => stones.take(n, by, at),
+});
 const api = createSharedApi({ creatures, stones });
 const server = createStaticServer(root, api, request => creatures.note(request));
 server.on("close", () => {

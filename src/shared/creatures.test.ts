@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  awake, BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, CORE_COLOURS, creatureAt, energyOf, ENERGY_MS,
-  floatOf, justBorn, risenBy, sizeOf, stageOf,
-  type Creature,
+  BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, CORE_COLOURS, creatureAt, floatOf, justBorn, legAt,
+  risenBy, sizeOf, slerp, stageOf, TAPER_MS, WOBBLE,
+  type Creature, type Leg,
 } from "./creatures";
 import {
   applyCreatures, CREATURE_POLL_MS, NO_CREATURES, readCreatureReply,
@@ -11,6 +11,18 @@ import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 
 const BORN = 1_700_000_000_000;
 
+/**
+ * One leg, at the speed the server walks: 0.2 units a second.
+ *
+ * (12°N, 34°E) to (20°S, 120°E) is 274.1 units along the ground, so the walk
+ * takes 1,370.6 seconds - 23 minutes, which is the average leg. The numbers
+ * below are that arithmetic, rounded as the server rounds it.
+ */
+const LEG: Leg = {
+  fromLat: 12, fromLon: 34, toLat: -20, toLon: 120,
+  startedAt: BORN, arriveAt: BORN + 1_370_625, stone: 7,
+};
+
 function creature(patch: Partial<Creature> = {}): Creature {
   return {
     id: "c1", botType: "googlebot", verified: true, claimed: false,
@@ -18,6 +30,7 @@ function creature(patch: Partial<Creature> = {}): Creature {
     spawnLat: 12, spawnLon: 34,
     spawnedAt: BORN, firstSeen: BORN, lastSeen: BORN,
     totalRequests: 9, effectiveVisits: 6, motion: 0, revision: 3,
+    leg: { ...LEG }, next: null,
     ...patch,
   };
 }
@@ -63,35 +76,16 @@ describe("rising out of the ground", () => {
   });
 });
 
-describe("energy and the stages of a life", () => {
-  it("runs the energy down over six hours and no further", () => {
-    const one = creature();
-    expect(energyOf(one, BORN)).toBe(1);
-    expect(energyOf(one, BORN + ENERGY_MS / 2)).toBeCloseTo(0.5, 6);
-    expect(energyOf(one, BORN + ENERGY_MS)).toBe(0);
-    expect(energyOf(one, BORN + ENERGY_MS * 4)).toBe(0);
-    // A clock that reads before the last visit is not negative energy.
-    expect(energyOf(one, BORN - 5_000)).toBe(1);
-  });
-
-  it("names the stage from the last visit alone", () => {
+describe("the stages of a life", () => {
+  it("names the stage from the last visit alone, and nothing sleeps", () => {
     const one = creature();
     expect(stageOf(one, BORN)).toBe("lively");
     expect(stageOf(one, BORN + 11 * 60_000)).toBe("calm");
     expect(stageOf(one, BORN + 2 * 60 * 60_000)).toBe("slow");
-    expect(stageOf(one, BORN + 7 * 60 * 60_000)).toBe("asleep");
-    expect(stageOf(one, BORN + 30 * 60 * 60_000)).toBe("fossil");
+    // A day of silence is still only "slow": the creature is walking either
+    // way, and the week is the server letting it go.
+    expect(stageOf(one, BORN + 30 * 60 * 60_000)).toBe("slow");
     expect(stageOf(one, BORN + 8 * 24 * 60 * 60_000)).toBe("gone");
-  });
-
-  it("charges up again when a signal arrives", () => {
-    const asleep = creature({ lastSeen: BORN });
-    const woken = { ...asleep, lastSeen: BORN + 30 * 60 * 60_000 };
-    const now = BORN + 30 * 60 * 60_000;
-    expect(awake(asleep, now)).toBe(false);
-    expect(stageOf(asleep, now)).toBe("fossil");
-    expect(awake(woken, now)).toBe(true);
-    expect(energyOf(woken, now)).toBe(1);
   });
 });
 
@@ -103,12 +97,12 @@ describe("how a creature looks", () => {
     expect(sizes[5] / sizes[0]).toBeLessThan(3);
   });
 
-  it("settles when it falls asleep, and bobs while it is awake", () => {
+  it("bobs above the ground and never sinks into it", () => {
     const one = creature();
-    const asleep = floatOf(one, BORN + ENERGY_MS, 0);
-    for (const drawn of [0, 300, 900, 2000]) {
-      expect(floatOf(one, BORN, drawn)).toBeGreaterThan(asleep);
-    }
+    const heights = [0, 300, 900, 2000, 4000].map(drawn => floatOf(one, drawn));
+    for (const height of heights) expect(height).toBeGreaterThan(0.2);
+    // It is a bob, not a stand: the height is not the same at every moment.
+    expect(new Set(heights).size).toBeGreaterThan(1);
   });
 
   it("has a colour for every kind, and falls back to the unknown one", () => {
@@ -121,87 +115,144 @@ describe("how a creature looks", () => {
 describe("where a creature is", () => {
   it("is the same place for everybody who asks at the same moment", () => {
     const one = creature();
-    const at = BORN + 42 * 60_000;
+    const at = BORN + 7 * 60_000;
     expect(creatureAt(one, at)).toEqual(creatureAt(one, at));
-    // And a different place a minute later: it is wandering.
-    expect(apart(creatureAt(one, at), creatureAt(one, at + 60_000))).toBeGreaterThan(0.2);
+    // And a different place a minute later: it is walking. 0.2 units a
+    // second is 12 units a minute.
+    expect(apart(creatureAt(one, at), creatureAt(one, at + 60_000))).toBeGreaterThan(10);
   });
 
   it("stays on the ball", () => {
     for (const seed of [1, 77, 123_456_789, 999_999_999]) {
-      const where = creatureAt(creature({ seed }), BORN + 3 * 60 * 60_000);
+      const where = creatureAt(creature({ seed }), BORN + 5 * 60_000);
       expect(Math.hypot(where.x, where.y, where.z)).toBeCloseTo(1, 10);
     }
   });
 
-  it("never wanders out of reach of where it was born", () => {
-    // A creature's place is read off a map and walked to, so it has to still
-    // be about when somebody gets there. Walked along the path by the hour
-    // of waking, because that is what moves it.
-    const home = towards(creature().spawnLat, creature().spawnLon);
-    for (let hour = 0; hour < 200; hour++) {
-      const one = creature({ motion: hour * 60 * 60_000 });
-      expect(apart(creatureAt(one, BORN), home)).toBeLessThan(45);
+  it("sets out from exactly one end and arrives at exactly the other", () => {
+    // The whole reason the sway dies away at both ends: the moment of
+    // arrival is the moment the stone is taken, and a creature eight
+    // kilometres off would be taking a stone it is not standing on.
+    const one = creature();
+    expect(apart(creatureAt(one, LEG.startedAt), towards(LEG.fromLat, LEG.fromLon)))
+      .toBeLessThan(1e-9);
+    expect(apart(creatureAt(one, LEG.arriveAt), towards(LEG.toLat, LEG.toLon)))
+      .toBeLessThan(1e-9);
+    // And before it set out, it is still standing at the near end.
+    expect(apart(creatureAt(one, LEG.startedAt - 60_000), towards(LEG.fromLat, LEG.fromLon)))
+      .toBeLessThan(1e-9);
+  });
+
+  it("never turns back on its way", () => {
+    const one = creature();
+    const target = towards(LEG.toLat, LEG.toLon);
+    let before = Infinity;
+    for (let at = LEG.startedAt; at <= LEG.arriveAt; at += 30_000) {
+      const left = apart(creatureAt(one, at), target);
+      expect(left).toBeLessThan(before);
+      before = left;
     }
   });
 
-  it("moves at about the speed it was given", () => {
-    const one = creature({ speed: 0.03 });
-    const step = apart(creatureAt(one, BORN + 60_000), creatureAt(one, BORN + 120_000));
-    // 0.03 units a second is 1.8 a minute, and a path that doubles back
-    // covers less ground than that, never more.
-    expect(step).toBeGreaterThan(0.3);
-    expect(step).toBeLessThanOrEqual(1.9);
-  });
-
-  it("wakes where it lay down, however long it slept", () => {
-    // The whole of what `motion` is for. A creature that sleeps three days
-    // and is then visited must not reappear three days' walk along its path:
-    // somebody read its place off the map and is on the way there.
-    const asleep = creature({ motion: 90 * 60_000, lastSeen: BORN });
-    const fellAsleep = creatureAt(asleep, BORN + ENERGY_MS);
-    // The visit that wakes it. The server adds the waking it did before it
-    // ran out, and nothing for the three days it was out.
-    const woken = creature({
-      motion: 90 * 60_000 + ENERGY_MS,
-      lastSeen: BORN + 3 * 24 * 60 * 60_000,
-    });
-    const wakesAt = creatureAt(woken, woken.lastSeen);
-
-    expect(apart(fellAsleep, wakesAt)).toBeLessThan(0.001);
-  });
-
-  it("takes a row with no motion as having been awake since it was born", () => {
-    // A server from before `motion`. The old reading was the clock since the
-    // spawn, which for an awake creature is exactly this.
-    const old = creature({ lastSeen: BORN + 30 * 60_000 });
-    delete old.motion;
-    const counted = creature({ motion: 30 * 60_000, lastSeen: BORN + 30 * 60_000 });
-
-    expect(apart(creatureAt(old, old.lastSeen), creatureAt(counted, counted.lastSeen)))
-      .toBeLessThan(0.001);
-  });
-
-  it("stands still once it is asleep", () => {
+  it("sways in the middle and not at the ends", () => {
     const one = creature();
-    const slept = creatureAt(one, BORN + ENERGY_MS);
-    expect(creatureAt(one, BORN + ENERGY_MS + 60 * 60_000)).toEqual(slept);
-    expect(creatureAt(one, BORN + 5 * 24 * 60 * 60_000)).toEqual(slept);
+    const span = LEG.arriveAt - LEG.startedAt;
+    const from = towards(LEG.fromLat, LEG.fromLon);
+    const to = towards(LEG.toLat, LEG.toLon);
+    const offsets = [0.3, 0.4, 0.5, 0.6, 0.7].map(part => apart(
+      creatureAt(one, LEG.startedAt + span * part), slerp(from, to, part),
+    ));
+    // Off the line, but only a few kilometres off it, at every moment.
+    for (const off of offsets) expect(off).toBeLessThanOrEqual(WOBBLE[0] + WOBBLE[1] + 1e-9);
+    expect(Math.max(...offsets)).toBeGreaterThan(0.1);
+    // A minute from either end, the sway is on its way to nothing.
+    const near = apart(creatureAt(one, LEG.arriveAt - TAPER_MS / 2), towards(LEG.toLat, LEG.toLon));
+    const far = apart(creatureAt(one, LEG.arriveAt - TAPER_MS * 2), towards(LEG.toLat, LEG.toLon));
+    expect(near).toBeLessThan(far);
   });
 
-  it("is somewhere different for two creatures born in the same spot", () => {
+  it("keeps to the speed the leg was cut to", () => {
+    const one = creature();
+    const step = apart(creatureAt(one, BORN + 120_000), creatureAt(one, BORN + 180_000));
+    // 274.1 units in 1,370.6 seconds is 12 units a minute, give or take the sway.
+    expect(step).toBeGreaterThan(10);
+    expect(step).toBeLessThan(14);
+  });
+
+  it("walks the leg that was sent early once the first one is over", () => {
+    const next: Leg = {
+      fromLat: LEG.toLat, fromLon: LEG.toLon, toLat: 40, toLon: -60,
+      startedAt: LEG.arriveAt, arriveAt: LEG.arriveAt + 600_000, stone: null,
+    };
+    const one = creature({ next });
+    expect(legAt(one, LEG.arriveAt - 1)).toBe(one.leg);
+    expect(legAt(one, LEG.arriveAt)).toBe(next);
+    // No gap between the two: the second starts where the first ended.
+    expect(apart(creatureAt(one, LEG.arriveAt), towards(LEG.toLat, LEG.toLon)))
+      .toBeLessThan(1e-9);
+  });
+
+  it("gives a place for a creature the server said nothing about", () => {
+    // A server from before the legs, or a creature read off an old file. It
+    // stands where it was born rather than nowhere.
+    const old = creature();
+    delete old.leg;
+    delete old.next;
+    delete old.motion;
+    const where = creatureAt(old, BORN + 3 * 60 * 60_000);
+    expect(Number.isFinite(where.x + where.y + where.z)).toBe(true);
+    expect(Math.hypot(where.x, where.y, where.z)).toBeCloseTo(1, 10);
+    expect(apart(where, towards(old.spawnLat, old.spawnLon))).toBeLessThan(2);
+  });
+
+  it("is somewhere different for two creatures on the same leg", () => {
     const one = creature({ seed: 11 });
     const two = creature({ id: "c2", seed: 22 });
-    expect(apart(creatureAt(one, BORN), creatureAt(two, BORN))).toBeGreaterThan(0.5);
+    const half = (LEG.startedAt + LEG.arriveAt) / 2;
+    expect(apart(creatureAt(one, half), creatureAt(two, half))).toBeGreaterThan(0.05);
   });
 
   it("is a place a map can write down", () => {
-    const where = creatureAt(creature(), BORN + 10 * 60_000);
-    const place = latLonOf(where.x, where.y, where.z);
-    expect(place.lat).toBeGreaterThan(11);
-    expect(place.lat).toBeLessThan(13);
-    expect(place.lon).toBeGreaterThan(33);
-    expect(place.lon).toBeLessThan(35);
+    const place = latLonOf(...Object.values(creatureAt(creature(), LEG.startedAt)) as [number, number, number]);
+    expect(place.lat).toBeCloseTo(LEG.fromLat, 6);
+    expect(place.lon).toBeCloseTo(LEG.fromLon, 6);
+  });
+});
+
+describe("the great circle between two places", () => {
+  it("gives back the ends it was given", () => {
+    const a = towards(12, 34);
+    const b = towards(-20, 120);
+    expect(slerp(a, b, 0)).toBe(a);
+    expect(slerp(a, b, 1)).toBe(b);
+    expect(apart(slerp(a, b, 0.5), a)).toBeCloseTo(apart(slerp(a, b, 0.5), b), 9);
+  });
+
+  it("gives no NaN for the same place twice, or for the antipode", () => {
+    const a = towards(12, 34);
+    const here = slerp(a, { ...a }, 0.5);
+    expect(Number.isFinite(here.x + here.y + here.z)).toBe(true);
+    expect(apart(here, a)).toBeLessThan(1e-9);
+
+    const far = { x: -a.x, y: -a.y, z: -a.z };
+    for (const t of [0.25, 0.5, 0.75]) {
+      const between = slerp(a, far, t);
+      expect(Number.isFinite(between.x + between.y + between.z)).toBe(true);
+      expect(Math.hypot(between.x, between.y, between.z)).toBeCloseTo(1, 10);
+    }
+  });
+
+  it("walks a creature across the antipode without losing it", () => {
+    const one = creature({
+      leg: {
+        fromLat: 0, fromLon: 0, toLat: 0, toLon: 180,
+        startedAt: BORN, arriveAt: BORN + 600_000, stone: null,
+      },
+    });
+    for (let at = BORN; at <= BORN + 600_000; at += 60_000) {
+      const where = creatureAt(one, at);
+      expect(Number.isFinite(where.x + where.y + where.z)).toBe(true);
+    }
   });
 });
 

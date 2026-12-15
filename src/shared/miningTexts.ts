@@ -35,8 +35,8 @@ export interface MiningTexts {
    *
    * The two are kept apart on purpose. The reading a player opens says plainly
    * which lines are measured - when the robot last called, how often it has -
-   * and which are the game's own invention, which is everything about energy
-   * and sleep.
+   * and which are the game's own invention, which is the level and the stage
+   * of life.
    */
   creature: {
     none: string;
@@ -47,7 +47,6 @@ export interface MiningTexts {
     signal: string;
     requests: string;
     level: string;
-    energy: string;
     stage: string;
     place: string;
     intro(name: string): string;
@@ -68,7 +67,7 @@ export interface MiningTexts {
    * The Moon's ecosystem board: what is living now, and what has happened.
    *
    * The same line the reading draws: the counts and the history are measured,
-   * the energy and the sleep are the game's own.
+   * the creatures themselves are the game's own.
    */
   ecosystem: {
     eyebrow: string;
@@ -76,8 +75,6 @@ export interface MiningTexts {
     close: string;
     open: string;
     alive: string;
-    awake: string;
-    asleep: string;
     visited: string;
     requests: string;
     kinds: string;
@@ -136,11 +133,10 @@ const KO: MiningTexts = {
     signal: "마지막 인터넷 접근",
     requests: "누적 요청",
     level: "성장 레벨",
-    energy: "생체 에너지",
-    stage: "활동 상태",
+    stage: "접근 빈도",
     place: "달 표면 좌표",
     intro: name => `이 생명체는 ${name}이 이 웹사이트를 방문하면서 태어났습니다.`,
-    note: "마지막 인터넷 접근 시간과 요청 수는 실제 기록이고, 생체 에너지와 활동 상태는 연출입니다.",
+    note: "마지막 인터넷 접근 시간과 요청 수는 실제 기록이고, 성장 레벨과 생명체의 걸음은 연출입니다.",
     verified: "확인된 크롤러",
     claimed: "자칭 — 확인할 수단이 없어요",
     unknown: "정체불명",
@@ -175,11 +171,9 @@ const KO: MiningTexts = {
       other: "검색·수집·점검 등 알 수 없는 목적으로 돌아다니는 로봇입니다. 이름만으로는 누구인지 알 수 없어요.",
     },
     stages: {
-      lively: "활발한 활동",
-      calm: "일반 활동",
-      slow: "활동 둔화",
-      asleep: "휴면",
-      fossil: "화석",
+      lively: "자주 찾아옴",
+      calm: "가끔 찾아옴",
+      slow: "뜸해짐",
       gone: "소멸",
     },
   },
@@ -190,15 +184,13 @@ const KO: MiningTexts = {
     close: "닫기",
     open: "생태계",
     alive: "살아 있는 생명체",
-    awake: "깨어 있음",
-    asleep: "잠듦",
     visited: "지금까지 다녀간 수",
     requests: "누적 요청",
     kinds: "종류별",
     kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
     history: "최근에 일어난 일",
     historyNone: "아직 기록할 일이 없어요. 로봇이 찾아오면 여기에 남습니다.",
-    note: "다녀간 수와 요청 수는 실제 기록이고, 잠들고 깨는 것은 마지막 접근 시각으로 정한 연출입니다.",
+    note: "다녀간 수와 요청 수는 실제 기록이고, 생명체가 달을 돌아다니는 것은 연출입니다.",
     born: name => `${name}이(가) 태어났어요`,
     grew: (name, level) => `${name}이(가) 레벨 ${level}이 되었어요`,
     woke: name => `${name}이(가) 깨어났어요`,
@@ -250,11 +242,10 @@ const EN: MiningTexts = {
     signal: "Last reached from the internet",
     requests: "Requests in all",
     level: "Level",
-    energy: "Living energy",
-    stage: "Activity",
+    stage: "How often it calls",
     place: "Where on the Moon",
     intro: name => `This creature was born when ${name} read this website.`,
-    note: "The last visit and the number of requests are measured. The energy and the activity are the game's own.",
+    note: "The last visit and the number of requests are measured. The level and the creature's walk are the game's own.",
     verified: "Confirmed crawler",
     claimed: "Claimed — there is no way to check it",
     unknown: "Unidentified",
@@ -296,11 +287,9 @@ const EN: MiningTexts = {
       other: "A robot going about for reasons of its own - searching, collecting, checking. Its name alone does not say whose it is.",
     },
     stages: {
-      lively: "Lively",
-      calm: "About its business",
-      slow: "Slowing down",
-      asleep: "Dormant",
-      fossil: "A fossil",
+      lively: "Calling often",
+      calm: "Calling now and then",
+      slow: "Quiet lately",
       gone: "Gone",
     },
   },
@@ -311,15 +300,13 @@ const EN: MiningTexts = {
     close: "Close",
     open: "Ecosystem",
     alive: "Living now",
-    awake: "Awake",
-    asleep: "Asleep",
     visited: "Have ever lived here",
     requests: "Requests in all",
     kinds: "By kind",
     kindLine: (now, ever) => `${now} now · ${ever} in all`,
     history: "What has happened lately",
     historyNone: "Nothing has happened yet. It will show here when a robot calls.",
-    note: "The counts and the requests are measured. Falling asleep and waking are the game's own, read off the last visit.",
+    note: "The counts and the requests are measured. The creatures walking the Moon are the game's own.",
     born: name => `${name} was born`,
     grew: (name, level) => `${name} reached level ${level}`,
     woke: name => `${name} woke up`,

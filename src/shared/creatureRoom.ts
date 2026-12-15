@@ -1,4 +1,4 @@
-import { HAPPENINGS, KEPT_EVENTS, type Creature, type CreatureEvent, type CreatureTotals, type Happening } from "./creatures";
+import { HAPPENINGS, KEPT_EVENTS, type Creature, type CreatureEvent, type CreatureTotals, type Happening, type Leg } from "./creatures";
 
 /**
  * Keeping a page in step with the Moon's creatures.
@@ -48,6 +48,24 @@ const NUMBERS = [
   "firstSeen", "lastSeen", "totalRequests", "effectiveVisits", "revision",
 ] as const;
 
+/** One leg, or null if the server sent something that is not one. */
+export function readLeg(value: unknown): Leg | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  for (const field of ["fromLat", "fromLon", "toLat", "toLon", "startedAt", "arriveAt"]) {
+    if (!Number.isFinite(row[field])) return null;
+  }
+  return {
+    fromLat: Number(row.fromLat),
+    fromLon: Number(row.fromLon),
+    toLat: Number(row.toLat),
+    toLon: Number(row.toLon),
+    startedAt: Number(row.startedAt),
+    arriveAt: Number(row.arriveAt),
+    stone: Number.isSafeInteger(row.stone) && Number(row.stone) > 0 ? Number(row.stone) : null,
+  };
+}
+
 /** One creature, or null if the server sent something that is not one. */
 export function readCreature(value: unknown): Creature | null {
   if (!value || typeof value !== "object") return null;
@@ -69,9 +87,11 @@ export function readCreature(value: unknown): Creature | null {
     lastSeen: Number(row.lastSeen),
     totalRequests: Number(row.totalRequests),
     effectiveVisits: Number(row.effectiveVisits),
-    // Not in NUMBERS: a server from before this sends none, and a row
-    // without it is still a row. `travelled` says what that means.
+    // Not in NUMBERS: a server from before the legs sends neither, and a row
+    // without them is still a row - it stands where it was born.
     ...(Number.isFinite(row.motion) ? { motion: Number(row.motion) } : {}),
+    leg: readLeg(row.leg),
+    next: readLeg(row.next),
     revision: Number(row.revision),
   };
 }

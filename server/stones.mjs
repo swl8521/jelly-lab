@@ -1,5 +1,8 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { apart } from "./moonGeo.mjs";
+
+export { apart };
 
 /**
  * How long one visit lasts, in milliseconds.
@@ -27,18 +30,14 @@ export const WITHIN = 120;
 /** How many stones one answer carries at most. */
 export const MOST_AT_ONCE = 2_000;
 
-/** The Moon's radius in units, for the great-circle distance below. */
-const RADIUS = 173.74;
-
-/** How far apart two places are, along the ground, in units. */
-export function apart(a, b) {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const half = Math.sin(dLat / 2) ** 2
-    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * RADIUS * Math.asin(Math.min(1, Math.sqrt(half)));
-}
+/**
+ * How many taken stones are remembered, so a page can be told what went.
+ *
+ * A page polls every half minute and asks by revision, so it needs only what
+ * has gone since its last answer; this is the ceiling on the memory, not on
+ * the taking. The file keeps every one of them for ever.
+ */
+const MOST_TAKEN = 500;
 
 /**
  * The stones standing on the Moon.
@@ -193,6 +192,50 @@ export function createStones(options = {}) {
         stones: rows,
         gone: taken.filter(one => one.clock > from).map(one => one.n),
       };
+    },
+
+    /**
+     * The stone still standing nearest to a place, or null if there is none.
+     *
+     * This is what a creature aims at (`server/creatures.mjs`), handed over
+     * as a function rather than as this register, so that the creatures know
+     * nothing about files or numbers - only "there is a stone that way".
+     *
+     * `skip` is a number to pass over: the stone a creature is already on its
+     * way to, which will not be standing by the time it asks again.
+     */
+    nearest(from, skip = null) {
+      if (!from || !Number.isFinite(from.lat) || !Number.isFinite(from.lon)) return null;
+      let best = null;
+      let least = Infinity;
+      for (const stone of standing.values()) {
+        if (skip !== null && stone.n === Number(skip)) continue;
+        const away = apart(from, stone);
+        if (away >= least) continue;
+        least = away;
+        best = stone;
+      }
+      return best ? { n: best.n, lat: best.lat, lon: best.lon } : null;
+    },
+
+    /**
+     * A creature takes a stone away: the one thing that ever removes one.
+     *
+     * The gravestone is the record - `{"-": n, by, at}` - and it is appended
+     * rather than written over the line that placed the stone, so the file
+     * keeps both halves of the story. Returns the stone that went, or null
+     * if there was nothing of that number standing.
+     */
+    take(n, by = "", at = now()) {
+      if (closed) return null;
+      const stone = standing.get(Number(n));
+      if (!stone) return null;
+      standing.delete(stone.n);
+      clock += 1;
+      taken.push({ n: stone.n, clock });
+      while (taken.length > MOST_TAKEN) taken.shift();
+      append({ "-": stone.n, by: String(by).slice(0, 32), at });
+      return { n: stone.n, lat: stone.lat, lon: stone.lon };
     },
 
     /** For tests: how many stones are standing. */

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { botKeyOf, classify, clientIpOf, confirmHost, isPageRequest } from "./botClass.mjs";
+import { apart, NEAR_ANTIPODE } from "./moonGeo.mjs";
 
 /**
  * The Moon's creatures: the robots that read this site, as living things.
@@ -17,9 +18,12 @@ import { botKeyOf, classify, clientIpOf, confirmHost, isPageRequest } from "./bo
  * on the way to a page would be hundreds of milliseconds added to somebody's
  * first paint.
  *
- * Time is kept as timestamps, never as a countdown: how awake a creature is
- * and whether it has gone to sleep are worked out from `lastSeen` whenever
- * somebody asks, by the page as much as by this. Nothing ticks.
+ * Time is kept as timestamps, never as a countdown. A creature is always on
+ * its way from somewhere to somewhere - that is a **leg** - and the server
+ * sends the two ends and the two times, never a position. The page works out
+ * where it is from the ratio between them, so two browsers that agree on the
+ * clock draw it in the same spot. Nothing ticks here either: the legs are
+ * walked forward when somebody asks.
  */
 
 /**
@@ -54,15 +58,24 @@ export const LEVELS = [1, 5, 25, 120, 600];
 /** How long after its last visit a creature leaves the Moon altogether. */
 export const GONE_MS = 7 * 24 * 60 * 60_000;
 /**
- * How long a creature stays awake after a visit, and so how long it keeps
- * moving. **Must match `ENERGY_MS` in `src/shared/creatures.ts`**, which is
- * what the page draws with; a test holds the two together.
+ * How fast a creature crosses the ground, in units a second.
  *
- * The server needs it for one thing only: `motion` below counts the time a
- * creature has spent awake, and that is the time it was within this of a
- * visit.
+ * 0.2 units a second is 12 units a minute, 120km: a leg between two places on
+ * the Moon averages 273 units, so it takes about 23 minutes and never more
+ * than 46 (2026-12-15 사용자 결정, 로드맵 A절 3-다). Slower and it looks
+ * becalmed; faster and it is across the view before anybody has looked up.
  */
-export const ENERGY_MS = 6 * 60 * 60_000;
+export const SPEED_UNITS_S = 0.2;
+/** The shortest a leg may take, so a stone underfoot is not reached at once. */
+const LEAST_LEG_MS = 1_000;
+/**
+ * How many legs a creature walks through to catch up before it gives up.
+ *
+ * A creature nobody has asked about for days is behind by hundreds of legs,
+ * all of them aimed at stones that are long gone. Past this it stands where
+ * its last leg ended and sets out again from now.
+ */
+const CATCH_UP_LEGS = 8;
 /** How long a confirmed address stays confirmed before it is looked up again. */
 const PROOF_MS = 60 * 60_000;
 /** How many addresses the proof cache holds, and how many hits the queue does. */
@@ -79,10 +92,11 @@ const MOST_GONE = 200;
  *
  * The Moon's living is slow - a handful of crawlers a day - so sixty entries
  * is days of history, and a page reads the ones it has not seen by the same
- * revision it reads creatures by. Birth, a level, and waking are the three
- * that cannot be worked out from a creature's timestamps afterwards: the
- * first is in `spawnedAt`, but how often it has slept and when it grew are
- * nowhere once the visit is counted.
+ * revision it reads creatures by. Birth and a level are what cannot be worked
+ * out from a creature's timestamps afterwards: the first is in `spawnedAt`,
+ * but the page missed it, and when it grew is nowhere once the visit is
+ * counted. `woke` is no longer written - nothing sleeps - but rows from
+ * before are still read and still shown as the past they are.
  */
 export const MOST_EVENTS = 60;
 
@@ -105,14 +119,53 @@ export function speedOf(seed) {
   return 0.02 + ((seed % 1000) / 1000) * 0.03;
 }
 
+/**
+ * A number from a seed, the same everywhere, in 0 to 1.
+ *
+ * The same hash as the page's `roll` in `src/shared/creatures.ts`. The page
+ * does not need these numbers - it is sent the ends of the leg - but a
+ * waypoint drawn from the seed is reproducible, which is what makes it
+ * testable and what keeps a restarted server from sending a creature
+ * somewhere else.
+ */
+export function roll(seed, index) {
+  let value = (seed ^ (index * 0x9e3779b9)) >>> 0;
+  value = Math.imul(value ^ (value >>> 15), 0x85ebca6b) >>> 0;
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35) >>> 0;
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Where this creature wanders to when there is no stone to fetch.
+ *
+ * Uniform on the sphere - `asin(2u − 1)` rather than a flat latitude - so the
+ * poles get only their share, exactly as `spawn()` below does it.
+ */
+export function waypoint(seed, index) {
+  return {
+    lat: (Math.asin(2 * roll(seed, index) - 1) * 180) / Math.PI,
+    lon: roll(seed, index + 1) * 360 - 180,
+  };
+}
+
 export function createCreatures(options = {}) {
   const file = resolve(options.file ?? "data/creatures.json");
   const now = options.now ?? (() => Date.now());
   const saveAfterMs = options.saveAfterMs ?? SAVE_AFTER_MS;
   const growthGapMs = options.growthGapMs ?? GROWTH_GAP_MS;
   const goneMs = options.goneMs ?? GONE_MS;
-  /** How long a creature keeps moving after a visit. Shortened by tests. */
-  const energyMs = options.energyMs ?? ENERGY_MS;
+  /** How fast a creature walks, in units a second. Hurried by tests. */
+  const speed = options.speed ?? SPEED_UNITS_S;
+  /**
+   * The nearest stone still standing to a place, or null.
+   *
+   * Handed in by whoever puts the server together (`server/start.mjs`), so
+   * that this register knows nothing about the stones' file or its numbers -
+   * only "there is a stone that way". Without it a creature simply wanders.
+   */
+  const nearestStone = options.nearestStone ?? (() => null);
+  /** Takes a stone away, when a creature has walked all the way to it. */
+  const takeStone = options.takeStone ?? (() => null);
   const mostAlive = options.mostAlive ?? MOST_ALIVE;
   const lookup = options.lookup;
   const random = options.random ?? Math.random;
@@ -207,14 +260,34 @@ export function createCreatures(options = {}) {
       totalRequests: count(row.totalRequests),
       effectiveVisits: count(row.effectiveVisits, 1),
       lastGrowthAt: count(row.lastGrowthAt),
-      // A row saved before `motion` existed is taken as having been awake
-      // the whole way from its spawn to its last visit. That is exactly what
-      // the old reading drew for a creature that was awake, so nothing moves
-      // when a server is upgraded under a Moon that is already running.
-      motion: row.motion === undefined
-        ? Math.max(0, count(row.lastSeen) - count(row.spawnedAt))
-        : count(row.motion),
+      // Kept as it was found and never read again: sleep is gone, and with
+      // it the reason this existed (로드맵 A절 3-바). It stays in the file
+      // and in the answer so that a page from before the legs still draws
+      // something rather than nothing.
+      motion: count(row.motion),
+      /** How many waypoints this creature has drawn from its seed. */
+      legs: count(row.legs),
+      leg: readLeg(row.leg),
+      next: readLeg(row.next),
       revision: count(row.revision),
+    };
+  }
+
+  /** One leg off the disk, or null if it is not one. */
+  function readLeg(row) {
+    if (!row || typeof row !== "object") return null;
+    for (const field of ["fromLat", "fromLon", "toLat", "toLon", "startedAt", "arriveAt"]) {
+      if (!Number.isFinite(Number(row[field]))) return null;
+    }
+    const stone = Number(row.stone);
+    return {
+      fromLat: Number(row.fromLat),
+      fromLon: Number(row.fromLon),
+      toLat: Number(row.toLat),
+      toLon: Number(row.toLon),
+      startedAt: Math.max(0, Math.floor(Number(row.startedAt))),
+      arriveAt: Math.max(0, Math.floor(Number(row.arriveAt))),
+      stone: Number.isSafeInteger(stone) && stone > 0 ? stone : null,
     };
   }
 
@@ -344,6 +417,105 @@ export function createCreatures(options = {}) {
     return asking;
   }
 
+  /** Where a leg ends: where the next one starts from. */
+  function legEnd(leg) {
+    return { lat: leg.toLat, lon: leg.toLon };
+  }
+
+  /**
+   * One leg: from a place, starting at a time, to wherever it is going next.
+   *
+   * The destination is one of two things and never a third. If a stone is
+   * standing anywhere on the Moon, the nearest one is where it goes, and the
+   * number rides along so that arriving is taking. If there is none, it goes
+   * to a waypoint drawn from its own seed. That is the whole of the movement:
+   * the errand and the wandering are the same mechanism.
+   */
+  function planLeg(one, from, startedAt, skip = null) {
+    const found = nearestStone(from.lat, from.lon, skip);
+    let to = null;
+    let stone = null;
+    if (found && Number.isFinite(found.lat) && Number.isFinite(found.lon)) {
+      to = { lat: found.lat, lon: found.lon };
+      stone = Number(found.n);
+    } else {
+      // Not the antipode: the great circle between two opposite points is
+      // not one circle, and the page's interpolation divides by its sine.
+      // One in forty thousand rolls lands there; it is rolled again.
+      for (let tries = 0; tries < 8 && !to; tries += 1) {
+        one.legs += 2;
+        const spot = waypoint(one.seed, one.legs);
+        if (apart(from, spot) <= NEAR_ANTIPODE) to = spot;
+      }
+      // Eight rolls all on the far side does not happen. A quarter turn east
+      // is still an answer, where a NaN would be a creature that vanishes.
+      if (!to) to = { lat: from.lat, lon: ((from.lon + 270) % 360) - 180 };
+    }
+    const away = apart(from, to);
+    return {
+      fromLat: from.lat,
+      fromLon: from.lon,
+      toLat: to.lat,
+      toLon: to.lon,
+      startedAt,
+      arriveAt: startedAt + Math.max(LEAST_LEG_MS, Math.round((away / speed) * 1000)),
+      stone,
+    };
+  }
+
+  /**
+   * Walks one creature up to now: arriving, setting out, and looking ahead.
+   *
+   * **A leg that has started is never changed.** The page is told about a
+   * creature every half minute at best, so a destination swapped under it
+   * would make the creature jump, and a creature that kept re-aiming would
+   * read as dithering. A nearer stone waits for the next leg - at most 46
+   * minutes (2026-12-15 사용자 결정, 로드맵 A절 3-나).
+   */
+  function march(one, at) {
+    let changed = false;
+    if (!one.leg) {
+      one.leg = planLeg(one, { lat: one.spawnLat, lon: one.spawnLon }, at);
+      one.next = null;
+      changed = true;
+    }
+    let walked = 0;
+    while (at >= one.leg.arriveAt && walked < CATCH_UP_LEGS) {
+      // Arriving is taking: the stone this leg was aimed at goes now.
+      if (one.leg.stone) takeStone(one.leg.stone, one.id, one.leg.arriveAt);
+      const startedAt = one.leg.arriveAt;
+      const from = legEnd(one.leg);
+      one.leg = one.next && one.next.startedAt === startedAt
+        ? one.next
+        : planLeg(one, from, startedAt);
+      one.next = null;
+      changed = true;
+      walked += 1;
+    }
+    if (at >= one.leg.arriveAt) {
+      one.leg = planLeg(one, legEnd(one.leg), at);
+      one.next = null;
+      changed = true;
+    }
+    // The leg after this one, sent early: a page that hears about the
+    // arrival half a minute late would otherwise have nothing to draw in
+    // between. It has not started, so replacing it moves nothing.
+    const end = legEnd(one.leg);
+    const found = nearestStone(end.lat, end.lon, one.leg.stone);
+    const wants = found ? Number(found.n) : null;
+    if (!one.next || one.next.startedAt !== one.leg.arriveAt || one.next.stone !== wants) {
+      one.next = planLeg(one, end, one.leg.arriveAt, one.leg.stone);
+      changed = true;
+    }
+    if (changed) touch(one);
+    return changed;
+  }
+
+  /** Walks every creature up to now. Called before anything is read. */
+  function walk(at) {
+    for (const one of alive.values()) march(one, at);
+  }
+
   /** Somewhere on the whole Moon, with the poles getting only their share. */
   function spawn() {
     return {
@@ -377,21 +549,12 @@ export function createCreatures(options = {}) {
       // confirmed: the creature keeps its place and its growth.
       if (verified && !held.verified) held.verified = true;
       held.claimed = claimed;
-      // Out of energy when the signal arrived: it was asleep, and this visit
-      // is what woke it. Read before `lastSeen` moves, because afterwards
-      // the sleep is in no timestamp at all.
-      if (at - held.lastSeen >= energyMs) happened("woke", held);
       if (at - held.lastGrowthAt >= growthGapMs) {
         const was = levelOf(held.effectiveVisits);
         held.effectiveVisits += 1;
         held.lastGrowthAt = at;
         if (levelOf(held.effectiveVisits) !== was) happened("grew", held);
       }
-      // The path's own progress, so that waking does not teleport a
-      // creature. Everything else is worked out from the clock, but awake
-      // time cannot be: how long it slept between two visits is not in any
-      // single timestamp. The gap counts only up to the energy it had.
-      held.motion += Math.max(0, Math.min(at - held.lastSeen, energyMs));
       held.lastSeen = at;
       touch(held);
       return held;
@@ -415,11 +578,17 @@ export function createCreatures(options = {}) {
       effectiveVisits: 1,
       lastGrowthAt: at,
       motion: 0,
+      legs: 0,
+      leg: null,
+      next: null,
       revision: 0,
     };
     alive.set(botKey, one);
     touch(one);
     happened("born", one);
+    // It is walking from the moment it stands up: the first answer that
+    // carries it carries a leg, so nothing is ever drawn standing still.
+    march(one, at);
     return one;
   }
 
@@ -457,6 +626,8 @@ export function createCreatures(options = {}) {
       totalRequests: one.totalRequests,
       effectiveVisits: one.effectiveVisits,
       motion: one.motion,
+      leg: one.leg ? { ...one.leg } : null,
+      next: one.next ? { ...one.next } : null,
       revision: one.revision,
     };
   }
@@ -529,6 +700,7 @@ export function createCreatures(options = {}) {
      */
     since(version) {
       tick();
+      walk(now());
       const from = Number.isSafeInteger(version) && version > 0 ? version : 0;
       return {
         clock,
