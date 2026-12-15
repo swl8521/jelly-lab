@@ -6,6 +6,7 @@ import {
   type BotType, type Creature, type CreatureEvent, type CreatureTotals,
 } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
+import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
 import "./inventory.css";
 import "./ecosystem.css";
@@ -87,6 +88,8 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
     const name = text.creature.names[botTypeOf(one.botType)];
     if (one.what === "born") return text.ecosystem.born(name);
     if (one.what === "grew") return text.ecosystem.grew(name, one.level);
+    // A `took` from a server that did not say which stone is still a `took`.
+    if (one.what === "took") return text.ecosystem.took(name, stoneName(one.stone ?? 0));
     return text.ecosystem.woke(name);
   };
 

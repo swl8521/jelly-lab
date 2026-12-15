@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import {
-  botTypeOf, CORE_COLOURS, creatureAt, floatOf, justBorn, risenBy, sizeOf, stageOf,
+  botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf, justBorn, risenBy, sizeOf,
+  stageOf,
   type Creature,
 } from "../shared/creatures";
 
@@ -18,7 +19,8 @@ import {
  * rock is the Moon's own material, because that is what the creature is made
  * of: a signal from the Earth reached the surface and what was lying there
  * stood up. Every one of them is walking - nothing sleeps and nothing is a
- * fossil (로드맵 A절 3-바) - so they are all lit and all turning.
+ * fossil (로드맵 A절 3-바) - so they are all lit and all turning. **How
+ * bright the core is says how many stones it has fetched.**
  */
 
 /** How far from the middle of the view a creature is drawn at all, in units. */
@@ -169,10 +171,11 @@ export class CreatureLayer {
       body.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), at);
       body.group.scale.setScalar(size);
 
-      // The core's light. Nothing sleeps, so there is no energy to fade with
-      // (로드맵 A절 3-바); 3-b hangs the stones it has picked up on this same
-      // handle, from 0.85 up to 1.30.
-      const charge = 0.85;
+      // The core's light is the stones it has fetched, from 0.85 to 1.30
+      // (로드맵 A절 4). The crawler's visits make it big; the stones make it
+      // bright. One a person can add to, one a person cannot - so the one
+      // they can has a ceiling.
+      const charge = coreLightOf(one);
       // The flare of the signal arriving, gone by the time it stands.
       const flare = (1 - risen) ** 2;
       body.rock.material.color.set(0x8d8792);
@@ -209,6 +212,20 @@ export class CreatureLayer {
   }
 
   /** Which creature is under this ray, if any. */
+  /**
+   * Where one creature is, by its id, or null if it is not on the Moon.
+   *
+   * For the camera that follows one: it has to know where the creature is
+   * whether or not the creature is being drawn, because the whole point is
+   * that it is somewhere else now.
+   */
+  placeOf(id: string, now: number): THREE.Vector3 | null {
+    const one = this.rows.find(row => row.id === id);
+    if (!one || stageOf(one, now) === "gone") return null;
+    const where = creatureAt(one, now);
+    return new THREE.Vector3(where.x, where.y, where.z);
+  }
+
   hit(ray: THREE.Raycaster): string | null {
     const shown = this.bodies.filter(body => body.group.visible);
     const found = ray.intersectObjects(shown.map(body => body.group), true)[0];

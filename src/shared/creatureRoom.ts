@@ -92,6 +92,12 @@ export function readCreature(value: unknown): Creature | null {
     ...(Number.isFinite(row.motion) ? { motion: Number(row.motion) } : {}),
     leg: readLeg(row.leg),
     next: readLeg(row.next),
+    // Neither is in NUMBERS for the same reason: an older server sends no
+    // stones at all, and a creature that has taken none is still a creature.
+    stones: Number.isFinite(row.stones) ? Math.max(0, Math.floor(Number(row.stones))) : 0,
+    recent: Array.isArray(row.recent)
+      ? row.recent.filter(n => Number.isSafeInteger(n) && Number(n) > 0).map(Number)
+      : [],
     revision: Number(row.revision),
   };
 }
@@ -110,6 +116,9 @@ export function readEvent(value: unknown): CreatureEvent | null {
     level: Math.max(0, Math.floor(Number(row.level) || 0)),
     at: Number(row.at),
     clock: Number(row.clock),
+    ...(Number.isSafeInteger(row.stone) && Number(row.stone) > 0
+      ? { stone: Number(row.stone) }
+      : {}),
   };
 }
 

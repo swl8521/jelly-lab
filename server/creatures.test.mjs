@@ -478,3 +478,52 @@ it("draws its waypoints evenly over the whole Moon", () => {
   for (const band of bands) expect(band / total).toBeGreaterThan(0.3);
   for (const band of bands) expect(band / total).toBeLessThan(0.37);
 });
+
+it("counts the stones it takes, names the last five, and writes one line each", async () => {
+  // Six stones in a row, each where the one before it was taken, so the
+  // creature walks straight down the line and picks up all six.
+  const places = [-50, -30, -10, 10, 30, 50].map((lat, index) => ({ n: index + 1, lat, lon: 20 }));
+  const stones = someStones(places);
+  start({ ...stones });
+  await call(AHREFS);
+  const [born] = register.all().creatures;
+  expect(born.stones).toBe(0);
+  expect(born.recent).toEqual([]);
+
+  // Long enough for every one of them: eight legs is the catch-up ceiling.
+  for (let step = 0; step < 6; step += 1) {
+    clock = register.all().creatures[0].leg.arriveAt;
+  }
+  const after = register.all().creatures[0];
+  expect(after.stones).toBe(stones.taken.length);
+  expect(after.stones).toBeGreaterThan(0);
+  // Only the last five are named, oldest first, and they are the ones taken.
+  expect(after.recent).toHaveLength(Math.min(5, after.stones));
+  expect(after.recent).toEqual(stones.taken.slice(-5).map(one => one.n));
+
+  const took = register.history().filter(one => one.what === "took");
+  expect(took).toHaveLength(after.stones);
+  expect(took.map(one => one.stone)).toEqual(stones.taken.map(one => one.n));
+  expect(took[0].id).toBe(after.id);
+});
+
+it("reads an old file with a kind of event it has never heard of", () => {
+  folder ??= mkdtempSync(join(tmpdir(), "creatures-"));
+  const file = join(folder, "creatures.json");
+  const born = 1_700_000_000_000;
+  writeFileSync(file, JSON.stringify({
+    format: 1, clock: 9, counter: 1, secret: "a-key-for-the-tests-only-0123456789",
+    creatures: [],
+    // One from a newer server, one from an older one. Neither throws, and
+    // the one this register knows nothing about is simply not kept.
+    events: [
+      { id: "c1", botType: "other", what: "danced", level: 1, at: born, clock: 7 },
+      { id: "c1", botType: "other", what: "took", level: 1, at: born, clock: 8, stone: 42 },
+      { id: "c1", botType: "other", what: "woke", level: 1, at: born, clock: 9 },
+    ],
+  }));
+  start({ file, clock: born });
+  const kept = register.history();
+  expect(kept.map(one => one.what)).toEqual(["took", "woke"]);
+  expect(kept[0].stone).toBe(42);
+});

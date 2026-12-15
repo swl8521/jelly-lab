@@ -48,7 +48,11 @@ export interface MiningTexts {
     requests: string;
     level: string;
     stage: string;
-    place: string;
+    /** The heading on the line below. */
+    stones: string;
+    /** `주운 돌멩이 312개 · 마지막은 MoonStone 1428` */
+    stonesTaken(count: number, last: string): string;
+    stonesNone: string;
     intro(name: string): string;
     note: string;
     verified: string;
@@ -84,13 +88,17 @@ export interface MiningTexts {
     note: string;
     born(name: string): string;
     grew(name: string, level: number): string;
+    /** Kept for the records an older server already wrote: nothing sleeps. */
     woke(name: string): string;
+    took(name: string, stone: string): string;
   };
 
   offline: string;
 
-  helpDesktop: [string, string, string, string];
-  helpMobile: [string, string, string, string];
+  /** `구글의 정찰자을(를) 따라가는 중` - the camera is on a creature. */
+  following(name: string): string;
+  helpDesktop: [string, string, string];
+  helpMobile: [string, string, string];
   preparing: string;
   reliefError: string;
   sceneError: string;
@@ -134,7 +142,9 @@ const KO: MiningTexts = {
     requests: "누적 요청",
     level: "성장 레벨",
     stage: "접근 빈도",
-    place: "달 표면 좌표",
+    stones: "주운 돌멩이",
+    stonesTaken: (count, last) => `${ko(count)}개 · 마지막은 ${last}`,
+    stonesNone: "아직 주운 돌멩이가 없어요",
     intro: name => `이 생명체는 ${name}이 이 웹사이트를 방문하면서 태어났습니다.`,
     note: "마지막 인터넷 접근 시간과 요청 수는 실제 기록이고, 성장 레벨과 생명체의 걸음은 연출입니다.",
     verified: "확인된 크롤러",
@@ -194,12 +204,14 @@ const KO: MiningTexts = {
     born: name => `${name}이(가) 태어났어요`,
     grew: (name, level) => `${name}이(가) 레벨 ${level}이 되었어요`,
     woke: name => `${name}이(가) 깨어났어요`,
+    took: (name, stone) => `${name}이(가) ${stone}을(를) 주웠어요`,
   },
 
   offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 캔 돌을 분석에 맡길 수 없어요.",
 
-  helpDesktop: ["돌멩이 3번 클릭 · 채집", "빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
-  helpMobile: ["돌멩이 3번 터치 · 채집", "한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
+  following: name => `${name}을(를) 따라가는 중 · 화면을 끌면 풀려요`,
+  helpDesktop: ["빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
+  helpMobile: ["한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
   preparing: "달 표면을 준비하고 있어요…",
   reliefError: "지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요.",
   sceneError: "3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.",
@@ -243,7 +255,9 @@ const EN: MiningTexts = {
     requests: "Requests in all",
     level: "Level",
     stage: "How often it calls",
-    place: "Where on the Moon",
+    stones: "Stones taken",
+    stonesTaken: (count, last) => `${en(count)} · last was ${last}`,
+    stonesNone: "No stones taken yet",
     intro: name => `This creature was born when ${name} read this website.`,
     note: "The last visit and the number of requests are measured. The level and the creature's walk are the game's own.",
     verified: "Confirmed crawler",
@@ -310,12 +324,14 @@ const EN: MiningTexts = {
     born: name => `${name} was born`,
     grew: (name, level) => `${name} reached level ${level}`,
     woke: name => `${name} woke up`,
+    took: (name, stone) => `${name} took ${stone}`,
   },
 
   offline: "The server is out of reach. Nothing can be handed to the lab until it answers again.",
 
-  helpDesktop: ["Click a rock 3× · mine", "Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
-  helpMobile: ["Tap a rock 3× · mine", "One finger · move", "Two fingers · turn", "Pinch · zoom"],
+  following: name => `Following ${name} · drag to let go`,
+  helpDesktop: ["Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
+  helpMobile: ["One finger · move", "Two fingers · turn", "Pinch · zoom"],
   preparing: "Laying out the lunar surface…",
   reliefError: "The terrain heights could not be loaded. Refresh and try again.",
   sceneError: "The 3D view could not start. Check your browser's hardware acceleration.",

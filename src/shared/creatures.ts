@@ -52,6 +52,14 @@ export interface Creature {
   /** From before sleep was taken away, and never read. */
   motion?: number;
   /**
+   * How many stones it has picked up, and the last few by number.
+   *
+   * Optional, because a server from before the stones sends neither. Then it
+   * has taken none, which for that server was true.
+   */
+  stones?: number;
+  recent?: readonly number[];
+  /**
    * The leg it is walking now.
    *
    * Optional, because a server from before the legs sends none. Then it
@@ -82,9 +90,11 @@ export interface CreatureEvent {
   at: number;
   /** The revision it took, so a page asks only for what it has not seen. */
   clock: number;
+  /** Which stone, when what happened was taking one. */
+  stone?: number;
 }
 
-export const HAPPENINGS = ["born", "grew", "woke"] as const;
+export const HAPPENINGS = ["born", "grew", "woke", "took"] as const;
 export type Happening = typeof HAPPENINGS[number];
 
 /**
@@ -157,6 +167,27 @@ export function stageOf(one: Creature, now: number): Stage {
  */
 export function sizeOf(one: Creature): number {
   return 0.7 + Math.log1p(Math.max(0, one.level)) * 0.55;
+}
+
+/**
+ * How many stones a creature's core shines for, at the top.
+ *
+ * A ceiling on purpose: the number of stones is something a person can make
+ * (every visit places one), so it is not left open at the top the way the
+ * crawler's own visits are (로드맵 A절 4).
+ */
+export const STONES_FOR_FULL_LIGHT = 300;
+
+/**
+ * How brightly a creature's core burns, from 0.85 to 1.30.
+ *
+ * The crawler's visits make it **big** and the stones it has fetched make it
+ * **bright**: two axes, never added together. The handle itself is the one
+ * the energy used to turn, which fell empty when sleep was taken away.
+ */
+export function coreLightOf(one: Creature): number {
+  const stones = Math.max(0, one.stones ?? 0);
+  return 0.85 + Math.min(1, stones / STONES_FOR_FULL_LIGHT) * 0.45;
 }
 
 /**

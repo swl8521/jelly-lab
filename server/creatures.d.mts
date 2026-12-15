@@ -60,6 +60,10 @@ export interface CreatureRow {
   effectiveVisits: number;
   /** Kept from before sleep was taken away, and never read. */
   motion: number;
+  /** How many stones it has picked up. */
+  stones: number;
+  /** The last few it picked up, by number, oldest first. */
+  recent: number[];
   /** The leg it is walking now. A started leg is never changed. */
   leg: CreatureLeg | null;
   /** The leg after it, sent early so the arrival is not a gap. */
@@ -68,7 +72,7 @@ export interface CreatureRow {
 }
 
 /** What kind of thing happened to a creature. */
-export type CreatureHappening = "born" | "grew" | "woke";
+export type CreatureHappening = "born" | "grew" | "woke" | "took";
 
 /**
  * One thing that happened, for the board.
@@ -84,6 +88,8 @@ export interface CreatureEventRow {
   level: number;
   at: number;
   clock: number;
+  /** Which stone, when the thing that happened was taking one. */
+  stone?: number;
 }
 
 /** A kind's totals, counting the creatures that have already left. */

@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
-import { botTypeOf, creatureAt, stageOf, type Creature } from "../shared/creatures";
+import { botTypeOf, stageOf, type Creature } from "../shared/creatures";
 import { miningTexts } from "../shared/miningTexts";
-import { eastWest, latLonOf, northSouth } from "../world/moon";
+import { stoneName } from "../shared/stones";
 import type { Lang } from "../shared/language";
 import "./creature.css";
 
@@ -16,6 +16,10 @@ import "./creature.css";
  *
  * It never says a crawler is here now. HTTP is a knock at the door, not a
  * visit, and the page has no way of knowing whether anybody is still outside.
+ *
+ * **No coordinates.** A creature covers 1,200km in ten minutes, so a place
+ * written down here would be a lie by the time anybody walked to it
+ * (2026-12-15 사용자 결정, 로드맵 A절 3-사). `관측` follows it instead.
  */
 export function CreatureReading({ one, now, lang, onClose }: {
   one: Creature | null;
@@ -42,9 +46,8 @@ export function CreatureReading({ one, now, lang, onClose }: {
   if (!one) return null;
 
   const kind = botTypeOf(one.botType);
-  const where = creatureAt(one, now);
-  const place = latLonOf(where.x, where.y, where.z);
   const stage = stageOf(one, now);
+  const last = one.recent?.at(-1);
   const proof = one.verified ? text.verified : one.claimed ? text.claimed : text.unknown;
 
   return <div className="creature-backdrop"
@@ -66,8 +69,10 @@ export function CreatureReading({ one, now, lang, onClose }: {
         <div><dt>{text.signal}</dt><dd>{text.ago(Math.max(0, now - one.lastSeen))}</dd></div>
         <div><dt>{text.born}</dt><dd>{text.ago(Math.max(0, now - one.firstSeen))}</dd></div>
         <div className="creature-wide">
-          <dt>{text.place}</dt>
-          <dd>{northSouth(place.lat, 3)} · {eastWest(place.lon, 3)}</dd>
+          <dt>{text.stones}</dt>
+          <dd>{last === undefined
+            ? text.stonesNone
+            : text.stonesTaken(one.stones ?? 0, stoneName(last))}</dd>
         </div>
       </dl>
       <p className="creature-note">{text.note}</p>

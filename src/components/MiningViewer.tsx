@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
-import { botTypeOf, creatureAt, justBorn, type BotType } from "../shared/creatures";
+import { botTypeOf, justBorn, type BotType } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
 import { miningTexts } from "../shared/miningTexts";
 import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
-import { MAP_CREDIT, eastWest, latLonOf, northSouth } from "../world/moon";
+import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
 import { stoneName } from "../shared/stones";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
@@ -18,6 +18,10 @@ import "./mining.css";
 /**
  * A place the way a map writes it: 12.345°N · 45.678°E. The equator, the prime
  * meridian and the antimeridian get no letter, because they are neither side.
+ *
+ * Only ever used for **where the person is standing**, which does not move
+ * unless they move it. No creature's place is written down anywhere
+ * (로드맵 A절 3-사): it would be wrong by the time anybody got there.
  */
 function coordsText(lat: number, lon: number) {
   return `${northSouth(lat, 3)} · ${eastWest(lon, 3)}`;
@@ -76,9 +80,15 @@ export default function MiningViewer() {
    * one happens out of sight. The notice is what makes it an event rather
    * than a creature that was quietly always there.
    */
-  const [hatched, setHatched] = useState<
-    { kind: BotType; lat: number; lon: number; at: number } | null
-  >(null);
+  const [hatched, setHatched] = useState<{ kind: BotType; at: number } | null>(null);
+  /**
+   * The creature the camera is riding, if any.
+   *
+   * Set by the scene, which lets go the moment the ground is touched. No
+   * coordinates are shown anywhere any more (로드맵 A절 3-사) - this is what
+   * took their place.
+   */
+  const [followed, setFollowed] = useState<string | null>(null);
   /** The ecosystem board, and the server's clock when it opened. */
   const [life, setLife] = useState<{ now: number } | null>(null);
   const creatureRoom = useRef<CreatureRoom | null>(null);
@@ -114,14 +124,7 @@ export default function MiningViewer() {
         if (known.has(one.id)) continue;
         known.add(one.id);
         if (!justBorn(one, at)) continue;
-        const spot = creatureAt(one, at);
-        const where = latLonOf(spot.x, spot.y, spot.z);
-        setHatched({
-          kind: botTypeOf(one.botType),
-          lat: where.lat,
-          lon: where.lon,
-          at: Date.now(),
-        });
+        setHatched({ kind: botTypeOf(one.botType), at: Date.now() });
       }
     });
     creatureRoom.current = living;
@@ -155,6 +158,7 @@ export default function MiningViewer() {
         manager.setCreatures(living.known.creatures, () => living.now());
         manager.setStones(field.known.stones);
         manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
+        manager.watchFollow(setFollowed);
         living.start();
         field.start();
       } catch {
@@ -277,14 +281,18 @@ export default function MiningViewer() {
     }</p>}
     {hatched && <div key={`born-${hatched.at}`} className="mining-event is-creature" role="status">
       <span>{text.creature.hatched(text.creature.names[hatched.kind])}</span>
-      <strong>{coordsText(hatched.lat, hatched.lon)}</strong>
     </div>}
+    {followed !== null && <p className="mining-following" role="status">
+      {text.following(text.creature.names[botTypeOf(
+        creatures.creatures.find(one => one.id === followed)?.botType ?? "other",
+      )])}
+    </p>}
     {met !== null && <CreatureReading
       one={creatures.creatures.find(one => one.id === met.id) ?? null}
       now={met.now} lang={lang} onClose={() => setMet(null)} />}
     {life && <EcosystemBoard creatures={creatures.creatures} events={creatures.events} past={creatures.past}
       now={life.now} lang={lang}
-      onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
+      onCreature={id => { scene.current?.follow(id); setLife(null); }}
       onClose={() => setLife(null)} />}
     {map && <MoonMap stones={stones.stones} creatures={creatures.creatures} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}

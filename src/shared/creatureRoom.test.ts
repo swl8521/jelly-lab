@@ -65,3 +65,47 @@ it("throws out an event whose kind this page does not know", () => {
   });
   expect(read?.events.map(one => one.clock)).toEqual([3]);
 });
+
+it("reads the leg, the stones and which stone a `took` was about", () => {
+  const reply = readCreatureReply({
+    clock: 7, now: 5_000, whole: true, gone: [], past: [],
+    creatures: [{
+      ...ONE,
+      stones: 312,
+      recent: [1426, 1427, 1428],
+      leg: {
+        fromLat: 10, fromLon: 20, toLat: -30, toLon: 100,
+        startedAt: 1_000, arriveAt: 400_000, stone: 1428,
+      },
+      next: null,
+    }],
+    events: [{ id: "c1", botType: "googlebot", what: "took", level: 1, at: 2_000, clock: 7, stone: 1428 }],
+  });
+  const [one] = reply!.creatures;
+  expect(one.stones).toBe(312);
+  expect(one.recent).toEqual([1426, 1427, 1428]);
+  expect(one.leg?.stone).toBe(1428);
+  expect(one.leg?.arriveAt).toBe(400_000);
+  expect(one.next).toBeNull();
+  expect(reply!.events[0].stone).toBe(1428);
+});
+
+it("takes a creature from a server that knows nothing of stones or legs", () => {
+  // Every field of the old shape, and nothing of the new one: it is still a
+  // creature, with no stones and nowhere in particular to be.
+  const reply = readCreatureReply({
+    clock: 7, now: 5_000, whole: true, gone: [], past: [], events: [],
+    creatures: [{ ...ONE }],
+  });
+  const [one] = reply!.creatures;
+  expect(one.stones).toBe(0);
+  expect(one.recent).toEqual([]);
+  expect(one.leg).toBeNull();
+  // And a `took` with no number is still an event the board can draw.
+  const bare = readCreatureReply({
+    clock: 8, now: 5_000, whole: true, gone: [], past: [], creatures: [],
+    events: [{ id: "c1", botType: "googlebot", what: "took", level: 1, at: 2_000, clock: 8 }],
+  });
+  expect(bare!.events[0].what).toBe("took");
+  expect(bare!.events[0].stone).toBeUndefined();
+});

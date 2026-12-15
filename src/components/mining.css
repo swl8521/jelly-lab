@@ -83,5 +83,9 @@
 .mining-event.is-creature { top: 32%; border-color: #7fd8c080; background: #1b2a28e6; color: #d7f5ec; }
 .mining-event.is-creature strong { color: #8fe3cb; }
 
+/* Riding a creature: a quiet line under the top edge, out of the way of the
+   corner boxes, that says the view is not where the person left it. */
+.mining-following { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); margin: 0; padding: 7px 14px; border: 1px solid #7fd8c052; border-radius: 999px; background: #16201fd9; color: #cdeee5; font-size: 12px; white-space: nowrap; pointer-events: none; }
+
 /* The flag standing in the region underfoot. */
 /* The panel has two faces: what rocks are spent on, and everything else. */

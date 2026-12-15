@@ -76,6 +76,14 @@ const LEAST_LEG_MS = 1_000;
  * its last leg ended and sets out again from now.
  */
 const CATCH_UP_LEGS = 8;
+/**
+ * How many of the stones a creature has taken are named in its row.
+ *
+ * The count is the whole number; these are only the last few, for the line
+ * the reading shows. The register never holds the whole list - that is what
+ * the gravestones in `data/stones.jsonl` are (로드맵 A절 5).
+ */
+const MOST_RECENT = 5;
 /** How long a confirmed address stays confirmed before it is looked up again. */
 const PROOF_MS = 60 * 60_000;
 /** How many addresses the proof cache holds, and how many hits the queue does. */
@@ -206,8 +214,9 @@ export function createCreatures(options = {}) {
     for (const one of alive.values()) if (one.revision < 1) { clock += 1; one.revision = clock; }
     for (const row of Array.isArray(read?.events) ? read.events : []) {
       const what = row?.what;
-      if (what !== "born" && what !== "grew" && what !== "woke") continue;
+      if (what !== "born" && what !== "grew" && what !== "woke" && what !== "took") continue;
       if (typeof row.id !== "string" || typeof row.botType !== "string") continue;
+      const stone = Math.floor(Number(row.stone) || 0);
       events.push({
         id: row.id.slice(0, 32),
         botType: row.botType.slice(0, 32),
@@ -215,6 +224,7 @@ export function createCreatures(options = {}) {
         level: Math.max(0, Math.floor(Number(row.level) || 0)),
         at: Math.max(0, Math.floor(Number(row.at) || 0)),
         clock: Math.max(0, Math.floor(Number(row.clock) || 0)),
+        ...(stone > 0 ? { stone } : {}),
       });
     }
     while (events.length > MOST_EVENTS) events.shift();
@@ -267,6 +277,11 @@ export function createCreatures(options = {}) {
       motion: count(row.motion),
       /** How many waypoints this creature has drawn from its seed. */
       legs: count(row.legs),
+      /** How many stones it has picked up, and the last few by number. */
+      stones: count(row.stones),
+      recent: Array.isArray(row.recent)
+        ? row.recent.map(n => Math.floor(Number(n) || 0)).filter(n => n > 0).slice(-MOST_RECENT)
+        : [],
       leg: readLeg(row.leg),
       next: readLeg(row.next),
       revision: count(row.revision),
@@ -336,7 +351,7 @@ export function createCreatures(options = {}) {
    * here says who the robot was beyond its kind: an event is `c3 grew`, and
    * the address was never in the register to begin with.
    */
-  function happened(what, one) {
+  function happened(what, one, stone = 0) {
     clock += 1;
     events.push({
       id: one.id,
@@ -345,6 +360,9 @@ export function createCreatures(options = {}) {
       level: levelOf(one.effectiveVisits),
       at: now(),
       clock,
+      // Only a `took` carries one, and the reading of an old file that has
+      // none still reads: the page shows the number when it is there.
+      ...(stone > 0 ? { stone } : {}),
     });
     while (events.length > MOST_EVENTS) events.shift();
     later();
@@ -481,8 +499,15 @@ export function createCreatures(options = {}) {
     }
     let walked = 0;
     while (at >= one.leg.arriveAt && walked < CATCH_UP_LEGS) {
-      // Arriving is taking: the stone this leg was aimed at goes now.
-      if (one.leg.stone) takeStone(one.leg.stone, one.id, one.leg.arriveAt);
+      // Arriving is taking: the stone this leg was aimed at goes now. The
+      // count and the last few numbers are the register's own record of it;
+      // the gravestone in the stones' file is the first source (A절 5).
+      if (one.leg.stone && takeStone(one.leg.stone, one.id, one.leg.arriveAt)) {
+        one.stones += 1;
+        one.recent.push(one.leg.stone);
+        while (one.recent.length > MOST_RECENT) one.recent.shift();
+        happened("took", one, one.leg.stone);
+      }
       const startedAt = one.leg.arriveAt;
       const from = legEnd(one.leg);
       one.leg = one.next && one.next.startedAt === startedAt
@@ -578,6 +603,8 @@ export function createCreatures(options = {}) {
       effectiveVisits: 1,
       lastGrowthAt: at,
       motion: 0,
+      stones: 0,
+      recent: [],
       legs: 0,
       leg: null,
       next: null,
@@ -626,6 +653,9 @@ export function createCreatures(options = {}) {
       totalRequests: one.totalRequests,
       effectiveVisits: one.effectiveVisits,
       motion: one.motion,
+      /** How many stones it has taken, and the last few by number. */
+      stones: one.stones,
+      recent: [...one.recent],
       leg: one.leg ? { ...one.leg } : null,
       next: one.next ? { ...one.next } : null,
       revision: one.revision,

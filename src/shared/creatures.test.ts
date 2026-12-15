@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, CORE_COLOURS, creatureAt, floatOf, justBorn, legAt,
-  risenBy, sizeOf, slerp, stageOf, TAPER_MS, WOBBLE,
+  BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf,
+  justBorn, legAt, risenBy, sizeOf, slerp, stageOf, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
   type Creature, type Leg,
 } from "./creatures";
 import {
@@ -103,6 +103,21 @@ describe("how a creature looks", () => {
     for (const height of heights) expect(height).toBeGreaterThan(0.2);
     // It is a bob, not a stand: the height is not the same at every moment.
     expect(new Set(heights).size).toBeGreaterThan(1);
+  });
+
+  it("shines with the stones it has fetched, and no brighter", () => {
+    // The two axes never meet: the crawler's visits are the size, the stones
+    // are the light, and the light has a ceiling because a person can make
+    // stones and cannot make visits.
+    expect(coreLightOf(creature())).toBeCloseTo(0.85, 6);
+    expect(coreLightOf(creature({ stones: 0 }))).toBeCloseTo(0.85, 6);
+    expect(coreLightOf(creature({ stones: STONES_FOR_FULL_LIGHT / 2 }))).toBeCloseTo(1.075, 6);
+    expect(coreLightOf(creature({ stones: STONES_FOR_FULL_LIGHT }))).toBeCloseTo(1.3, 6);
+    expect(coreLightOf(creature({ stones: 50_000 }))).toBeCloseTo(1.3, 6);
+    // A number a server should never send is still not a dark creature.
+    expect(coreLightOf(creature({ stones: -40 }))).toBeCloseTo(0.85, 6);
+    // And the size is untouched by any of it.
+    expect(sizeOf(creature({ stones: 300 }))).toBe(sizeOf(creature({ stones: 0 })));
   });
 
   it("has a colour for every kind, and falls back to the unknown one", () => {

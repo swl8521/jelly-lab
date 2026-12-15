@@ -35,6 +35,15 @@ export class MiningScene {
   private stones = new StoneField();
   private creatureClock: (() => number) | null = null;
   private creatureTap: ((id: string) => void) | null = null;
+  /**
+   * The creature the camera is following, and who to tell when it lets go.
+   *
+   * A creature crosses 1,200km in ten minutes, so walking to a coordinate
+   * does not work any more (로드맵 A절 3-사). This is what replaced it: the
+   * view rides along until the person touches the ground.
+   */
+  private following: string | null = null;
+  private followChanged: ((id: string | null) => void) | null = null;
   /** The page's compass dial, and the bearing last written to it. */
   private compass: HTMLElement | null = null;
   private compassAt = NaN;
@@ -114,14 +123,43 @@ export class MiningScene {
    * ground arrives under it at the same distance and tilt as before.
    */
   goTo(where: { x: number; y: number; z: number }) {
+    if (!this.swingTo(where)) return;
+    this.press = null;
+    this.tell();
+  }
+
+  /**
+   * Swings the camera around the Moon's middle until it looks at this point.
+   *
+   * The lean and the height are kept, so the ground arrives under the camera
+   * at the same distance and tilt as before. Says whether it moved.
+   */
+  private swingTo(where: { x: number; y: number; z: number }): boolean {
     const next = new THREE.Vector3(where.x, where.y, where.z).normalize();
-    if (!next.lengthSq()) return;
+    if (!next.lengthSq()) return false;
     const old = this.controls.target.clone().normalize();
     this.camera.position.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(old, next));
     this.controls.target.copy(next).multiplyScalar(this.ground.radiusAt(next.x, next.y, next.z));
     this.camera.up.copy(next); aimOrbitAxis(this.controls, next); this.controls.update();
-    this.press = null;
-    this.tell();
+    return true;
+  }
+
+  /**
+   * Follows one creature with the camera, or nothing at all.
+   *
+   * The only way to keep watching something that is crossing the Moon. Any
+   * touch of the ground lets go again, because a view that would not stay
+   * put would be worse than no view.
+   */
+  follow(id: string | null) {
+    if (this.following === id) return;
+    this.following = id;
+    this.followChanged?.(id);
+  }
+
+  /** What to call when the camera takes up or lets go of a creature. */
+  watchFollow(changed: (id: string | null) => void) {
+    this.followChanged = changed;
   }
 
   /**
@@ -206,6 +244,8 @@ export class MiningScene {
 
   private down(event: PointerEvent) {
     if (this.blocked) return;
+    // Touching the ground at all lets go of whatever the camera was riding.
+    this.follow(null);
     if (event.button !== 0) { this.cancel(); return; }
     if (!event.isPrimary) { this.cancel(); return; }
     // A creature first: it floats above the ground, so a tap on one must not
@@ -265,6 +305,14 @@ export class MiningScene {
     this.frame = requestAnimationFrame(this.animate);
     if (!document.hidden) {
       this.controls.update();
+      // Riding a creature: where it is now is where the view looks, every
+      // frame, because it is somewhere else every frame.
+      if (this.following !== null && this.creatureClock) {
+        const spot = this.creatures.placeOf(this.following, this.creatureClock());
+        if (spot) this.swingTo(spot);
+        // It left the Moon while the camera was on it.
+        else this.follow(null);
+      }
       const focus = this.controls.target.clone().normalize();
       const radius = this.ground.radiusAt(focus.x, focus.y, focus.z);
       const shift = focus.clone().multiplyScalar(radius).sub(this.controls.target);
