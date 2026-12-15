@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MOON_SPHERE_RADIUS } from "../world/moon";
 import {
-  botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf, justBorn, risenBy, sizeOf,
+  coreColourOf, coreLightOf, creatureAt, floatOf, justBorn, risenBy, sizeOf,
   type Creature,
 } from "../shared/creatures";
 
@@ -165,9 +165,8 @@ export class CreatureLayer {
 
     near.slice(0, POOL).forEach(({ one, at }, index) => {
       const body = this.bodies[index];
-      const kind = botTypeOf(one.botType);
       const size = sizeOf(one) * this.lift;
-      const colour = new THREE.Color(CORE_COLOURS[kind]);
+      const colour = new THREE.Color(coreColourOf(one.botType, one.id));
 
       // Being born: still rising out of the ground, and brighter for it.
       // Timed from when this page first saw it rather than from the birth

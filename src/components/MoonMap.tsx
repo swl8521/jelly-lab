@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { MoonMapScene } from "../engine/MoonMapScene";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
-import { botTypeOf, CORE_COLOURS, creatureAt, type Creature } from "../shared/creatures";
+import { coreColourOf, creatureAt, type Creature } from "../shared/creatures";
 import type { MoonStone } from "../shared/stones";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
@@ -70,7 +70,7 @@ export function MoonMap({ relief, facing, lang,
     if (!scene) return;
     const at = creatureNow + (performance.now() - opened.current);
     scene.setCreatures(shown.current.creatures.map(one => ({
-      at: creatureAt(one, at), colour: CORE_COLOURS[botTypeOf(one.botType)],
+      at: creatureAt(one, at), colour: coreColourOf(one.botType, one.id),
     })));
     scene.setStones(shown.current.stones);
   };

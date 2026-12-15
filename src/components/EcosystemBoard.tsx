@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import {
-  botTypeOf, CORE_COLOURS,
-  type BotType, type Creature, type CreatureEvent, type CreatureTotals,
+  coreColourOf,
+  type Creature, type CreatureEvent, type CreatureTotals,
 } from "../shared/creatures";
 import type { CreatureKinds } from "../shared/creatureRoom";
 import { creatureName, miningTexts } from "../shared/miningTexts";
@@ -12,9 +12,9 @@ import type { Lang } from "../shared/language";
 import "./inventory.css";
 import "./ecosystem.css";
 
-/** A core colour as CSS. */
-function colourOf(kind: BotType): string {
-  return `#${CORE_COLOURS[kind].toString(16).padStart(6, "0")}`;
+/** One creature's core colour, as CSS. */
+function colourOf(botType: string, id: string): string {
+  return `#${coreColourOf(botType, id).toString(16).padStart(6, "0")}`;
 }
 
 /**
@@ -118,7 +118,7 @@ export function EcosystemBoard({
           <ul ref={nearby} className="ecosystem-kinds ecosystem-near drag-scroll">
             {creatures.map(one => <li key={one.id}>
               <span className="ecosystem-name">
-                <span className="ecosystem-dot" style={{ background: colourOf(botTypeOf(one.botType)) }} />
+                <span className="ecosystem-dot" style={{ background: colourOf(one.botType, one.id) }} />
                 {creatureName(text, one.botType, one.id)}
               </span>
               <span className="ecosystem-when">
@@ -135,7 +135,7 @@ export function EcosystemBoard({
         : <ul ref={history} className="ecosystem-history drag-scroll">
           {events.map(one => <li key={one.clock}>
             <span className="ecosystem-name">
-              <span className="ecosystem-dot" style={{ background: colourOf(botTypeOf(one.botType)) }} />
+              <span className="ecosystem-dot" style={{ background: colourOf(one.botType, one.id) }} />
               {happening(one)}
             </span>
             <span className="ecosystem-when">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BIRTH_FRESH_MS, BIRTH_MS, botTypeOf, coreLightOf, CORE_COLOURS, creatureAt, floatOf,
-  justBorn, legAt, numberOf, risenBy, sizeOf, slerp, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
+  coreColourOf, justBorn, legAt, numberOf, risenBy, sizeOf, slerp, STONES_FOR_FULL_LIGHT, TAPER_MS, WOBBLE,
   type Creature, type Leg,
 } from "./creatures";
 import {
@@ -314,5 +314,29 @@ describe("the number a creature is known by", () => {
   it("has none for an id that carries none", () => {
     expect(numberOf("c")).toBe(null);
     expect(numberOf("")).toBe(null);
+  });
+});
+
+/**
+ * Four robots that will not say who they are were four dots of one pale
+ * mauve, which is no help at all (2026-12-15 사용자 요청).
+ */
+describe("the colour one creature wears", () => {
+  it("leaves a kind that says who it is alone", () => {
+    expect(coreColourOf("googlebot", "c3")).toBe(CORE_COLOURS.googlebot);
+    expect(coreColourOf("gptbot", "c9")).toBe(CORE_COLOURS.gptbot);
+  });
+
+  it("gives each unnamed one a hue of its own", () => {
+    const worn = [1, 2, 3, 4, 5, 6].map(number => coreColourOf("other", `c${number}`));
+    expect(new Set(worn).size).toBe(worn.length);
+  });
+
+  it("works it out from the id, so two pages agree", () => {
+    expect(coreColourOf("other", "c7")).toBe(coreColourOf("other", "c7"));
+  });
+
+  it("falls back to the one pale colour when the id carries no number", () => {
+    expect(coreColourOf("other", "c")).toBe(CORE_COLOURS.other);
   });
 });

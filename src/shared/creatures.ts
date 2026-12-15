@@ -150,6 +150,44 @@ export const CORE_COLOURS: Record<BotType, number> = {
   other: 0xc9b8c6,
 };
 
+/** A colour as one number, from a hue in degrees and a plain 0-to-1 pair. */
+function colourOfHsl(hue: number, saturation: number, lightness: number): number {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const sixth = ((hue % 360) + 360) % 360 / 60;
+  const second = chroma * (1 - Math.abs(sixth % 2 - 1));
+  const base = lightness - chroma / 2;
+  const [red, green, blue] = sixth < 1 ? [chroma, second, 0]
+    : sixth < 2 ? [second, chroma, 0]
+      : sixth < 3 ? [0, chroma, second]
+        : sixth < 4 ? [0, second, chroma]
+          : sixth < 5 ? [second, 0, chroma]
+            : [chroma, 0, second];
+  const byte = (value: number) => Math.round(Math.min(1, Math.max(0, value + base)) * 255);
+  return (byte(red) << 16) | (byte(green) << 8) | byte(blue);
+}
+
+/**
+ * The colour this one creature wears.
+ *
+ * A robot that says who it is wears its kind's colour, and four of them do.
+ * The ones that will not say are all `other`, and all one pale mauve: on the
+ * ground and on the map they were four dots nobody could tell apart
+ * (2026-12-15 사용자 요청). So an unnamed one takes a hue of its own, from
+ * the number it was born with, spread by the golden angle so that two in a
+ * row are never near each other. Pale and barely coloured, all of them, so
+ * that the family still reads as "not saying" beside the four bright kinds.
+ *
+ * Worked out from the id rather than stored, so every page that has the same
+ * creature draws it the same colour, today and in a year.
+ */
+export function coreColourOf(botType: string, id: string): number {
+  const kind = botTypeOf(botType);
+  if (kind !== "other") return CORE_COLOURS[kind];
+  const number = numberOf(id);
+  if (number === null) return CORE_COLOURS.other;
+  return colourOfHsl(number * 137.508, 0.34, 0.74);
+}
+
 /**
  * How wide a creature is, in units, at the level it has reached.
  *
