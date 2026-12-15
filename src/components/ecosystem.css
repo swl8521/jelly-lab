@@ -11,12 +11,19 @@
 .ecosystem-kinds small, .ecosystem-history small { color: #9b8793; }
 /* Long enough to read a day of a quiet Moon without filling the panel. */
 .ecosystem-history { max-height: 220px; overflow-y: auto; }
-.ecosystem-name { display: inline-flex; align-items: center; gap: 7px; }
-.ecosystem-when { display: flex; align-items: center; gap: 8px; }
-.ecosystem-when button.is-quiet { padding: 5px 11px; border: 1px solid #e0cdd6; border-radius: 999px; background: transparent; color: #9b8793; font-size: 11px; cursor: pointer; }
+/* A long line wraps on the left; the time and the button never shrink, or
+   the button is squeezed into a circle with its two letters stacked
+   (2026-12-15 사용자 지적). */
+.ecosystem-name { display: inline-flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+.ecosystem-when { display: flex; align-items: center; gap: 8px; flex: none; }
+.ecosystem-when small { white-space: nowrap; }
+/* The near list can run to dozens on a busy Moon, so it scrolls where the
+   history does rather than pushing everything else off the sheet. */
+.ecosystem-near { max-height: 232px; overflow-y: auto; }
+.ecosystem-when button.is-quiet { flex: none; white-space: nowrap; padding: 5px 11px; border: 1px solid #e0cdd6; border-radius: 999px; background: transparent; color: #9b8793; font-size: 11px; cursor: pointer; }
 .ecosystem-note { margin: 12px 0 0; font-size: 11px; line-height: 1.7; color: #8e7e88; }
 /* The same core colour the globe's dot and the body on the ground wear. */
-.ecosystem-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+.ecosystem-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
 @media (max-width: 650px) {
   .ecosystem-tiles { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
   .ecosystem-tiles strong { font-size: 15px; }

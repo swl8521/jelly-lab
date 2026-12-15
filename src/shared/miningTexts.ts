@@ -83,6 +83,10 @@ export interface MiningTexts {
     requests: string;
     kinds: string;
     kindLine(now: number, ever: number): string;
+    /** The heading over the list of the creatures near enough to watch. */
+    near: string;
+    /** What one of those lines says about one creature. */
+    nearLine(level: number, stones: number): string;
     history: string;
     historyNone: string;
     note: string;
@@ -191,6 +195,8 @@ const KO: MiningTexts = {
     requests: "누적 요청",
     kinds: "종류별",
     kindLine: (now, ever) => `지금 ${now}마리 · 누적 ${ever}마리`,
+    near: "가까이 있는 생명체",
+    nearLine: (level, stones) => `Lv.${level} · 주운 돌멩이 ${ko(stones)}개`,
     history: "최근에 일어난 일",
     historyNone: "아직 기록할 일이 없어요. 로봇이 찾아오면 여기에 남습니다.",
     note: "다녀간 수와 요청 수는 실제 기록이고, 생명체가 달을 돌아다니는 것은 연출입니다.",
@@ -304,6 +310,8 @@ const EN: MiningTexts = {
     requests: "Requests in all",
     kinds: "By kind",
     kindLine: (now, ever) => `${now} now · ${ever} in all`,
+    near: "Nearest creatures",
+    nearLine: (level, stones) => `Lv.${level} · ${en(stones)} stones`,
     history: "What has happened lately",
     historyNone: "Nothing has happened yet. It will show here when a robot calls.",
     note: "The counts and the requests are measured. The creatures walking the Moon are the game's own.",

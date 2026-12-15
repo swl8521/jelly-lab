@@ -53,6 +53,7 @@ export function EcosystemBoard({
   const close = useRef<HTMLButtonElement>(null);
   const sheet = useDragScroll<HTMLElement>();
   const history = useDragScroll<HTMLUListElement>();
+  const nearby = useDragScroll<HTMLUListElement>();
   const text = miningTexts(lang);
 
   useEffect(() => {
@@ -143,6 +144,26 @@ export function EcosystemBoard({
             </li>)}
           </ul>
         </>}
+      {/* One line a creature, not a kind: four unknown robots are four
+          creatures, and each of them is somewhere of its own to watch
+          (2026-12-15 사용자 지적). Only the near ones are here, because
+          riding one on the far side of the Moon is a view of nothing. */}
+      {creatures.length > 0 && <>
+        <h3 className="ecosystem-heading">{text.ecosystem.near}</h3>
+        <ul ref={nearby} className="ecosystem-kinds ecosystem-near drag-scroll">
+          {creatures.map(one => <li key={one.id}>
+            <span className="ecosystem-name">
+              <span className="ecosystem-dot" style={{ background: colourOf(botTypeOf(one.botType)) }} />
+              {text.creature.names[botTypeOf(one.botType)]}
+            </span>
+            <span className="ecosystem-when">
+              <small>{text.ecosystem.nearLine(one.level, one.stones ?? 0)}</small>
+              {onCreature
+                && <button className="is-quiet" onClick={() => onCreature(one.id)}>{text.creature.watch}</button>}
+            </span>
+          </li>)}
+        </ul>
+      </>}
       <h3 className="ecosystem-heading">{text.ecosystem.history}</h3>
       {events.length === 0
         ? <p className="ecosystem-note">{text.ecosystem.historyNone}</p>

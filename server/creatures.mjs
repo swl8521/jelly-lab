@@ -73,12 +73,14 @@ export const LEVELS = [1, 5, 25, 120, 600];
 /**
  * How fast a creature crosses the ground, in units a second.
  *
- * 0.2 units a second is 12 units a minute, 120km: a leg between two places on
- * the Moon averages 273 units, so it takes about 23 minutes and never more
- * than 46 (2026-12-15 사용자 결정, 로드맵 A절 3-다). Slower and it looks
- * becalmed; faster and it is across the view before anybody has looked up.
+ * 0.3 units a second is 18 units a minute, 180km: a leg between two places on
+ * the Moon averages 273 units, so it takes about 15 minutes and never more
+ * than 30. At the usual camera height the view is some ten units across, so a
+ * creature crosses the screen in well under a minute - which is what makes it
+ * read as walking rather than as standing still (2026-12-15 사용자 결정;
+ * 로드맵 A절 3-다는 0.2를 권고했고 화면에서 보고 0.3으로 올렸다).
  */
-export const SPEED_UNITS_S = 0.2;
+export const SPEED_UNITS_S = 0.3;
 /** The shortest a leg may take, so a stone underfoot is not reached at once. */
 const LEAST_LEG_MS = 1_000;
 /**
