@@ -220,7 +220,7 @@ export default function MiningViewer() {
       <span>{panelOpen ? text.closePanel : text.openPanel}</span>
       <span>{text.creature.count(creatures.alive)}</span>
     </button>
-    <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-labelledby="mining-title">
+    <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-label={text.title}>
       <div className="mining-feedback mining-language" aria-label={text.language}>
         {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
           onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}

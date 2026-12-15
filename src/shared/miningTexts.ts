@@ -12,10 +12,12 @@ export interface MiningTexts {
   canvas: string;
   openPanel: string;
   closePanel: string;
+  /** What the panel is, for a reader who cannot see it. */
   title: string;
   intro: [string, string];
 
   mapButton: string;
+  /** The heading over the sound switches, now that only music is left. */
   effects: string;
   music(on: boolean): string;
   language: string;
@@ -93,8 +95,6 @@ export interface MiningTexts {
     took(name: string, stone: string): string;
   };
 
-  offline: string;
-
   /** `구글의 정찰자을(를) 따라가는 중` - the camera is on a creature. */
   following(name: string): string;
   helpDesktop: [string, string, string];
@@ -109,21 +109,20 @@ export interface MiningTexts {
   mapGlobe: string;
   mapFailed: string;
   mapRelief: string;
-  ago(minutes: number): string;
 }
 
 const ko = (value: number) => value.toLocaleString("ko-KR");
 const en = (value: number) => value.toLocaleString("en-US");
 
 const KO: MiningTexts = {
-  canvas: "마우스로 탐색하는 달 채집 화면",
-  openPanel: "채집 패널 열기",
+  canvas: "마우스로 둘러보는 달 표면",
+  openPanel: "패널 열기",
   closePanel: "패널 접기",
-  title: "달의 작은 수집가",
-  intro: ["마음 가는 곳을 둘러보고,", "발견한 돌멩이를 모아 보세요."],
+  title: "달 안내 패널",
+  intro: ["마음 가는 곳을 둘러보세요.", "발밑의 돌멩이는 누군가 주우러 옵니다."],
 
   mapButton: "달 지도",
-  effects: "채집 효과 설정",
+  effects: "소리 설정",
   music: on => `음악 ${on ? "켜짐" : "꺼짐"}`,
   language: "언어",
 
@@ -199,8 +198,6 @@ const KO: MiningTexts = {
     took: (name, stone) => `${name}이(가) ${stone}을(를) 주웠어요`,
   },
 
-  offline: "서버와 연결이 끊겼어요. 다시 이어질 때까지 캔 돌을 분석에 맡길 수 없어요.",
-
   following: name => `${name}을(를) 따라가는 중 · 화면을 끌면 풀려요`,
   helpDesktop: ["빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
   helpMobile: ["한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
@@ -208,27 +205,23 @@ const KO: MiningTexts = {
   reliefError: "지형 높이를 불러오지 못했어요. 새로고침해 다시 시도해 주세요.",
   sceneError: "3D 화면을 시작하지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.",
 
-  mapEyebrow: "내가 지나온 자리",
+  mapEyebrow: "지금 어디에 있는지",
   mapTitle: "달 지도",
   mapClose: "달 지도 닫기",
-  mapGlobe: "채집한 구역이 밝게 칠해진 달",
+  mapGlobe: "서 있는 자리와 생명체가 표시된 달",
   mapFailed: "지도를 그리지 못했어요. 브라우저의 하드웨어 가속 설정을 확인해 주세요.",
   mapRelief: "지형을 불러오는 중이라 매끈한 공으로 보여요.",
-  ago: minutes => minutes < 1 ? "방금"
-    : minutes < 60 ? `${ko(minutes)}분 전`
-      : minutes < 24 * 60 ? `${ko(Math.floor(minutes / 60))}시간 전`
-        : `${ko(Math.floor(minutes / (24 * 60)))}일 전`,
 };
 
 const EN: MiningTexts = {
-  canvas: "The lunar mining view, explored with the mouse",
-  openPanel: "Open the mining panel",
+  canvas: "The Moon's surface, explored with the mouse",
+  openPanel: "Open the panel",
   closePanel: "Fold the panel",
-  title: "The Moon's Little Collector",
-  intro: ["Wander wherever you please,", "and gather the rocks you find."],
+  title: "The Moon's panel",
+  intro: ["Wander wherever you please.", "Something will come for the stone at your feet."],
 
   mapButton: "Moon map",
-  effects: "Mining feedback",
+  effects: "Sound",
   music: on => `Music ${on ? "on" : "off"}`,
   language: "Language",
 
@@ -311,8 +304,6 @@ const EN: MiningTexts = {
     took: (name, stone) => `${name} took ${stone}`,
   },
 
-  offline: "The server is out of reach. Nothing can be handed to the lab until it answers again.",
-
   following: name => `Following ${name} · drag to let go`,
   helpDesktop: ["Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
   helpMobile: ["One finger · move", "Two fingers · turn", "Pinch · zoom"],
@@ -320,16 +311,12 @@ const EN: MiningTexts = {
   reliefError: "The terrain heights could not be loaded. Refresh and try again.",
   sceneError: "The 3D view could not start. Check your browser's hardware acceleration.",
 
-  mapEyebrow: "The ground you have walked",
+  mapEyebrow: "Where you are now",
   mapTitle: "Moon map",
   mapClose: "Close the moon map",
-  mapGlobe: "The Moon, with mined regions painted bright",
+  mapGlobe: "The Moon, with your place and its creatures marked",
   mapFailed: "The map could not be drawn. Check your browser's hardware acceleration.",
   mapRelief: "The terrain is still loading, so the ball looks smooth.",
-  ago: minutes => minutes < 1 ? "just now"
-    : minutes < 60 ? `${en(minutes)}m ago`
-      : minutes < 24 * 60 ? `${en(Math.floor(minutes / 60))}h ago`
-        : `${en(Math.floor(minutes / (24 * 60)))}d ago`,
 };
 
 /** What the page says, in the language it is speaking. */
