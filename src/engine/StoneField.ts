@@ -34,6 +34,8 @@ const STONE_SIZE = 0.55;
  */
 const STONE_COLOUR = 0x2fb8bf;
 const STONE_GLOW = 0x125c63;
+/** The most a stone is ever grown by, at the top of the climb. */
+const MOST_LIFT = 2.5;
 
 /** A lump of rock. The same shape the creatures carry, at a stone's size. */
 function lump(): THREE.BufferGeometry {
@@ -82,13 +84,21 @@ export class StoneField {
   }
 
   /**
-   * Grows the stones with the camera's height, as the creatures grow.
+   * Grows the stones with the camera's height, but not by as much as it rises.
    *
-   * Only when it has changed enough to see: the field is instanced, so a new
-   * size means writing every matrix again.
+   * A creature keeps the same size on the screen however high the camera
+   * goes, because a creature is what the view is about. A stone is a thing
+   * standing on the ground, and ten times life size next to craters whose
+   * width a person can read made it a mountain (2026-12-15 사용자 지적). So
+   * the caller hands in the square root of the climb and this holds it to
+   * 2.5: visible from high up, still smaller on the screen than it was
+   * underfoot.
+   *
+   * Only changed when it has moved enough to see: the field is instanced, so
+   * a new size means writing every matrix again.
    */
   setLift(lift: number): void {
-    const want = Math.min(10, Math.max(1, lift));
+    const want = Math.min(MOST_LIFT, Math.max(1, lift));
     if (Math.abs(want - this.lift) < this.lift * 0.1) return;
     this.lift = want;
     this.dirty = true;
