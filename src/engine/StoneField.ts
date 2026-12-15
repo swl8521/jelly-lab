@@ -15,9 +15,29 @@ const SIGHT = 28;
  */
 const MOST = 500;
 
+/**
+ * How wide a stone is, in units, at walking height.
+ *
+ * 0.16 - 1.6 km - was a pebble seen from three units up, and against pale
+ * grey ground in pale grey paint it could not be made out at all (2026-12-15
+ * 사용자 지적). 0.55 is 5.5 km: a boulder the size of a crater floor, which
+ * is what it has to be to read as a thing standing on a world this size.
+ */
+const STONE_SIZE = 0.55;
+/**
+ * The colour a stone wears.
+ *
+ * The ground is pale grey and so were the stones. This is the one thing on
+ * the Moon that is neither ground nor creature, so it takes a colour no
+ * creature wears - a cold teal - and carries its own faint light, or it
+ * disappears again in the shadow of a crater wall.
+ */
+const STONE_COLOUR = 0x2fb8bf;
+const STONE_GLOW = 0x125c63;
+
 /** A lump of rock. The same shape the creatures carry, at a stone's size. */
 function lump(): THREE.BufferGeometry {
-  const geometry = new THREE.IcosahedronGeometry(0.16, 1);
+  const geometry = new THREE.IcosahedronGeometry(STONE_SIZE, 1);
   const positions = geometry.getAttribute("position");
   for (let corner = 0; corner < positions.count; corner++) {
     const x = positions.getX(corner), y = positions.getY(corner), z = positions.getZ(corner);
@@ -45,15 +65,33 @@ export class StoneField {
   private at = new THREE.Vector3(0, 0, 0);
   /** Whether the list has changed since it was last drawn. */
   private dirty = true;
+  /** How much bigger than life they are drawn, for a camera that has risen. */
+  private lift = 1;
 
   constructor() {
     this.mesh = new THREE.InstancedMesh(this.shape,
-      new THREE.MeshStandardMaterial({ color: 0xa49aa6, roughness: 0.95, flatShading: true }),
+      new THREE.MeshStandardMaterial({
+        color: STONE_COLOUR, emissive: new THREE.Color(STONE_GLOW),
+        roughness: 0.75, flatShading: true,
+      }),
       MOST);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
+  }
+
+  /**
+   * Grows the stones with the camera's height, as the creatures grow.
+   *
+   * Only when it has changed enough to see: the field is instanced, so a new
+   * size means writing every matrix again.
+   */
+  setLift(lift: number): void {
+    const want = Math.min(10, Math.max(1, lift));
+    if (Math.abs(want - this.lift) < this.lift * 0.1) return;
+    this.lift = want;
+    this.dirty = true;
   }
 
   /** What the room says is standing. Nothing is drawn until this is told. */
@@ -94,10 +132,11 @@ export class StoneField {
     const up = new THREE.Vector3(0, 1, 0);
     drawn.forEach(({ stone, direction }, index) => {
       dummy.position.copy(direction)
-        .multiplyScalar(radiusAt(direction.x, direction.y, direction.z) - 0.02);
+        .multiplyScalar(radiusAt(direction.x, direction.y, direction.z) - 0.02 * this.lift);
       dummy.quaternion.setFromUnitVectors(up, direction);
       // Turned by its own number, so two stones side by side are not twins.
       dummy.rotateY((stone.n % 360) * (Math.PI / 180));
+      dummy.scale.setScalar(this.lift);
       dummy.updateMatrix();
       this.mesh.setMatrixAt(index, dummy.matrix);
     });

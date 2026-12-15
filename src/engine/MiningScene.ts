@@ -409,7 +409,12 @@ export class MiningScene {
       }
       // Not from up there: a stone is a tenth of a unit, and rebuilding the
       // field for a drag that crosses continents is work nobody sees.
-      if (close) this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
+      if (close) {
+        // Grown with the height, as the creatures are: a 5.5 km boulder is
+        // nothing from sixty units up.
+        this.stones.setLift(height / 8);
+        this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
+      }
       this.renderer.render(this.scene, this.camera);
     }
   };
