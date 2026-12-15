@@ -24,10 +24,9 @@ it("serves the shared routes directly from the dev server, without a backend pro
     // browser's own clock.
     expect(seen.clock).toBeTypeOf("number");
 
-    // The dev server issues the same anonymous token as production.
+    // Nothing answers the analysis routes any more (2026-12-15, 1-b).
     const lab = await fetch(`${base}/api/shared/lab`);
-    expect(lab.status).toBe(200);
-    expect(lab.headers.get("set-cookie")).toContain("HttpOnly");
+    expect(lab.status).toBe(404);
 
     // Hatching a creature by hand is for the operator, and development
     // configures no token, so there is no way in.

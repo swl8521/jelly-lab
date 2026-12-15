@@ -13,7 +13,7 @@
 | 구형 월드를 건드릴 때 | [구형 달](docs/SPHERE_MOON.md) |
 | 바닥 지도를 건드릴 때 | [달 지도](docs/MAP_MOON.md) |
 | 봇 감지·인터넷 생명체를 건드릴 때 | [인터넷 생명체](docs/CREATURES.md) |
-| 채집·분석·탐사자 코드를 건드릴 때 | [표본 분석과 탐사자 코드](docs/SAMPLE_ANALYSIS.md) |
+| 돌멩이·생명체 이동을 건드릴 때 | [추가 개발 로드맵](docs/ROADMAP.md)의 **A절** |
 | 기획을 정리하거나 화면 문구를 쓸 때 | `.claude/agents/`의 `pm`, `storyteller` 서브에이전트 |
 | "왜 이렇게 되어 있지"를 찾을 때 | [2026-12 작업 기록](docs/HISTORY_2026-12.md), `git log` |
 
