@@ -4,6 +4,7 @@ import { sphereCellOf } from "./sphereCells";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
 import { readConquestBook } from "./awakening";
 import { regionOf } from "./miningRegions";
+import { REGION_NAME_COST } from "./miningPlaces";
 import type { LabRecord } from "./labRoom";
 
 export const MINING_KEY = "jelly-lab.mining.v1";
@@ -128,6 +129,21 @@ export interface MiningSave {
    */
   regions: Record<string, number>;
   /**
+   * The regions whose names this browser has opened, in the order it opened
+   * them.
+   *
+   * **Standing there is what opens one** (2026-12-15 사용자 지시): five
+   * seconds in a region and it tells you its name. It used to be fifty rocks
+   * out of that region's ground, which made the far side of the Moon a grind
+   * rather than a place to go and look at.
+   *
+   * The browser's own, and not in the lab's record: a name is something this
+   * screen has been shown, not something the Moon owes anybody. A save from
+   * before holds no list, so every region that had earned its name the old
+   * way is read as open.
+   */
+  named: string[];
+  /**
    * Where the view was standing, in degrees. Null for a save that has never
    * said, which starts at the Apollo 11 site as every save used to.
    */
@@ -135,6 +151,22 @@ export interface MiningSave {
   /** The analysis lab's two ladders, as levels into the tiers above. */
   labSlots: number;
   labSpeed: number;
+}
+
+/**
+ * Opens a region's name, which is what standing in it long enough does.
+ *
+ * The same save back when the name is already open, so a timer that fires
+ * twice costs nothing.
+ */
+export function nameRegion(save: MiningSave, key: string): MiningSave {
+  if (!key || save.named.includes(key)) return save;
+  return { ...save, named: [...save.named, key] };
+}
+
+/** Whether this browser has been told this region's name. */
+export function regionNamed(save: MiningSave, key: string): boolean {
+  return save.named.includes(key);
 }
 
 /** Remembers where the view is standing, when it has actually moved. */
@@ -256,7 +288,7 @@ export function givesWay(raw: string | null, next: MiningSave, mine: boolean): b
 export function readMiningSave(raw: string | null, legacy: string | null = null): MiningSave {
   const initial = readConquestBook(legacy).inventory.rock ?? 0;
   const fresh = { rocks: initial, lifetime: initial, collection: {},
-    harvested: [], regions: {}, stood: null, labSlots: 0, labSpeed: 0 };
+    harvested: [], regions: {}, named: [], stood: null, labSlots: 0, labSpeed: 0 };
   if (!raw) return fresh;
   try {
     const value = JSON.parse(raw);
@@ -281,6 +313,12 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
       }))
       .filter(taken => Number.isFinite(taken.until));
     const regions = readRegions(value.regions, legacyIds);
+    // A save from before the names were earned by standing still keeps what
+    // it had earned by digging: fifty rocks out of a region opened its name.
+    const named = Array.isArray(value.named)
+      ? [...new Set((value.named as unknown[]).filter((key): key is string => typeof key === "string"
+        && /^\d+:\d+$/.test(key)))]
+      : Object.entries(regions).filter(([, count]) => count >= REGION_NAME_COST).map(([key]) => key);
     const spot = value.stood;
     const stood = spot && Number.isFinite(spot.lat) && Number.isFinite(spot.lon)
       && Math.abs(spot.lat) <= 90 && Math.abs(spot.lon) <= 180
@@ -293,7 +331,7 @@ export function readMiningSave(raw: string | null, legacy: string | null = null)
     // A save from before 2026-12-14 holds mining upgrades, item timers and
     // flags. None of those exist any more; what it mined and found is kept.
     return { rocks: value.rocks, lifetime, collection: readRockCollection(value.collection),
-      harvested, regions, stood, labSlots, labSpeed };
+      harvested, regions, named, stood, labSlots, labSpeed };
   } catch { return fresh; }
 }
 

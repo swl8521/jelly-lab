@@ -36,6 +36,18 @@ describe("what the page says", () => {
     expect(EN.rocksBadge(1)).toBe("1 rock");
     expect(KO.rocksBadge(1)).toBe("돌멩이 1개");
   });
+
+  it("says what the lab is doing, without adding the three numbers together", () => {
+    // Ready first: it is the one that asks to be pressed.
+    expect(KO.lab.badge(6, 20, 4)).toBe("결과 4개");
+    // Six slots running and twenty waiting is "six", not "twenty-six".
+    expect(KO.lab.badge(6, 20, 0)).toBe("분석 중 6개");
+    expect(EN.lab.badge(6, 20, 0)).toBe("6 in analysis");
+    // Nothing running, something waiting: say what it is waiting for.
+    expect(KO.lab.badge(0, 3, 0)).toBe("대기 3개");
+    expect(KO.lab.badge(0, 0, 0)).toBe("비어 있음");
+    expect(EN.lab.badge(0, 0, 0)).toBe("Empty");
+  });
 });
 
 describe("naming the rocks", () => {

@@ -46,7 +46,13 @@ export function paintProgress(
   return painted;
 }
 
-/** The regions that have earned their name, most worked first. */
-export function earnedRegions(regions: Record<string, number>, cost = REGION_NAME_COST): [string, number][] {
-  return Object.entries(regions).filter(([, count]) => count >= cost).sort((a, b) => b[1] - a[1]);
+/**
+ * The regions whose names are open, most worked first.
+ *
+ * Opening a name is standing there now (`REGION_NAME_MS`), so the list is
+ * the save's own; the count beside each is still what that ground has given,
+ * which is why a region can be open with nothing mined in it.
+ */
+export function earnedRegions(named: readonly string[], regions: Record<string, number>): [string, number][] {
+  return named.map((key): [string, number] => [key, regions[key] ?? 0]).sort((a, b) => b[1] - a[1]);
 }

@@ -69,6 +69,9 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
         now: mine.length,
         ever: gone.creatures + mine.length,
         requests: gone.requests + mine.reduce((sum, one) => sum + one.totalRequests, 0),
+        // One of this kind to watch, if any of them is still standing: the
+        // row says "3 now", and the button goes to one of those three.
+        watch: mine[0]?.id ?? null,
       };
     }).filter(row => row.ever > 0);
     return {
@@ -117,7 +120,13 @@ export function EcosystemBoard({ creatures, events, past, now, lang, onCreature,
                 <span className="ecosystem-dot" style={{ background: colourOf(row.kind) }} />
                 {text.creature.names[row.kind]}
               </span>
-              <small>{text.ecosystem.kindLine(row.now, row.ever)}</small>
+              {/* The same way in as the history's rows (2026-12-15 사용자
+                  지시): a kind with nothing standing has nothing to watch. */}
+              <span className="ecosystem-when">
+                <small>{text.ecosystem.kindLine(row.now, row.ever)}</small>
+                {onCreature && row.watch
+                  && <button className="is-quiet" onClick={() => onCreature(row.watch!)}>{text.creature.watch}</button>}
+              </span>
             </li>)}
           </ul>
         </>}

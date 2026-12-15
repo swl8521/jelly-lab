@@ -1,12 +1,12 @@
 import { RockCatalog } from "./RockCatalog";
 import { MoonMap } from "./MoonMap";
-import { regionName, REGION_NAME_COST } from "../shared/miningPlaces";
+import { regionName, REGION_NAME_MS } from "../shared/miningPlaces";
 import { SPECIMENS, kindName, rarityName, type SpecimenId } from "../shared/rockCatalog";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import {
   harvestMany, pruneHarvest, rockCycle, MINING_KEY, readMiningSave, kindOf,
-  applyRecord, givesWay, stand,
+  applyRecord, givesWay, stand, nameRegion, regionNamed,
   type MiningSave
 } from "../shared/mining";
 
@@ -56,19 +56,22 @@ export default function MiningViewer() {
   const [vibration, setVibration] = useState(readMiningVibration);
   const [save, setSave] = useState(load);
   const current = useRef(save);
-  const regionalCounts = useMemo(() => new Map(Object.entries(save.regions)), [save.regions]);
   const [catalog, setCatalog] = useState(false);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{
     relief: ReturnType<MiningScene["relief"]>; facing: THREE.Vector3;
+    /** The server's clock as the map opened: the creature dots are that moment. */
+    now: number;
   } | null>(null);
   // What was found first, as specimen ids: the names are read at drawing time
   // so a switch of language renames what is already on screen.
   const [discovery, setDiscovery] = useState<SpecimenId[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
-  // The panel is two pages: what the rocks are spent on, and the rest.
-  const [tab, setTab] = useState<"mine" | "more">("mine");
   const [place, setPlace] = useState({ key: "", count: 0, lat: 0, lon: 0 });
+  // Seconds left before this region says its name, counted down for the
+  // corner. Carries the region it belongs to, so a step into the next one
+  // reads as the full count again without the effect having to set it.
+  const [nameIn, setNameIn] = useState({ key: "", left: 0 });
   // Which trouble, not its wording: the message is read in whatever language
   // the page is speaking when it is drawn.
   const [error, setError] = useState<"" | "storage" | "relief" | "scene">("");
@@ -342,10 +345,12 @@ export default function MiningViewer() {
   }, [catalog, map, met]);
   const toggleMap = () => {
     // Read here rather than while drawing: the map is a picture of the ground
-    // as it was when the map opened.
+    // and of where the creatures were when it opened.
+    const now = creatureRoom.current?.now() ?? Date.now();
     setMap(open => open ? null : {
       relief: scene.current?.relief() ?? null,
       facing: scene.current?.facing() ?? new THREE.Vector3(0, 0, 1),
+      now,
     });
   };
   const toggleLife = () => {
@@ -387,6 +392,23 @@ export default function MiningViewer() {
     return () => clearTimeout(timer);
   }, [online]);
   // The notice clears itself, so it never outstays its welcome on a still screen.
+  /*
+   * A region tells you its name once you have stood in it (2026-12-15 사용자
+   * 지시). Five seconds on the same square of the grid, whether you dig or
+   * not; stepping into the next square starts the count again. Standing is
+   * the whole of it, so the clock lives here and not in the engine.
+   */
+  useEffect(() => {
+    if (!ready || !place.key || regionNamed(save, place.key)) return;
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const left = Math.max(0, Math.ceil((REGION_NAME_MS - (Date.now() - started)) / 1000));
+      setNameIn({ key: place.key, left });
+    }, 250);
+    const open = setTimeout(() => persist(nameRegion(current.current, place.key)), REGION_NAME_MS);
+    return () => { clearInterval(tick); clearTimeout(open); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, place.key, save.named]);
   useEffect(() => {
     if (!hatched) return;
     const timer = setTimeout(() => setHatched(null), 6000);
@@ -423,46 +445,55 @@ export default function MiningViewer() {
         {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
           onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
       </div>
-      <div className="mining-tabs" role="tablist" aria-label={text.title}>
-        <button role="tab" aria-selected={tab === "mine"} onClick={() => setTab("mine")}>{text.tabMine}</button>
-        <button role="tab" aria-selected={tab === "more"} onClick={() => setTab("more")}>{text.tabMore}</button>
+      {/* Sound, vibration and music sit under the language row: the three
+          switches that are about the machine rather than the Moon, kept
+          together at the top (2026-12-15 사용자 지시). */}
+      <div className="mining-feedback" aria-label={text.effects}>
+        <button aria-pressed={sound} onClick={() => {
+          const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
+        }}>{text.sound(sound)}</button>
+        <button aria-pressed={vibration} onClick={() => {
+          const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
+        }}>{text.vibration(vibration)}</button>
+        <button aria-pressed={tune} onClick={() => {
+          const next = !tune; setTune(next); writeMiningMusic(next); music.current?.setEnabled(next);
+        }}>{text.music(tune)}</button>
       </div>
-      {tab === "mine" && <>
-        <div className="mining-balance"><span>{text.plainRocks}</span>
-          <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
-        <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
-        {/* The lab is the loop now: a rock is worth nothing until it is read. */}
-        <button className="mining-bag is-lab" onClick={() => setLabOpen(true)}>{text.lab.button}
-          <span>{text.lab.badge(lab.held, lab.done.length)}</span></button>
-      </>}
-      {tab === "more" && <>
-        <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
-        <div className="mining-bags">
-          <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
-            <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
-          <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
-            <span>{text.creature.count(creatures.creatures.length)}</span></button>
-          <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
-            <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
-          {/* The way back to this record from another browser. Reachable
-              before there is a code, because that is where a restore starts. */}
-          <button className="mining-bag" onClick={() => setCodeOpen(true)}>{text.explorer.open}
-            <span>{text.explorer.badge(lab.named)}</span></button>
-        </div>
-        <div className="mining-feedback" aria-label={text.effects}>
-          <button aria-pressed={sound} onClick={() => {
-            const next = !sound; setSound(next); writeSoundPreference(next); feedback.current?.setSound(next);
-          }}>{text.sound(sound)}</button>
-          <button aria-pressed={vibration} onClick={() => {
-            const next = !vibration; setVibration(next); writeMiningVibration(next); feedback.current?.setVibration(next);
-          }}>{text.vibration(vibration)}</button>
-          <button aria-pressed={tune} onClick={() => {
-            const next = !tune; setTune(next); writeMiningMusic(next); music.current?.setEnabled(next);
-          }}>{text.music(tune)}</button>
-        </div>
-      </>}
+      <div className="mining-balance"><span>{text.plainRocks}</span>
+        <strong>{save.rocks.toLocaleString()}{text.pieces && <small>{text.pieces}</small>}</strong></div>
+      <p className="mining-total">{text.gatheredSoFar(save.lifetime)}</p>
+      {/* The lab is the loop now: a rock is worth nothing until it is read. */}
+      <button className="mining-bag is-lab" onClick={() => setLabOpen(true)}>{text.lab.button}
+        {/* Running, waiting and ready are three different numbers; the
+            badge used to show the first two added together as "in
+            analysis" (2026-12-14 사용자 보고). */}
+        <span>{text.lab.badge(lab.running.length, lab.queued, lab.done.length)}</span></button>
+      <div className="mining-bags">
+        <button className="mining-bag" onClick={toggleMap}>{text.mapButton}
+          <span>{text.regionsBadge(Object.keys(save.regions).length)}</span></button>
+        <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
+          <span>{text.creature.count(creatures.creatures.length)}</span></button>
+        <button className="mining-bag" onClick={() => setCatalog(true)}>{text.collectionButton}
+          <span>{SPECIMENS.filter(specimen => save.collection[specimen.id]).length} / {SPECIMENS.length}</span></button>
+        {/* The way back to this record from another browser. Reachable
+            before there is a code, because that is where a restore starts. */}
+        <button className="mining-bag" onClick={() => setCodeOpen(true)}>{text.explorer.open}
+          <span>{text.explorer.badge(lab.named)}</span></button>
+      </div>
+      <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
     </section>
     <div className="mining-corner">
+      {lost && <p className="mining-offline" role="status">{text.offline}</p>}
+      <div className="mining-location">
+        <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
+        <span>{regionNamed(save, place.key) ? regionName(place.key)
+          : text.regionUnlock(nameIn.key === place.key ? nameIn.left : Math.round(REGION_NAME_MS / 1000))}</span>
+      </div>
+    </div>
+    {/* The compass stands in the bottom-right corner on its own (2026-12-15
+        사용자 지시). A fixed circle, so the boxes in `.mining-corner` can
+        grow a line without pushing it about. */}
+    <div className="mining-compass-corner">
       <div className="mining-compass" role="img" aria-label={text.compass}>
         <div className="mining-compass-dial" ref={compass}>
           {/* The needle turns with the dial, so the red half points at true
@@ -479,12 +510,6 @@ export default function MiningViewer() {
           <span className="mining-compass-west">{text.compassPoints.west}</span>
         </div>
         <span className="mining-compass-mark" />
-      </div>
-      {lost && <p className="mining-offline" role="status">{text.offline}</p>}
-      <div className="mining-location">
-        <span>{ready ? coordsText(place.lat, place.lon) : text.locating}</span>
-        <span>{(regionalCounts.get(place.key) ?? 0) >= REGION_NAME_COST ? regionName(place.key)
-          : text.regionUnlock(Math.min(regionalCounts.get(place.key) ?? 0, REGION_NAME_COST), REGION_NAME_COST)}</span>
       </div>
     </div>
     {legendary && <div key={`legendary-${legendary.at}`} className="mining-legendary" role="status">
@@ -533,7 +558,8 @@ export default function MiningViewer() {
       now={life.now} lang={lang}
       onCreature={id => { setMet({ id, now: life.now }); setLife(null); }}
       onClose={() => setLife(null)} />}
-    {map && <MoonMap regions={save.regions}
+    {map && <MoonMap regions={save.regions} named={save.named}
+      creatures={creatures.creatures} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     {catalog && <RockCatalog materials={save.rocks} lifetime={save.lifetime} collection={save.collection} lang={lang} onClose={() => setCatalog(false)} />}

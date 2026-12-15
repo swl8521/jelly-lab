@@ -22,6 +22,9 @@ export class MoonMapScene {
   private controls: OrbitControls;
   private globe: THREE.Mesh;
   private marker: THREE.Mesh;
+  /** A dot for each creature, and the one shape they all share. */
+  private creatures = new THREE.Group();
+  private dotShape = new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.012, 10, 8);
   private observer: ResizeObserver;
   private frame = 0;
   private disposed = false;
@@ -53,7 +56,7 @@ export class MoonMapScene {
       new THREE.MeshBasicMaterial({ color: 0xff6f91 }),
     );
     this.marker.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * 1.01);
-    this.scene.add(this.marker);
+    this.scene.add(this.marker, this.creatures);
 
     this.camera.position.copy(facing).multiplyScalar(MOON_SPHERE_RADIUS * BACK);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -76,6 +79,26 @@ export class MoonMapScene {
     this.animate();
   }
 
+  /**
+   * Puts a dot where each creature is standing.
+   *
+   * Told once when the map opens, because the map is a still picture of a
+   * moment: a creature covers a tenth of a unit a minute, which is a
+   * thousandth of the globe drawn here.
+   *
+   * **Where** each one is, and nothing else: what they are and what they
+   * have done is the ecosystem board's to say (2026-12-14 사용자 지시).
+   */
+  setCreatures(dots: readonly { at: { x: number; y: number; z: number }; colour: number }[]) {
+    for (const old of this.creatures.children) ((old as THREE.Mesh).material as THREE.Material).dispose();
+    this.creatures.clear();
+    for (const dot of dots) {
+      const mesh = new THREE.Mesh(this.dotShape, new THREE.MeshBasicMaterial({ color: dot.colour }));
+      mesh.position.set(dot.at.x, dot.at.y, dot.at.z).multiplyScalar(MOON_SPHERE_RADIUS * 1.012);
+      this.creatures.add(mesh);
+    }
+  }
+
   private animate = () => {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.animate);
@@ -92,6 +115,9 @@ export class MoonMapScene {
     (this.globe.material as THREE.Material).dispose();
     this.marker.geometry.dispose();
     (this.marker.material as THREE.Material).dispose();
+    for (const dot of this.creatures.children) ((dot as THREE.Mesh).material as THREE.Material).dispose();
+    this.creatures.clear();
+    this.dotShape.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

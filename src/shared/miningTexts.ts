@@ -36,7 +36,8 @@ export interface MiningTexts {
   language: string;
 
   locating: string;
-  regionUnlock(have: number, cost: number): string;
+  /** How long standing here has left before the region says its name. */
+  regionUnlock(seconds: number): string;
   /** The compass, and the four points written on its dial. */
   compass: string;
   compassPoints: { north: string; east: string; south: string; west: string };
@@ -115,7 +116,17 @@ export interface MiningTexts {
     close: string;
     open: string;
     button: string;
-    badge(held: number, done: number): string;
+    /**
+     * The one line on the panel's lab button.
+     *
+     * It used to read "분석 중 N개" with N the samples the lab **holds** -
+     * the ones in the slots and the ones waiting their turn together - so a
+     * lab with six slots and twenty samples said twenty were being analysed
+     * when six were (2026-12-14 사용자 보고). Each number is its own now,
+     * and the button says the one that matters: results to collect first,
+     * then what is actually running, then what is waiting for a slot.
+     */
+    badge(running: number, waiting: number, done: number): string;
     slots: string;
     slotsOf(busy: number, all: number): string;
     /** The queue, including the nothing-waiting case: the slots idle for a reason. */
@@ -210,16 +221,13 @@ export interface MiningTexts {
   mapRelief: string;
   mapWorked(count: number, all: number): string;
   mapNamed(count: number): string;
-  mapNote(cost: number): string;
+  mapNote(seconds: number): string;
   mapEmpty: string;
-  mapNearest(percent: number): string;
   setsTitle: string;
   setsNote: string;
   setReward(rarity: string): string;
   setWhole: string;
   setLeft(missing: number): string;
-  tabMine: string;
-  tabMore: string;
   regionCount(count: number): string;
 
   itemCost(cost: number): string;
@@ -259,7 +267,7 @@ const KO: MiningTexts = {
   language: "언어",
 
   locating: "위치 확인 중",
-  regionUnlock: (have, cost) => `지역 이름 해금 ${have}/${cost}`,
+  regionUnlock: seconds => `지역 이름 해금 ${seconds}초`,
   compass: "나침반 — 위쪽이 보고 있는 방향",
   compassPoints: { north: "북", east: "동", south: "남", west: "서" },
 
@@ -325,7 +333,9 @@ const KO: MiningTexts = {
     close: "닫기",
     open: "연구소",
     button: "분석 연구소",
-    badge: (held, done) => done > 0 ? `결과 ${ko(done)}개` : `분석 중 ${ko(held)}개`,
+    badge: (running, waiting, done) => done > 0 ? `결과 ${ko(done)}개`
+      : running > 0 ? `분석 중 ${ko(running)}개`
+        : waiting > 0 ? `대기 ${ko(waiting)}개` : "비어 있음",
     slots: "분석 슬롯",
     slotsOf: (busy, all) => `분석 중 ${ko(busy)} / ${ko(all)}`,
     waiting: count => count > 0 ? `대기 ${ko(count)}` : "대기 없음",
@@ -433,9 +443,8 @@ const KO: MiningTexts = {
   mapRelief: "지형을 불러오는 중이라 매끈한 공으로 보여요.",
   mapWorked: (count, all) => `밟아 본 구역 ${ko(count)} / ${ko(all)}`,
   mapNamed: count => `이름 연 구역 ${ko(count)}`,
-  mapNote: cost => `구역마다 돌 ${cost}개를 캐면 이름이 열려요. 많이 캔 자리일수록 밝게 빛납니다.`,
+  mapNote: seconds => `구역에 ${seconds}초 머무르면 그 이름이 열려요. 많이 캔 자리일수록 밝게 빛납니다.`,
   mapEmpty: "아직 이름을 연 구역이 없어요.",
-  mapNearest: percent => `가장 가까운 구역이 ${percent}% 왔어요.`,
   setsTitle: "등급 완성 보상",
   setsNote: "한 등급의 네 종류를 모두 발견하면 영구 보상이 열립니다.",
   setReward: rarity => ({
@@ -446,8 +455,6 @@ const KO: MiningTexts = {
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "열림",
   setLeft: missing => `${ko(missing)}종 남음`,
-  tabMine: "채집·분석",
-  tabMore: "정보·설정",
   regionCount: count => `${ko(count)}개`,
 
   itemCost: cost => `돌멩이 ${ko(cost)}개`,
@@ -485,7 +492,7 @@ const EN: MiningTexts = {
   language: "Language",
 
   locating: "Finding you…",
-  regionUnlock: (have, cost) => `Region name ${have}/${cost}`,
+  regionUnlock: seconds => `Region name in ${seconds}s`,
   compass: "Compass — up the screen is the way you face",
   compassPoints: { north: "N", east: "E", south: "S", west: "W" },
 
@@ -558,7 +565,9 @@ const EN: MiningTexts = {
     close: "Close",
     open: "Lab",
     button: "Analysis lab",
-    badge: (held, done) => done > 0 ? `${en(done)} ready` : `${en(held)} in analysis`,
+    badge: (running, waiting, done) => done > 0 ? `${en(done)} ready`
+      : running > 0 ? `${en(running)} in analysis`
+        : waiting > 0 ? `${en(waiting)} waiting` : "Empty",
     slots: "Analysis slots",
     slotsOf: (busy, all) => `${en(busy)} / ${en(all)} running`,
     waiting: count => count > 0 ? `${en(count)} waiting` : "None waiting",
@@ -666,9 +675,8 @@ const EN: MiningTexts = {
   mapRelief: "The terrain is still loading, so the ball looks smooth.",
   mapWorked: (count, all) => `Regions walked ${en(count)} / ${en(all)}`,
   mapNamed: count => `Regions named ${en(count)}`,
-  mapNote: cost => `Mine ${cost} rocks in a region to open its name. The more you take, the brighter it glows.`,
+  mapNote: seconds => `Stand in a region for ${seconds} seconds to open its name. The more you take, the brighter it glows.`,
   mapEmpty: "No region has opened its name yet.",
-  mapNearest: percent => `The nearest region is ${percent}% of the way there.`,
   setsTitle: "Grade set rewards",
   setsNote: "Find all four kinds of a grade to open a reward for good.",
   setReward: rarity => ({
@@ -679,8 +687,6 @@ const EN: MiningTexts = {
   } as Record<string, string>)[rarity] ?? "",
   setWhole: "Open",
   setLeft: missing => `${en(missing)} to go`,
-  tabMine: "Mining",
-  tabMore: "More",
   regionCount: count => en(count),
 
   itemCost: cost => `${many(cost, "rock")}`,

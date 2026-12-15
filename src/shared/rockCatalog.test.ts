@@ -57,11 +57,12 @@ it("preserves older progress without inventing historical specimen identities", 
   const old = { rocks: 30, lifetime: 40, hold: true, area: true, harvested: ["17:0/3"] };
   // The mining upgrades are gone (2026-12-14), so an older save's levels are
   // dropped and it holds no shards. Its mined rocks have had long enough to grow
-  // back, but what they earned towards a region's name is kept.
+  // back, but what they dug in each region is kept, for the map's glow. Names
+  // are earned by standing now (2026-12-15), so this one has opened none.
   expect(readMiningSave(JSON.stringify(old)))
     .toEqual({
       rocks: 30, lifetime: 40, collection: {}, harvested: [], regions: { "17:0": 1 },
-      stood: null, labSlots: 0, labSpeed: 0,
+      named: [], stood: null, labSlots: 0, labSpeed: 0,
     });
   expect(readRockCollection({ "basalt:common": 2, "glass:rare": -1, "basalt:legendary": 1.2, unknown: 99 }))
     .toEqual({ "basalt:common": 2 });

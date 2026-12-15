@@ -1,4 +1,4 @@
-import { APOLLO_DIRECTION, APOLLO_PLACE, REGION_NAME_COST, regionName, miningStartPose } from "../shared/miningPlaces";
+import { APOLLO_DIRECTION, APOLLO_PLACE, regionName, miningStartPose } from "../shared/miningPlaces";
 import { latLonOf, towards } from "../world/moon";
 import { MiningHealth, CLICKS_PER_ROCK } from "../shared/MiningHealth";
 import { UNSEEN_COLOR, UNSEEN_SHAPE } from "../shared/rockCatalog";
@@ -334,8 +334,8 @@ export class MiningScene {
     this.mesh.count = this.sites.length;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.computeBoundingSphere();
-    const unlocked = Object.entries(this.getSave().regions).filter(([, count]) => count >= REGION_NAME_COST)
-      .map(([key]) => regionName(key)).sort();
+    // The names this browser has opened by standing in them (2026-12-15).
+    const unlocked = this.getSave().named.map(regionName).sort();
     const currentName = regionName(key);
     const signature = `${currentName}|${unlocked.join("|")}`;
     if (signature !== this.nameSignature) {

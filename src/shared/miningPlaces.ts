@@ -6,6 +6,19 @@ import { spherePartition } from "./partition";
 
 // NASA NSSDC Apollo landing-site coordinates: lunar module, degrees north/east.
 export const APOLLO_11 = { lat: 0.67416, lon: 23.47314 };
+/**
+ * How long standing in a region takes to open its name.
+ *
+ * Five seconds (2026-12-15 사용자 지시). A name is for having gone there,
+ * so going there is the whole of what it asks.
+ */
+export const REGION_NAME_MS = 5_000;
+/**
+ * What a name used to cost: fifty rocks out of that region's ground.
+ *
+ * Only `readMiningSave` reads it now, to keep the names a save had already
+ * earned the old way.
+ */
 export const REGION_NAME_COST = 50;
 export const APOLLO_PLACE: MoonPlace = { name: "Apollo 11 · Tranquility Base", ...placeOf(APOLLO_11.lat, APOLLO_11.lon), wide: 20, rank: 1, round: false };
 export const APOLLO_DIRECTION = towards(APOLLO_11.lat, APOLLO_11.lon);

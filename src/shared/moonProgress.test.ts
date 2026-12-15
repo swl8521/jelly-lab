@@ -30,7 +30,7 @@ it("warms worked ground and leaves the rest the grey of the relief", () => {
   expect(half[0]).toBeCloseTo(0.4 * 1.55);
 });
 
-it("lists the regions that have earned their name, most worked first", () => {
+it("lists the regions whose names are open, most worked first", () => {
   const regions = { "1:1": REGION_NAME_COST, "2:2": 3, "3:3": REGION_NAME_COST * 2 };
-  expect(earnedRegions(regions)).toEqual([["3:3", REGION_NAME_COST * 2], ["1:1", REGION_NAME_COST]]);
+  expect(earnedRegions(["1:1", "3:3"], regions)).toEqual([["3:3", REGION_NAME_COST * 2], ["1:1", REGION_NAME_COST]]);
 });
