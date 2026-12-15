@@ -1,5 +1,5 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, miningStartPose } from "../shared/miningPlaces";
-import { latLonOf, towards } from "../world/moon";
+import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
@@ -21,12 +21,18 @@ import { type MoonStone } from "../shared/stones";
 /**
  * How far the camera may rise above the ground, in units.
  *
- * Far enough to hold the whole ball: with a 48° lens the Moon's 173.74 units
- * fit from 427 units off its middle, which is 253 above the ground under the
- * camera. 280 leaves a margin of sky round it (2026-12-15 사용자 요청 —
- * "지도처럼 완전한 구 형태까지").
+ * Far enough to hold the whole ball **from the side as well**. With a 48°
+ * lens the Moon's 173.74 units fit from 428 off its middle; straight overhead
+ * that is 254 above the ground, but the camera may lean to 79°, and from
+ * there the same height is only 357 off the middle - the ball runs off the
+ * bottom of the screen (2026-12-15 사용자 확인). Leaning that far and still
+ * holding it takes 380 (√(174² + 380² + 2·174·380·cos79°) = 437).
+ *
+ * That is the floor. A tall narrow window is narrower still across, so
+ * `heightForBall` works the real one out from the window as it is and this
+ * only says how low it may go.
  */
-const MOST_HEIGHT = 280;
+const MOST_HEIGHT = 380;
 /**
  * Above this height the fine patch is put away and only the shell is drawn.
  *
@@ -38,10 +44,34 @@ const MOST_HEIGHT = 280;
 const GLOBE_FROM = 120;
 /** The height a creature is drawn its own size at; above it, it grows. */
 const CLOSE_ENOUGH = 24;
+/** How far the camera may lean off the local up, as the controls allow. */
+const MOST_LEAN = Math.PI * 0.44;
+/** A margin of sky round the ball at the top of the climb. */
+const SKY = 1.06;
+
+/**
+ * How high the camera has to stand for the whole ball to be on the screen.
+ *
+ * Measured from the ground, at the worst lean, with the narrow side of the
+ * window: a phone held upright is 48° tall but half that across, and a ball
+ * that fits top to bottom there still runs off both sides.
+ */
+function heightForBall(fov: number, aspect: number): number {
+  const half = Math.atan(Math.tan((fov / 2) * Math.PI / 180) * Math.min(1, aspect));
+  const reach = MOON_SPHERE_RADIUS / Math.sin(half) * SKY;
+  const lean = Math.cos(MOST_LEAN) * MOON_SPHERE_RADIUS;
+  // The far root of h² + 2·R·cos(lean)·h + R² = reach².
+  const height = -lean + Math.sqrt(lean * lean + reach * reach - MOON_SPHERE_RADIUS ** 2);
+  return Math.max(MOST_HEIGHT, Math.min(900, height));
+}
 
 export class MiningScene {
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 1200);
+  // Far enough for the whole ball from the top of the climb: a phone held
+  // upright climbs to 869, which puts the Moon's far side 1,217 away. The
+  // near plane goes out with it rather than down, because nothing is ever
+  // closer than `minDistance` and depth precision is the ratio of the two.
+  private camera = new THREE.PerspectiveCamera(48, 1, 0.3, 2400);
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private ground = new RoundGround([APOLLO_PLACE]);
   /**
@@ -74,6 +104,8 @@ export class MiningScene {
   private frame = 0;
   private observer: ResizeObserver;
   private lastCoords = "";
+  /** How high the camera may climb, for the window as it is now. */
+  private topHeight = MOST_HEIGHT;
   /** The drag in hand: where it last was, so the ground follows the finger. */
   private press: { id: number; x: number; y: number } | null = null;
   private blocked = false;
@@ -99,10 +131,10 @@ export class MiningScene {
     this.controls.enableDamping = true;
     this.controls.enablePan = false;
     this.controls.minDistance = 4; this.controls.maxDistance = MOST_HEIGHT;
+    this.controls.maxPolarAngle = MOST_LEAN;
     // 4 to 280 is a wheel's turn either way, and the dolly is multiplicative,
     // so a notch of the old speed would have made the climb eighty of them.
     this.controls.zoomSpeed = 1.8;
-    this.controls.maxPolarAngle = Math.PI * 0.44;
     this.controls.mouseButtons = { LEFT: undefined, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.touches = { ONE: undefined, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.standAt(start);
@@ -117,6 +149,8 @@ export class MiningScene {
     this.observer = new ResizeObserver(() => {
       const { width, height } = host.getBoundingClientRect();
       this.renderer.setSize(width, height); this.camera.aspect = width / Math.max(1, height); this.camera.updateProjectionMatrix();
+      this.topHeight = heightForBall(this.camera.fov, this.camera.aspect);
+      this.controls.maxDistance = this.topHeight;
     });
     this.observer.observe(host);
     void this.ground.load().then(() => { if (!this.disposed && !this.ground.loaded) failed(); }).catch(() => { if (!this.disposed) failed(); });
@@ -356,6 +390,15 @@ export class MiningScene {
         this.report(coords);
       }
       this.turnCompass();
+      // High up the view stops looking at the ground under it and looks at
+      // the middle of the ball, which is what puts the whole Moon on the
+      // screen rather than half of it (2026-12-15 사용자 확인). Eased in, so
+      // that the ground does not swing away the moment the climb begins.
+      const far = Math.min(1, Math.max(0, (height - GLOBE_FROM) / (this.topHeight - GLOBE_FROM)));
+      if (far > 0) {
+        const eased = far * far * (3 - 2 * far);
+        this.camera.lookAt(this.controls.target.clone().multiplyScalar(1 - eased));
+      }
       if (this.creatureClock) {
         // Grown with the height: a creature is about a unit across, which
         // from 280 units up is nothing at all. Drawn this way it stays the
