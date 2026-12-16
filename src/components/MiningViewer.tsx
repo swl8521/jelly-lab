@@ -66,6 +66,12 @@ export default function MiningViewer() {
   // the page is speaking when it is drawn.
   const [error, setError] = useState<"" | "relief" | "scene">("");
   const [ready, setReady] = useState(false);
+  const [helpVisible, setHelpVisible] = useState(true);
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => setHelpVisible(false), 5_000);
+    return () => clearTimeout(timer);
+  }, [ready]);
   // What is living on the Moon, and which one is being read. The room is kept
   // in a ref as well as in state: the scene asks it for the server's clock on
   // every frame, and a frame is no place for a re-render.
@@ -287,10 +293,8 @@ export default function MiningViewer() {
       </div>
     </div>
     <div className="mining-help mining-help-desktop">{text.helpDesktop.map(one => <span key={one}>{one}</span>)}</div>
-    {/* The phone's own hint. It used to appear only while a save had mined
-        under twenty rocks; there is no save to count any more, so it stands
-        as the desktop one does. */}
-    <div className="mining-help mining-help-mobile">{text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>
+    {/* Each page load gets five seconds of touch hints once the scene is ready. */}
+    {ready && helpVisible && <div className="mining-help mining-help-mobile">{text.helpMobile.map(one => <span key={one}>{one}</span>)}</div>}
     {!ready && !error && <p className="mining-message">{text.preparing}</p>}
     {error && <p className="mining-message" role="alert">{
       error === "relief" ? text.reliefError : text.sceneError
