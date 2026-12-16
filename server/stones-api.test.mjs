@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createStones, VISIT_MS } from "./stones.mjs";
 import { createCreatures } from "./creatures.mjs";
+import { botKeyOf } from "./botClass.mjs";
 
 let server, api, stones, creatures, folder;
 
@@ -21,7 +22,7 @@ async function start(options = {}, creatureOptions = null) {
   stones = createStones({ file: join(folder, "stones.jsonl"), ...options });
   if (creatureOptions) creatures = createCreatures({
     file: join(folder, "creatures.jsonl"), timer: false,
-    nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
+    standingStones: () => stones.map().stones,
     takeStone: (n, by, at) => stones.take(n, by, at), ...creatureOptions,
   });
   api = createSharedApi({ stones, creatures });
@@ -105,16 +106,21 @@ it("maps all standing stones without creating a visit and removes collected ston
 it.each(["/api/shared/stones?since=0", "/api/shared/stones/map"])(
   "resolves arrivals before answering %s without a creature query or reload", async path => {
     let at = 1_700_000_000_000;
-    const base = await start({ now: () => at, random: () => 0.5 }, { now: () => at });
+    const base = await start({ now: () => at, random: () => 0.5 }, { now: () => at, secret: "test-contact-secret" });
     stones.visit("owner");
     creatures.hatch({ userAgent: "ExampleBot/1.0", lat: 0, lon: 1 });
     await creatures.flush();
-    const arrival = creatures.all().creatures[0].leg.arriveAt;
+    const one = creatures.peek(botKeyOf("test-contact-secret", "127.0.0.1", "ExampleBot/1.0"));
+    one.leg = { fromLat: 0, fromLon: -2, toLat: 0, toLon: 2,
+      startedAt: at, arriveAt: at + 40_000, stone: null };
+    one.next = null;
+    one.sweptAt = at;
+    const arrival = at + 40_000;
     const read = async () => (await fetch(`${base}${path}`)).json();
     expect((await read()).stones.map(one => one.n)).toEqual([1]);
     at = arrival;
     expect((await read()).stones).toEqual([]);
-    expect(creatures.history().find(one => one.what === "took").at).toBe(arrival);
+    expect(creatures.history().find(one => one.what === "took").at).toBeLessThan(arrival);
   },
 );
 

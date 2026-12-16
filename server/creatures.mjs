@@ -2,7 +2,9 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { dirname, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { botKeyOf, classify, clientIpOf, confirmHost, isPageRequest } from "./botClass.mjs";
-import { apart, between, NEAR_ANTIPODE } from "./moonGeo.mjs";
+import { apart, between, NEAR_ANTIPODE, placeOf } from "./moonGeo.mjs";
+import { pickupAt } from "./encounter.mjs";
+import { creatureAt } from "../src/shared/creatureMotion.mjs";
 
 /**
  * The Moon's creatures: the robots that read this site, as living things.
@@ -81,13 +83,13 @@ export const LEVELS = [1, 5, 25, 120, 600];
  * 로드맵 A절 3-다는 0.2를 권고했고 화면에서 보고 0.3으로 올렸다).
  */
 export const SPEED_UNITS_S = 0.3;
-/** The shortest a leg may take, so a stone underfoot is not reached at once. */
+/** The shortest a free leg may take, preventing zero-duration loops. */
 const LEAST_LEG_MS = 1_000;
 /**
  * How many legs a creature walks through to catch up before it gives up.
  *
  * A creature nobody has asked about for days is behind by hundreds of legs,
- * all of them aimed at stones that are long gone. Past this it stands where
+ * so catch-up must be bounded. Past this it stands where
  * its last leg ended and sets out again from now.
  */
 const CATCH_UP_LEGS = 8;
@@ -168,7 +170,7 @@ export function roll(seed, index) {
 }
 
 /**
- * Where this creature wanders to when there is no stone to fetch.
+ * Where this creature freely wanders, whether or not stones exist.
  *
  * Uniform on the sphere - `asin(2u − 1)` rather than a flat latitude - so the
  * poles get only their share, exactly as `spawn()` below does it.
@@ -196,15 +198,8 @@ export function createCreatures(options = {}) {
   const growthGapMs = options.growthGapMs ?? GROWTH_GAP_MS;
   /** How fast a creature walks, in units a second. Hurried by tests. */
   const speed = options.speed ?? SPEED_UNITS_S;
-  /**
-   * The nearest stone still standing to a place, or null.
-   *
-   * Handed in by whoever puts the server together (`server/start.mjs`), so
-   * that this register knows nothing about the stones' file or its numbers -
-   * only "there is a stone that way". Without it a creature simply wanders.
-   */
-  const nearestStone = options.nearestStone ?? (() => null);
-  /** Takes a stone away, when a creature has walked all the way to it. */
+  /** Standing stones are inspected only along a path, never to choose it. */
+  const standingStones = options.standingStones ?? (() => []);
   const takeStone = options.takeStone ?? (() => null);
   /** How far an answer reaches from the place a page says it is looking. */
   const within = options.within ?? WITHIN;
@@ -377,6 +372,7 @@ export function createCreatures(options = {}) {
         : [],
       leg: readLeg(row.leg),
       next: readLeg(row.next),
+      sweptAt: Number.isFinite(row.sweptAt) ? count(row.sweptAt) : now(),
       revision: count(row.revision),
     };
   }
@@ -554,150 +550,85 @@ export function createCreatures(options = {}) {
     return { lat: leg.toLat, lon: leg.toLon };
   }
 
-  /**
-   * One leg: from a place, starting at a time, to wherever it is going next.
-   *
-   * The destination is one of two things and never a third. If a stone is
-   * standing anywhere on the Moon, the nearest one is where it goes, and the
-   * number rides along so that arriving is taking. If there is none, it goes
-   * to a waypoint drawn from its own seed. That is the whole of the movement:
-   * the errand and the wandering are the same mechanism.
-   */
-  function planLeg(one, from, startedAt, skip = null) {
-    const found = nearestStone(from.lat, from.lon, skip);
+  /** The next waypoint is random and independent of every stone. */
+  function planLeg(one, from, startedAt) {
     let to = null;
-    let stone = null;
-    if (found && Number.isFinite(found.lat) && Number.isFinite(found.lon)) {
-      to = { lat: found.lat, lon: found.lon };
-      stone = Number(found.n);
-    } else {
-      // Not the antipode: the great circle between two opposite points is
-      // not one circle, and the page's interpolation divides by its sine.
-      // One in forty thousand rolls lands there; it is rolled again.
-      for (let tries = 0; tries < 8 && !to; tries += 1) {
-        one.legs += 2;
-        const spot = waypoint(one.seed, one.legs);
-        if (apart(from, spot) <= NEAR_ANTIPODE) to = spot;
-      }
-      // Eight rolls all on the far side does not happen. A quarter turn east
-      // is still an answer, where a NaN would be a creature that vanishes.
-      if (!to) to = { lat: from.lat, lon: ((from.lon + 270) % 360) - 180 };
+    for (let tries = 0; tries < 8 && !to; tries += 1) {
+      one.legs += 2;
+      const spot = waypoint(one.seed, one.legs);
+      if (apart(from, spot) <= NEAR_ANTIPODE) to = spot;
     }
-    const away = apart(from, to);
+    if (!to) to = { lat: from.lat, lon: ((from.lon + 270) % 360) - 180 };
     return {
-      fromLat: from.lat,
-      fromLon: from.lon,
-      toLat: to.lat,
-      toLon: to.lon,
+      fromLat: from.lat, fromLon: from.lon, toLat: to.lat, toLon: to.lon,
       startedAt,
-      arriveAt: startedAt + Math.max(LEAST_LEG_MS, Math.round((away / speed) * 1000)),
-      stone,
+      arriveAt: startedAt + Math.max(LEAST_LEG_MS, Math.round((apart(from, to) / speed) * 1000)),
+      stone: null,
     };
   }
 
-  /**
-   * Walks one creature up to now: arriving, setting out, and looking ahead.
-   *
-   * **A leg that has started is never changed.** The page is told about a
-   * creature every half minute at best, so a destination swapped under it
-   * would make the creature jump, and a creature that kept re-aiming would
-   * read as dithering. A nearer stone waits for the next leg - at most 46
-   * minutes (2026-12-15 사용자 결정, 로드맵 A절 3-나).
-   */
-  function march(one, at, budget = CATCH_UP_LEGS) {
-    let changed = false;
-    if (!one.leg) {
-      one.leg = planLeg(one, { lat: one.spawnLat, lon: one.spawnLon }, at);
+  /** Initializes a free route, including migration from an old stone target. */
+  function march(one, at) {
+    if (!one.leg || one.leg.stone) {
+      const shown = one.leg ? creatureAt({ ...one, speed: speedOf(one.seed) }, at) : null;
+      const from = shown ? placeOf(shown.x, shown.y, shown.z) : { lat: one.spawnLat, lon: one.spawnLon };
+      one.leg = planLeg(one, from, at);
       one.next = null;
-      changed = true;
+      one.sweptAt = at;
+      touch(one);
     }
-    let walked = 0;
-    while (at >= one.leg.arriveAt && walked < budget) {
-      // Arriving is taking: the stone this leg was aimed at goes now. The
-      // count and the last few numbers are the register's own record of it;
-      // the gravestone in the stones' file is the first source (A절 5).
-      if (one.leg.stone && takeStone(one.leg.stone, one.id, one.leg.arriveAt)) {
-        one.stones += 1;
-        one.recent.push(one.leg.stone);
-        while (one.recent.length > MOST_RECENT) one.recent.shift();
-        happened("took", one, one.leg.stone, one.leg.arriveAt);
-      }
-      const startedAt = one.leg.arriveAt;
-      const from = legEnd(one.leg);
-      one.leg = one.next && one.next.startedAt === startedAt
-        ? one.next
-        : planLeg(one, from, startedAt);
-      one.next = null;
-      changed = true;
-      walked += 1;
+    if (!one.next || one.next.stone || one.next.startedAt !== one.leg.arriveAt) {
+      one.next = planLeg(one, legEnd(one.leg), one.leg.arriveAt);
+      touch(one);
     }
-    if (at >= one.leg.arriveAt) {
-      one.leg = planLeg(one, legEnd(one.leg), at);
-      one.next = null;
-      changed = true;
-    }
-    // The leg after this one, sent early: a page that hears about the
-    // arrival half a minute late would otherwise have nothing to draw in
-    // between. It has not started, so replacing it moves nothing.
-    const end = legEnd(one.leg);
-    const found = nearestStone(end.lat, end.lon, one.leg.stone);
-    const wants = found ? Number(found.n) : null;
-    if (!one.next || one.next.startedAt !== one.leg.arriveAt || one.next.stone !== wants) {
-      one.next = planLeg(one, end, one.leg.arriveAt, one.leg.stone);
-      changed = true;
-    }
-    if (changed) touch(one);
-    return changed;
   }
 
-  /** Walks arrivals in time order, including subsequent legs of each creature. */
+  /** Walk free paths, then resolve all contacts in chronological order. */
   function walk(at) {
-    // A min-heap keeps catch-up O(N log N), rather than scanning the whole
-    // register for every arrival. Registration order only breaks exact ties.
-    const pending = [];
-    const earlier = (a, b) => a.one.leg.arriveAt < b.one.leg.arriveAt
-      || (a.one.leg.arriveAt === b.one.leg.arriveAt && a.order < b.order);
-    function push(row) {
-      let index = pending.length;
-      pending.push(row);
-      while (index > 0) {
-        const parent = (index - 1) >> 1;
-        if (!earlier(row, pending[parent])) break;
-        pending[index] = pending[parent];
-        index = parent;
-      }
-      pending[index] = row;
-    }
-    function pop() {
-      const first = pending[0];
-      const last = pending.pop();
-      if (pending.length) {
-        let index = 0;
-        while (index * 2 + 1 < pending.length) {
-          let child = index * 2 + 1;
-          if (child + 1 < pending.length && earlier(pending[child + 1], pending[child])) child += 1;
-          if (!earlier(pending[child], last)) break;
-          pending[index] = pending[child];
-          index = child;
-        }
-        pending[index] = last;
-      }
-      return first;
-    }
+    const stones = standingStones();
+    const contacts = [];
     let order = 0;
     for (const one of alive.values()) {
-      if (!one.leg) march(one, at);
-      push({ one, order: order++, walked: 0 });
+      march(one, at);
+      const motion = { seed: one.seed, speed: speedOf(one.seed) };
+      let from = one.sweptAt ?? one.leg.startedAt;
+      let walked = 0;
+      while (true) {
+        const end = Math.min(at, one.leg.arriveAt);
+        if (end >= from) {
+          for (const stone of stones) {
+            const contact = pickupAt(motion, one.leg, stone, from, end);
+            if (contact !== null) contacts.push({ one, stone: stone.n, at: contact, order });
+          }
+        }
+        if (at < one.leg.arriveAt) break;
+        const finished = one.leg;
+        one.leg = one.next;
+        one.next = null;
+        from = finished.arriveAt;
+        walked += 1;
+        if (walked >= CATCH_UP_LEGS && at >= one.leg.arriveAt) {
+          // Preserve the bounded catch-up policy; do not collect on skipped paths.
+          one.leg = planLeg(one, legEnd(finished), at);
+          from = at;
+        }
+        march(one, at);
+        touch(one);
+        if (from === at) break;
+      }
+      one.sweptAt = at;
+      order += 1;
     }
-    while (pending.length && pending[0].one.leg.arriveAt <= at) {
-      const row = pop();
-      march(row.one, row.one.leg.arriveAt, 1);
-      row.walked += 1;
-      if (row.walked < CATCH_UP_LEGS) push(row);
+    contacts.sort((a, b) => a.at - b.at || a.order - b.order || a.stone - b.stone);
+    for (const contact of contacts) {
+      const { one, stone, at: when } = contact;
+      if (!takeStone(stone, one.id, when)) continue;
+      one.stones += 1;
+      one.recent.push(stone);
+      while (one.recent.length > MOST_RECENT) one.recent.shift();
+      happened("took", one, stone, when);
+      touch(one);
     }
-    // Refresh lookahead only after historical arrivals have been resolved.
-    // A creature still overdue after eight legs resumes from its endpoint now.
-    for (const one of alive.values()) march(one, at, 0);
   }
 
   /** Somewhere on the whole Moon, with the poles getting only their share. */
@@ -764,6 +695,7 @@ export function createCreatures(options = {}) {
       stones: 0,
       recent: [],
       legs: 0,
+      sweptAt: at,
       leg: null,
       next: null,
       revision: 0,

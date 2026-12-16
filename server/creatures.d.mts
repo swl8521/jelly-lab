@@ -164,11 +164,9 @@ export function createCreatures(options?: {
   random?: () => number;
   /** How fast a creature walks, in units a second. */
   speed?: number;
-  /** The nearest stone still standing, with one number passed over. */
-  nearestStone?: (
-    lat: number, lon: number, skip?: number | null,
-  ) => { n: number; lat: number; lon: number } | null;
-  /** Takes a stone away, when a creature has walked all the way to it. */
+  /** Current stones, used for contact checks along independent free paths. */
+  standingStones?: () => { n: number; lat: number; lon: number; at: number }[];
+  /** Takes a stone away when its centre comes within 10km of the path. */
   takeStone?: (n: number, by: string, at: number) => unknown;
   /** How often the queue is emptied, and `false` to run no timer at all. */
   drainMs?: number;

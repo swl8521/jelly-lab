@@ -11,11 +11,11 @@ import { createStones } from './server/stones.mjs'
  * 개발 기록은 서비스 파일과 섞지 않는다.
  */
 function devRegisters() {
-  // 돌멩이가 먼저다: 생명체가 가장 가까운 돌을 겨눈다.
+  // Stones are inspected along free creature paths.
   const stones = createStones({ file: 'data/stones.dev.jsonl' });
   const creatures = createCreatures({
     file: 'data/creatures.dev.jsonl',
-    nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
+    standingStones: () => stones.map().stones,
     takeStone: (n, by, at) => stones.take(n, by, at),
   });
   // The dev server takes a fixed admin token when none is in the environment.

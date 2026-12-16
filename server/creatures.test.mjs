@@ -1,11 +1,12 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createCreatures, levelOf, LEVELS, MOST_EVENTS, SPEED_UNITS_S, waypoint, WITHIN,
 } from "./creatures.mjs";
-import { apart } from "./moonGeo.mjs";
+import { apart, placeOf } from "./moonGeo.mjs";
+import { creatureAt } from "../src/shared/creatureMotion.mjs";
 import { botKeyOf } from "./botClass.mjs";
 
 const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
@@ -22,6 +23,7 @@ const NO_DNS = { reverse: async () => { throw new Error("NXDOMAIN"); } };
 
 let register, folder;
 let clock = 1_700_000_000_000;
+beforeEach(() => { clock = 1_700_000_000_000; });
 
 afterEach(() => {
   register?.close();
@@ -393,18 +395,7 @@ function someStones(rows) {
   return {
     standing,
     taken,
-    nearestStone(lat, lon, skip = null) {
-      let best = null;
-      let least = Infinity;
-      for (const stone of standing.values()) {
-        if (skip !== null && stone.n === skip) continue;
-        const away = apart({ lat, lon }, stone);
-        if (away >= least) continue;
-        least = away;
-        best = stone;
-      }
-      return best ? { n: best.n, lat: best.lat, lon: best.lon } : null;
-    },
+    standingStones: () => [...standing.values()],
     takeStone(n, by, at) {
       if (!standing.has(n)) return null;
       standing.delete(n);
@@ -414,103 +405,123 @@ function someStones(rows) {
   };
 }
 
-it("walks to the nearest stone standing, and takes it when it gets there", async () => {
-  const stones = someStones([
-    { n: 1, lat: 60, lon: -120 },
-    { n: 2, lat: 12, lon: 36 },
-  ]);
-  start({ ...stones });
-  await call(AHREFS);
-  const [born] = register.all().creatures;
-  // Its spawn is wherever the seeded numbers put it; the leg is aimed at
-  // whichever of the two stones is nearer to that.
-  const near = stones.nearestStone(born.spawnLat, born.spawnLon);
-  expect(born.leg.stone).toBe(near.n);
-  expect(born.leg.toLat).toBe(near.lat);
-  expect(born.leg.toLon).toBe(near.lon);
-  // Cut to the speed it walks at: 0.2 units a second.
-  const away = apart({ lat: born.leg.fromLat, lon: born.leg.fromLon }, near);
-  expect(born.leg.arriveAt - born.leg.startedAt)
-    .toBe(Math.round((away / SPEED_UNITS_S) * 1000));
-  // And one leg is already sent ahead, to wherever it goes next.
-  expect(born.next.startedAt).toBe(born.leg.arriveAt);
-  expect(born.next.stone).not.toBe(born.leg.stone);
+/** A controlled free route; no destination refers to a stone. */
+function route(fromLon, toLon, startedAt, arriveAt) {
+  return { fromLat: 0, fromLon, toLat: 0, toLon, startedAt, arriveAt, stone: null };
+}
+async function walker(ip = "10.1.1.1") {
+  await call(AHREFS, { ip });
+  return register.peek(botKeyOf("a-key-for-the-tests-only-0123456789", ip, AHREFS));
+}
+function setRoute(one, leg) {
+  one.leg = leg;
+  one.next = route(leg.toLon, leg.toLon + 10, leg.arriveAt, leg.arriveAt + 100_000);
+  one.sweptAt = leg.startedAt;
+}
 
-  clock = born.leg.arriveAt;
+it("never aims its current or next route at stones, including newly placed ones", async () => {
+  const stones = someStones([]);
+  start({ ...stones });
+  const one = await walker();
+  const before = structuredClone(register.all().creatures[0]);
+  stones.standing.set(1, { n: 1, lat: 60, lon: -120, at: clock });
+  stones.standing.set(2, { n: 2, lat: -60, lon: 120, at: clock });
+  clock += 30_000;
   const after = register.all().creatures[0];
-  expect(stones.taken).toEqual([{ n: near.n, by: born.id, at: born.leg.arriveAt }]);
-  expect(stones.standing.has(near.n)).toBe(false);
-  // The leg that was sent ahead is the one it is walking now.
-  expect(after.leg.startedAt).toBe(born.leg.arriveAt);
-  expect(after.leg.fromLat).toBe(born.leg.toLat);
+  expect(after.leg).toEqual(before.leg);
+  expect(after.next).toEqual(before.next);
+  expect(after.leg.stone).toBeNull();
+  expect(after.next.stone).toBeNull();
+  expect(stones.taken).toEqual([]);
+  expect(one.stones).toBe(0);
 });
 
-it("awards a contested stone to the earlier arrival after 31 minutes offline", async () => {
-  const stones = someStones([{ n: 1, lat: 0, lon: 0 }]);
+it("takes a stone while passing within 10km and keeps both routes unchanged", async () => {
+  const stones = someStones([{ n: 1, lat: 0, lon: 0, at: clock }]);
   start({ ...stones });
-  for (const [ip, lon] of [["10.1.1.1", 90], ["10.2.1.1", 1]]) {
-    register.hatch({ userAgent: AHREFS, ip, lat: 0, lon });
-    await register.flush();
-  }
-  const [first, second] = register.all().creatures;
-  expect(second.leg.arriveAt).toBeLessThan(first.leg.arriveAt);
+  const one = await walker();
+  const startAt = clock;
+  setRoute(one, route(-2, 2, clock, clock + 40_000));
+  const before = structuredClone(one.leg);
+  const next = structuredClone(one.next);
+  clock += 20_000;
+  const shown = register.all().creatures[0];
+  expect(stones.taken).toHaveLength(1);
+  const when = stones.taken[0].at;
+  expect(when).toBeGreaterThan(startAt);
+  expect(when).toBeLessThan(clock);
+  const position = creatureAt(shown, when);
+  expect(apart(placeOf(position.x, position.y, position.z), { lat: 0, lon: 0 })).toBeLessThanOrEqual(1.001);
+  const earlier = creatureAt(shown, when - 100);
+  expect(apart(placeOf(earlier.x, earlier.y, earlier.z), { lat: 0, lon: 0 })).toBeGreaterThan(1);
+  expect(one.leg).toEqual(before);
+  expect(one.next).toEqual(next);
+  expect(one.stones).toBe(1);
+  expect(register.history().find(row => row.what === "took").at).toBe(when);
+});
+
+it("awards a contested crossing to the first contact, not the first registered creature", async () => {
+  const stones = someStones([{ n: 1, lat: 0, lon: 0, at: clock }]);
+  start({ ...stones });
+  const first = await walker();
+  const second = await walker("10.2.1.1");
+  setRoute(first, route(-4, 4, clock, clock + 80_000));
+  setRoute(second, route(-2, 2, clock, clock + 40_000));
+  const startAt = clock;
   clock += 31 * 60_000;
-  const after = register.all();
-  expect(stones.taken).toEqual([{ n: 1, by: second.id, at: second.leg.arriveAt }]);
-  expect(after.creatures.find(one => one.id === first.id).stones).toBe(0);
-  expect(after.creatures.find(one => one.id === second.id).stones).toBe(1);
-  expect(after.events.filter(one => one.what === "took")).toEqual([
-    expect.objectContaining({ id: second.id, stone: 1, at: second.leg.arriveAt }),
-  ]);
+  register.all();
+  expect(stones.taken).toHaveLength(1);
+  expect(stones.taken[0].by).toBe(second.id);
+  expect(stones.taken[0].at).toBeLessThan(startAt + 20_000);
+  expect(first.stones).toBe(0);
   register.close();
   const saved = readFileSync(join(folder, "creatures.jsonl"), "utf8")
     .trim().split("\n").map(line => JSON.parse(line));
-  expect(saved.find(row => row.t === "e" && row.what === "took").at).toBe(second.leg.arriveAt);
+  expect(saved.find(row => row.t === "e" && row.what === "took").at).toBe(stones.taken[0].at);
 });
 
-it("interleaves a creature's next arrival with another creature's first arrival", async () => {
-  const stones = someStones([{ n: 1, lat: 0, lon: 0 }, { n: 2, lat: 0, lon: 1 }]);
-  start({ ...stones });
-  const creatures = [];
-  for (const ip of ["10.1.1.1", "10.2.1.1"]) {
-    await call(AHREFS, { ip });
-    creatures.push(register.peek(botKeyOf("a-key-for-the-tests-only-0123456789", ip, AHREFS)));
-  }
-  const leg = (stone, start, end) => ({
-    fromLat: 0, fromLon: 0, toLat: 0, toLon: stone - 1,
-    startedAt: clock + start, arriveAt: clock + end, stone,
-  });
-  creatures[0].leg = leg(1, 0, 1000);
-  creatures[0].next = leg(2, 1000, 3000);
-  creatures[1].leg = leg(2, 0, 2000);
-  creatures[1].next = null;
-  const startedAt = clock;
-  clock += 31 * 60_000;
-  register.all();
-  expect(stones.taken).toEqual([
-    { n: 1, by: creatures[0].id, at: startedAt + 1000 },
-    { n: 2, by: creatures[1].id, at: startedAt + 2000 },
+it("orders contacts across subsequent segments of different creatures", async () => {
+  const stones = someStones([
+    { n: 1, lat: 0, lon: 0, at: clock },
+    { n: 2, lat: 0, lon: 2, at: clock },
   ]);
-  expect(register.history().filter(one => one.what === "took").map(one => one.at))
-    .toEqual([startedAt + 1000, startedAt + 2000]);
+  start({ ...stones });
+  const first = await walker();
+  const second = await walker("10.2.1.1");
+  setRoute(first, route(-2, 0, clock, clock + 20_000));
+  first.next = route(0, 4, clock + 20_000, clock + 60_000);
+  setRoute(second, route(4, 0, clock, clock + 30_000));
+  clock += 90_000;
+  register.all();
+  expect(stones.taken.find(row => row.n === 2).by).toBe(second.id);
+  expect(stones.taken.map(row => row.at)).toEqual(stones.taken.map(row => row.at).sort((a, b) => a - b));
 });
 
-it("never changes a leg it has started, however near a new stone turns up", async () => {
-  const stones = someStones([{ n: 1, lat: -60, lon: 150 }]);
+it("does not collect stones beyond 10km or before they were placed", async () => {
+  const stones = someStones([
+    { n: 1, lat: 1, lon: 0, at: clock },
+    { n: 2, lat: 0, lon: 0, at: clock + 35_000 },
+  ]);
   start({ ...stones });
-  await call(AHREFS);
-  const [born] = register.all().creatures;
-  expect(born.leg.stone).toBe(1);
+  const one = await walker();
+  setRoute(one, route(-2, 2, clock, clock + 40_000));
+  clock += 40_000;
+  register.all();
+  expect(stones.taken).toEqual([]);
+});
 
-  // A stone placed right where it is standing, half a minute in.
-  clock = born.leg.startedAt + 30_000;
-  stones.standing.set(2, { n: 2, lat: born.leg.fromLat, lon: born.leg.fromLon });
-  const after = register.all().creatures[0];
-  expect(after.leg).toEqual(born.leg);
-  // The leg it has not started yet is the one that is swapped: from where
-  // this one ends, the new stone is now the nearest.
-  expect(after.next.stone).toBe(2);
-  expect(after.next.startedAt).toBe(after.leg.arriveAt);
+it("replaces legacy stone targets with free routes without awarding the target", async () => {
+  const stones = someStones([{ n: 1, lat: 0, lon: 0, at: clock }]);
+  start({ ...stones });
+  const one = await walker();
+  setRoute(one, { ...route(-2, 0, clock, clock + 40_000), stone: 1 });
+  clock += 10_000;
+  register.all();
+  expect(one.leg.stone).toBeNull();
+  expect(one.next.stone).toBeNull();
+  expect(one.leg.startedAt).toBe(clock);
+  expect(Number.isFinite(one.leg.arriveAt)).toBe(true);
+  expect(stones.taken).toEqual([]);
 });
 
 it("keeps walking when there is no stone anywhere on the Moon", async () => {
@@ -547,32 +558,20 @@ it("draws its waypoints evenly over the whole Moon", () => {
   for (const band of bands) expect(band / total).toBeLessThan(0.37);
 });
 
-it("counts the stones it takes, names the last five, and writes one line each", async () => {
-  // Six stones in a row, each where the one before it was taken, so the
-  // creature walks straight down the line and picks up all six.
-  const places = [-50, -30, -10, 10, 30, 50].map((lat, index) => ({ n: index + 1, lat, lon: 20 }));
-  const stones = someStones(places);
+it("counts passing collections, preserves the last five and does not collect twice", async () => {
+  const stones = someStones(Array.from({ length: 7 }, (_, index) => ({
+    n: index + 1, lat: 0, lon: -1.5 + index * 0.5, at: clock,
+  })));
   start({ ...stones });
-  await call(AHREFS);
-  const [born] = register.all().creatures;
-  expect(born.stones).toBe(0);
-  expect(born.recent).toEqual([]);
-
-  // Long enough for every one of them: eight legs is the catch-up ceiling.
-  for (let step = 0; step < 6; step += 1) {
-    clock = register.all().creatures[0].leg.arriveAt;
-  }
-  const after = register.all().creatures[0];
-  expect(after.stones).toBe(stones.taken.length);
-  expect(after.stones).toBeGreaterThan(0);
-  // Only the last five are named, oldest first, and they are the ones taken.
-  expect(after.recent).toHaveLength(Math.min(5, after.stones));
-  expect(after.recent).toEqual(stones.taken.slice(-5).map(one => one.n));
-
-  const took = register.history().filter(one => one.what === "took");
-  expect(took).toHaveLength(after.stones);
-  expect(took.map(one => one.stone)).toEqual(stones.taken.map(one => one.n));
-  expect(took[0].id).toBe(after.id);
+  const one = await walker();
+  setRoute(one, route(-2, 2, clock, clock + 40_000));
+  clock += 40_000;
+  register.all();
+  expect(one.stones).toBe(7);
+  expect(one.recent).toEqual(stones.taken.slice(-5).map(row => row.n));
+  register.all();
+  expect(one.stones).toBe(7);
+  expect(register.history().filter(row => row.what === "took")).toHaveLength(7);
 });
 
 it("reads an old file with a kind of event it has never heard of", () => {
