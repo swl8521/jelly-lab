@@ -6,6 +6,7 @@ import {
   createCreatures, levelOf, LEVELS, MOST_EVENTS, SPEED_UNITS_S, waypoint, WITHIN,
 } from "./creatures.mjs";
 import { apart } from "./moonGeo.mjs";
+import { botKeyOf } from "./botClass.mjs";
 
 const GOOGLE = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 const AHREFS = "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)";
@@ -442,6 +443,56 @@ it("walks to the nearest stone standing, and takes it when it gets there", async
   // The leg that was sent ahead is the one it is walking now.
   expect(after.leg.startedAt).toBe(born.leg.arriveAt);
   expect(after.leg.fromLat).toBe(born.leg.toLat);
+});
+
+it("awards a contested stone to the earlier arrival after 31 minutes offline", async () => {
+  const stones = someStones([{ n: 1, lat: 0, lon: 0 }]);
+  start({ ...stones });
+  for (const [ip, lon] of [["10.1.1.1", 90], ["10.2.1.1", 1]]) {
+    register.hatch({ userAgent: AHREFS, ip, lat: 0, lon });
+    await register.flush();
+  }
+  const [first, second] = register.all().creatures;
+  expect(second.leg.arriveAt).toBeLessThan(first.leg.arriveAt);
+  clock += 31 * 60_000;
+  const after = register.all();
+  expect(stones.taken).toEqual([{ n: 1, by: second.id, at: second.leg.arriveAt }]);
+  expect(after.creatures.find(one => one.id === first.id).stones).toBe(0);
+  expect(after.creatures.find(one => one.id === second.id).stones).toBe(1);
+  expect(after.events.filter(one => one.what === "took")).toEqual([
+    expect.objectContaining({ id: second.id, stone: 1, at: second.leg.arriveAt }),
+  ]);
+  register.close();
+  const saved = readFileSync(join(folder, "creatures.jsonl"), "utf8")
+    .trim().split("\n").map(line => JSON.parse(line));
+  expect(saved.find(row => row.t === "e" && row.what === "took").at).toBe(second.leg.arriveAt);
+});
+
+it("interleaves a creature's next arrival with another creature's first arrival", async () => {
+  const stones = someStones([{ n: 1, lat: 0, lon: 0 }, { n: 2, lat: 0, lon: 1 }]);
+  start({ ...stones });
+  const creatures = [];
+  for (const ip of ["10.1.1.1", "10.2.1.1"]) {
+    await call(AHREFS, { ip });
+    creatures.push(register.peek(botKeyOf("a-key-for-the-tests-only-0123456789", ip, AHREFS)));
+  }
+  const leg = (stone, start, end) => ({
+    fromLat: 0, fromLon: 0, toLat: 0, toLon: stone - 1,
+    startedAt: clock + start, arriveAt: clock + end, stone,
+  });
+  creatures[0].leg = leg(1, 0, 1000);
+  creatures[0].next = leg(2, 1000, 3000);
+  creatures[1].leg = leg(2, 0, 2000);
+  creatures[1].next = null;
+  const startedAt = clock;
+  clock += 31 * 60_000;
+  register.all();
+  expect(stones.taken).toEqual([
+    { n: 1, by: creatures[0].id, at: startedAt + 1000 },
+    { n: 2, by: creatures[1].id, at: startedAt + 2000 },
+  ]);
+  expect(register.history().filter(one => one.what === "took").map(one => one.at))
+    .toEqual([startedAt + 1000, startedAt + 2000]);
 });
 
 it("never changes a leg it has started, however near a new stone turns up", async () => {

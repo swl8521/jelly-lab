@@ -492,14 +492,14 @@ export function createCreatures(options = {}) {
    * here says who the robot was beyond its kind: an event is `c3 grew`, and
    * the address was never in the register to begin with.
    */
-  function happened(what, one, stone = 0) {
+  function happened(what, one, stone = 0, at = now()) {
     clock += 1;
     events.push({
       id: one.id,
       botType: one.botType,
       what,
       level: levelOf(one.effectiveVisits),
-      at: now(),
+      at,
       clock,
       // Only a `took` carries one, and the reading of an old file that has
       // none still reads: the page shows the number when it is there.
@@ -604,7 +604,7 @@ export function createCreatures(options = {}) {
    * read as dithering. A nearer stone waits for the next leg - at most 46
    * minutes (2026-12-15 사용자 결정, 로드맵 A절 3-나).
    */
-  function march(one, at) {
+  function march(one, at, budget = CATCH_UP_LEGS) {
     let changed = false;
     if (!one.leg) {
       one.leg = planLeg(one, { lat: one.spawnLat, lon: one.spawnLon }, at);
@@ -612,7 +612,7 @@ export function createCreatures(options = {}) {
       changed = true;
     }
     let walked = 0;
-    while (at >= one.leg.arriveAt && walked < CATCH_UP_LEGS) {
+    while (at >= one.leg.arriveAt && walked < budget) {
       // Arriving is taking: the stone this leg was aimed at goes now. The
       // count and the last few numbers are the register's own record of it;
       // the gravestone in the stones' file is the first source (A절 5).
@@ -620,7 +620,7 @@ export function createCreatures(options = {}) {
         one.stones += 1;
         one.recent.push(one.leg.stone);
         while (one.recent.length > MOST_RECENT) one.recent.shift();
-        happened("took", one, one.leg.stone);
+        happened("took", one, one.leg.stone, one.leg.arriveAt);
       }
       const startedAt = one.leg.arriveAt;
       const from = legEnd(one.leg);
@@ -650,9 +650,54 @@ export function createCreatures(options = {}) {
     return changed;
   }
 
-  /** Walks every creature up to now. Called before anything is read. */
+  /** Walks arrivals in time order, including subsequent legs of each creature. */
   function walk(at) {
-    for (const one of alive.values()) march(one, at);
+    // A min-heap keeps catch-up O(N log N), rather than scanning the whole
+    // register for every arrival. Registration order only breaks exact ties.
+    const pending = [];
+    const earlier = (a, b) => a.one.leg.arriveAt < b.one.leg.arriveAt
+      || (a.one.leg.arriveAt === b.one.leg.arriveAt && a.order < b.order);
+    function push(row) {
+      let index = pending.length;
+      pending.push(row);
+      while (index > 0) {
+        const parent = (index - 1) >> 1;
+        if (!earlier(row, pending[parent])) break;
+        pending[index] = pending[parent];
+        index = parent;
+      }
+      pending[index] = row;
+    }
+    function pop() {
+      const first = pending[0];
+      const last = pending.pop();
+      if (pending.length) {
+        let index = 0;
+        while (index * 2 + 1 < pending.length) {
+          let child = index * 2 + 1;
+          if (child + 1 < pending.length && earlier(pending[child + 1], pending[child])) child += 1;
+          if (!earlier(pending[child], last)) break;
+          pending[index] = pending[child];
+          index = child;
+        }
+        pending[index] = last;
+      }
+      return first;
+    }
+    let order = 0;
+    for (const one of alive.values()) {
+      if (!one.leg) march(one, at);
+      push({ one, order: order++, walked: 0 });
+    }
+    while (pending.length && pending[0].one.leg.arriveAt <= at) {
+      const row = pop();
+      march(row.one, row.one.leg.arriveAt, 1);
+      row.walked += 1;
+      if (row.walked < CATCH_UP_LEGS) push(row);
+    }
+    // Refresh lookahead only after historical arrivals have been resolved.
+    // A creature still overdue after eight legs resumes from its endpoint now.
+    for (const one of alive.values()) march(one, at, 0);
   }
 
   /** Somewhere on the whole Moon, with the poles getting only their share. */
