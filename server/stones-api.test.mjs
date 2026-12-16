@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
-import { createStones } from "./stones.mjs";
+import { createStones, VISIT_MS } from "./stones.mjs";
 
 let server, api, stones, folder;
 
@@ -15,9 +15,9 @@ afterEach(async () => {
   server = undefined; folder = undefined;
 });
 
-async function start() {
+async function start(options = {}) {
   folder = mkdtempSync(join(tmpdir(), "stones-api-"));
-  stones = createStones({ file: join(folder, "stones.jsonl") });
+  stones = createStones({ file: join(folder, "stones.jsonl"), ...options });
   api = createSharedApi({ stones });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
@@ -53,6 +53,28 @@ it("hands a browser its cookie, its place and its stone in one answer", async ()
   expect(answer.placed).toBe(1);
   // And it is right at the visitor's feet.
   expect(answer.stones[0].lat).toBeCloseTo(answer.here.lat, 3);
+});
+
+it("includes the visitor's stone beyond the initial view on arrival and after 30 minutes", async () => {
+  let at = 1_700_000_000_000;
+  const rolls = [0.5, 0.75, 0.5, 0.25];
+  let roll = 0;
+  const base = await start({ now: () => at, random: () => rolls[roll++ % rolls.length] });
+  const url = `${base}/api/shared/stones?since=0&lat=0&lon=0`;
+  const token = (await fetch(url, asPage())).headers.get("set-cookie").split(";")[0];
+  for (const n of [1, 2]) {
+    const answer = await (await fetch(url, asPage(token))).json();
+    expect(answer.here.stone).toBe(n);
+    expect(Math.abs(answer.here.lon)).toBe(90);
+    expect(answer.stones).toContainEqual(expect.objectContaining({
+      n, lat: answer.here.lat, lon: answer.here.lon,
+    }));
+    // Once collected, the visitor's stone must not be restored by this rule.
+    stones.take(n, "c1", at);
+    const taken = await (await fetch(url, asPage(token))).json();
+    expect(taken.stones.some(one => one.n === n)).toBe(false);
+    at += VISIT_MS + 1;
+  }
 });
 
 it("places nothing for another site or for a crawler", async () => {
