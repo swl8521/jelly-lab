@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { globeShell } from "../objects/MoonGlobe";
 import { MOON_SPHERE_RADIUS, towards } from "../world/moon";
-import type { Heights } from "../world/moonHeight";
+import { radiusAt, type Heights } from "../world/moonHeight";
 
 /** How finely the map's ball is cut. */
 const SEGMENTS = 192;
@@ -30,13 +30,16 @@ export class MoonMapScene {
   private dotShape = new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.012, 10, 8);
   /** A smaller, paler dot for each stone the page knows of. */
   private stones = new THREE.Group();
+  private stoneMesh: THREE.InstancedMesh | null = null;
   private stoneShape = new THREE.SphereGeometry(MOON_SPHERE_RADIUS * 0.007, 8, 6);
   private stonePaint = new THREE.MeshBasicMaterial({ color: 0xe8dfe6 });
   private observer: ResizeObserver;
   private frame = 0;
   private disposed = false;
+  private relief: Heights | null;
 
   constructor(host: HTMLElement, relief: Heights | null, facing: THREE.Vector3) {
+    this.relief = relief;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
@@ -105,20 +108,23 @@ export class MoonMapScene {
   }
 
   /**
-   * Puts a pale dot where each stone the page knows of is standing.
-   *
-   * What the page knows is what is near it (로드맵 A절 6-다), so this is not
-   * the whole Moon: when the stones outgrow dots, the server sends a count a
-   * degree and the globe wears it as brightness instead.
+   * Puts a pale dot at every uncollected stone on the whole Moon.
+   * One instanced mesh keeps the draw calls independent of the stone count.
    */
   setStones(dots: readonly { lat: number; lon: number }[]) {
     this.stones.clear();
-    for (const dot of dots) {
+    this.stoneMesh?.dispose();
+    this.stoneMesh = new THREE.InstancedMesh(this.stoneShape, this.stonePaint, dots.length);
+    const matrix = new THREE.Matrix4();
+    dots.forEach((dot, index) => {
       const spot = towards(dot.lat, dot.lon);
-      const mesh = new THREE.Mesh(this.stoneShape, this.stonePaint);
-      mesh.position.set(spot.x, spot.y, spot.z).multiplyScalar(MOON_SPHERE_RADIUS * 1.008);
-      this.stones.add(mesh);
-    }
+      const radius = (this.relief
+        ? radiusAt(this.relief, spot.x, spot.y, spot.z)
+        : MOON_SPHERE_RADIUS) + MOON_SPHERE_RADIUS * 0.008;
+      matrix.makeTranslation(spot.x * radius, spot.y * radius, spot.z * radius);
+      this.stoneMesh!.setMatrixAt(index, matrix);
+    });
+    this.stones.add(this.stoneMesh);
   }
 
   private animate = () => {
@@ -141,6 +147,7 @@ export class MoonMapScene {
     this.creatures.clear();
     this.dotShape.dispose();
     this.stones.clear();
+    this.stoneMesh?.dispose();
     this.stoneShape.dispose();
     this.stonePaint.dispose();
     this.renderer.dispose();

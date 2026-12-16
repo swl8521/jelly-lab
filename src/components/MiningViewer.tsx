@@ -297,7 +297,7 @@ export default function MiningViewer() {
       alive={creatures.alive} kinds={creatures.kinds} now={life.now} lang={lang}
       onCreature={id => { scene.current?.follow(id); setLife(null); }}
       onClose={() => setLife(null)} />}
-    {map && <MoonMap stones={stones.stones} creatures={creatures.creatures} creatureNow={map.now}
+    {map && <MoonMap creatures={creatures.creatures} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>

@@ -5,6 +5,7 @@ import { CloseIcon } from "./CloseIcon";
 import { useDragScroll } from "./useDragScroll";
 import { coreColourOf, creatureAt, type Creature } from "../shared/creatures";
 import type { MoonStone } from "../shared/stones";
+import { StoneRoom } from "../shared/stoneRoom";
 import { miningTexts } from "../shared/miningTexts";
 import type { Lang } from "../shared/language";
 import type { Heights } from "../world/moonHeight";
@@ -21,10 +22,8 @@ import "./moonMap.css";
  * they earned went with the mining (2026-12-15).
  */
 export function MoonMap({ relief, facing, lang,
-  stones = [], creatures = [], creatureNow = 0, onClose }: {
+  creatures = [], creatureNow = 0, onClose }: {
   relief: Heights | null;
-  /** The stones the page knows of: the ones near it, as pale dots. */
-  stones?: readonly MoonStone[];
   facing: THREE.Vector3;
   lang: Lang;
   /** What is living on the Moon, as the room last said. */
@@ -37,6 +36,12 @@ export function MoonMap({ relief, facing, lang,
   const host = useRef<HTMLDivElement>(null);
   const sheet = useDragScroll<HTMLElement>();
   const [failed, setFailed] = useState(false);
+  const [stones, setStones] = useState<readonly MoonStone[]>([]);
+  useEffect(() => {
+    const room = new StoneRoom(state => setStones(state.stones), Date.now, true);
+    room.start();
+    return () => room.stop();
+  }, []);
   const text = miningTexts(lang);
 
   useEffect(() => {

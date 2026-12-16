@@ -198,6 +198,16 @@ export function createSharedApi(options = {}) {
        * placed for somebody looking at the Moon, and `x-jelly-action` is a
        * header neither of those can set.
        */
+      if (path === "/api/shared/stones/map" && request.method === "GET") {
+        if (!stones) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+        response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
+          .end(JSON.stringify(stones.map()));
+        return true;
+      }
+
       if (path === "/api/shared/stones" && request.method === "GET") {
         if (!stones) {
           response.writeHead(404, { "cache-control": "no-store" }).end();

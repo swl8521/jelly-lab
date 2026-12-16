@@ -77,6 +77,25 @@ it("includes the visitor's stone beyond the initial view on arrival and after 30
   }
 });
 
+it("maps all standing stones without creating a visit and removes collected stones", async () => {
+  const base = await start();
+  const empty = await fetch(`${base}/api/shared/stones/map`);
+  expect(empty.headers.get("set-cookie")).toBe(null);
+  expect((await empty.json()).stones).toEqual([]);
+  // More than the nearby endpoint's 2,000-row limit, spread across the Moon.
+  for (let n = 1; n <= 2001; n++) stones.visit(`map-${n}`);
+  const read = async () => (await fetch(`${base}/api/shared/stones/map?lat=90&lon=180`)).json();
+  const all = await read();
+  expect(all.stones).toHaveLength(2001);
+  expect(all.here).toBe(null);
+  expect(all.placed).toBe(2001);
+  stones.take(2001, "c2");
+  const after = await read();
+  expect(after.stones).toHaveLength(2000);
+  expect(after.stones.some(one => one.n === 2001)).toBe(false);
+  expect(after.placed).toBe(2001);
+});
+
 it("places nothing for another site or for a crawler", async () => {
   const base = await start();
   const token = (await fetch(`${base}/api/shared/stones?since=0`, asPage()))

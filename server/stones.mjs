@@ -194,6 +194,14 @@ export function createStones(options = {}) {
       };
     },
 
+    /** The whole Moon for the map: no visit, distance cut or row limit. */
+    map() {
+      return {
+        clock, now: now(), whole: true, placed: counter, gone: [], here: null,
+        stones: [...standing.values()].map(({ n, lat, lon, at }) => ({ n, lat, lon, at })),
+      };
+    },
+
     /**
      * The stone still standing nearest to a place, or null if there is none.
      *

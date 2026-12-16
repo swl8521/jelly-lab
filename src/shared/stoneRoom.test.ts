@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { applyStones, NO_STONES, readStoneReply, type StoneReply } from "./stoneRoom";
+import { expect, it, vi } from "vitest";
+import { applyStones, NO_STONES, readStoneReply, StoneRoom, STONE_POLL_MS, type StoneReply } from "./stoneRoom";
 import { readStone, stoneName } from "./stones";
 
 const REPLY: StoneReply = {
@@ -7,6 +7,82 @@ const REPLY: StoneReply = {
   stones: [{ n: 1, lat: 10, lon: 20, at: 100 }, { n: 2, lat: -5, lon: 170, at: 200 }],
   gone: [], here: { lat: -5, lon: 170, stone: 2 },
 };
+
+it("loads existing stones after moving to another visitor and refreshes the whole circle", async () => {
+  vi.useFakeTimers();
+  let collected = false;
+  const fetcher = vi.fn(async (url: string) => ({
+    ok: true, status: 200,
+    json: async () => ({ ...REPLY, here: null,
+      stones: !collected && url.includes("lon=90.0000") ? REPLY.stones : [],
+    }),
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  const room = new StoneRoom(() => {});
+  try {
+    room.look({ lat: 0, lon: 0 });
+    room.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.stones).toEqual([]);
+    room.look({ lat: 0, lon: 90 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.stones).toEqual(REPLY.stones);
+    collected = true;
+    await vi.advanceTimersByTimeAsync(STONE_POLL_MS);
+    expect(room.known.stones).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    for (const [url] of fetcher.mock.calls) expect(url).toContain("since=0&");
+  } finally {
+    room.stop(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
+
+it("queues the new circle when the visit moves the camera during a reply", async () => {
+  vi.useFakeTimers();
+  const fetcher = vi.fn(async (url: string) => {
+    expect(url).toContain("since=0");
+    return { ok: true, status: 200, json: async () => REPLY };
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const room = new StoneRoom(state => { if (state.here) room.look(state.here); });
+  try {
+    room.look({ lat: 0, lon: 0 });
+    room.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[1][0]).toContain("lat=-5.0000&lon=170.0000");
+    expect(room.known.stones).toEqual(REPLY.stones);
+  } finally {
+    room.stop(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
+
+it("polls the map independently without placing a visitor's stone and stops on close", async () => {
+  vi.useFakeTimers();
+  let collected = false;
+  const fetcher = vi.fn(async (url: string, options: RequestInit) => {
+    expect(url).toBe("/api/shared/stones/map");
+    expect(options.headers).not.toHaveProperty("x-jelly-action");
+    return { ok: true, status: 200, json: async () => ({
+      ...REPLY, here: null, stones: collected ? [] : REPLY.stones,
+    }) };
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const room = new StoneRoom(() => {}, Date.now, true);
+  try {
+    room.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.stones).toEqual(REPLY.stones);
+    collected = true;
+    await vi.advanceTimersByTimeAsync(STONE_POLL_MS);
+    expect(room.known.stones).toEqual([]);
+    room.stop();
+    await vi.advanceTimersByTimeAsync(STONE_POLL_MS);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    room.stop(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
 
 it("names a stone the same in both languages, with no thousands separator", () => {
   // A proper name, not a quantity: `MoonStone 1428`, never `MoonStone 1,428`.

@@ -34,6 +34,7 @@ export interface StonesAnswer {
 export interface StonesRegister {
   visit(token: string, address?: string): { lat: number; lon: number; stone: number | null };
   since(version: number, view?: { lat: number; lon: number } | null): StonesAnswer;
+  map(): StonesAnswer & { here: null };
   /** The stone still standing nearest to a place, or null. */
   nearest(
     from: { lat: number; lon: number } | null, skip?: number | null,

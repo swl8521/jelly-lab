@@ -105,10 +105,17 @@ export class StoneRoom {
   private clock: () => number;
   /** Where the page is looking, so a first answer can be cut down to it. */
   private view: { lat: number; lon: number } | null = null;
+  private loadedView: { lat: number; lon: number } | null = null;
+  private started = false;
+  private polling = false;
+  private pending = false;
+  private readonly map: boolean;
 
-  constructor(changed: (state: StoneState) => void, clock: () => number = Date.now) {
+  constructor(changed: (state: StoneState) => void, clock: () => number = Date.now,
+    map = false) {
     this.changed = changed;
     this.clock = clock;
+    this.map = map;
   }
 
   get known(): StoneState { return this.state; }
@@ -118,9 +125,20 @@ export class StoneRoom {
   now(): number { return this.clock() + this.skew; }
 
   /** Where the page is looking now. Told as the view moves, not every frame. */
-  look(at: { lat: number; lon: number } | null) { this.view = at; }
+  look(at: { lat: number; lon: number } | null) {
+    this.view = at ? { ...at } : null;
+    // Keep the loaded circle around the camera, including after standAt.
+    // Five degrees is at most 16 units, well inside the 120-unit margin.
+    if (this.started && this.movedFrom(this.loadedView)) void this.poll();
+  }
 
-  start() { void this.poll(); }
+  private movedFrom(at: { lat: number; lon: number } | null): boolean {
+    if (!at || !this.view) return at !== this.view;
+    const lon = Math.abs(at.lon - this.view.lon) % 360;
+    return Math.abs(at.lat - this.view.lat) + Math.min(lon, 360 - lon) > 5;
+  }
+
+  start() { this.started = true; void this.poll(); }
 
   stop() {
     this.stopped = true;
@@ -136,23 +154,31 @@ export class StoneRoom {
 
   private async poll() {
     if (this.stopped) return;
+    if (this.polling) { this.pending = true; return; }
+    this.polling = true;
     if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
     try {
-      const where = this.view
-        ? `&lat=${this.view.lat.toFixed(4)}&lon=${this.view.lon.toFixed(4)}`
+      const view = this.view ? { ...this.view } : null;
+      const where = view
+        ? `&lat=${view.lat.toFixed(4)}&lon=${view.lon.toFixed(4)}`
         : "";
-      const response = await fetch(`${STONE_URL}?since=${this.state.clock}${where}`, {
+      // A revision alone cannot describe stones omitted from an earlier
+      // circle. Read the current circle whole, including older stones and
+      // removals missed while this tab was away.
+      const response = await fetch(this.map ? `${STONE_URL}/map` : `${STONE_URL}?since=0${where}`, {
         headers: {
           accept: "application/json",
           // Our own page asking, which is what a visit is. A crawler and
           // another site cannot set this, and are given no place.
-          "x-jelly-action": "stones",
+          ...(this.map ? {} : { "x-jelly-action": "stones" }),
         },
       });
       // A build with no register answers 404, and there is nothing to ask again.
       if (response.status === 404) { this.stop(); return; }
       const reply = response.ok ? readStoneReply(await response.json()) : null;
       if (!reply) throw new Error("no reply");
+      if (this.stopped) return;
+      this.loadedView = view;
       this.skew = reply.now - this.clock();
       this.state = applyStones(this.state, reply);
       this.heard = true;
@@ -160,8 +186,15 @@ export class StoneRoom {
       this.changed(this.state);
     } catch {
       this.missed = true;
+    } finally {
+      this.polling = false;
     }
     if (this.stopped) return;
+    if (this.pending) {
+      this.pending = false;
+      void this.poll();
+      return;
+    }
     this.timer = setTimeout(() => void this.poll(), this.missed ? STONE_RETRY_MS : STONE_POLL_MS);
   }
 }
