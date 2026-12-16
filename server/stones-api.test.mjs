@@ -5,20 +5,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSharedApi } from "./shared-api.mjs";
 import { createStones, VISIT_MS } from "./stones.mjs";
+import { createCreatures } from "./creatures.mjs";
 
-let server, api, stones, folder;
+let server, api, stones, creatures, folder;
 
 afterEach(async () => {
-  api?.close(); stones?.close();
+  api?.close(); creatures?.close(); creatures = undefined; stones?.close();
   if (folder) rmSync(folder, { recursive: true, force: true });
   if (server) await new Promise(done => { server.close(() => done()); server.closeAllConnections(); });
   server = undefined; folder = undefined;
 });
 
-async function start(options = {}) {
+async function start(options = {}, creatureOptions = null) {
   folder = mkdtempSync(join(tmpdir(), "stones-api-"));
   stones = createStones({ file: join(folder, "stones.jsonl"), ...options });
-  api = createSharedApi({ stones });
+  if (creatureOptions) creatures = createCreatures({
+    file: join(folder, "creatures.jsonl"), timer: false,
+    nearestStone: (lat, lon, skip) => stones.nearest({ lat, lon }, skip),
+    takeStone: (n, by, at) => stones.take(n, by, at), ...creatureOptions,
+  });
+  api = createSharedApi({ stones, creatures });
   server = createServer((request, response) => { if (!api.handle(request, response)) response.writeHead(404).end(); });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   return `http://127.0.0.1:${server.address().port}`;
@@ -95,6 +101,22 @@ it("maps all standing stones without creating a visit and removes collected ston
   expect(after.stones.some(one => one.n === 2001)).toBe(false);
   expect(after.placed).toBe(2001);
 });
+
+it.each(["/api/shared/stones?since=0", "/api/shared/stones/map"])(
+  "resolves arrivals before answering %s without a creature query or reload", async path => {
+    let at = 1_700_000_000_000;
+    const base = await start({ now: () => at, random: () => 0.5 }, { now: () => at });
+    stones.visit("owner");
+    creatures.hatch({ userAgent: "ExampleBot/1.0", lat: 0, lon: 1 });
+    await creatures.flush();
+    const arrival = creatures.all().creatures[0].leg.arriveAt;
+    const read = async () => (await fetch(`${base}${path}`)).json();
+    expect((await read()).stones.map(one => one.n)).toEqual([1]);
+    at = arrival;
+    expect((await read()).stones).toEqual([]);
+    expect(creatures.history().find(one => one.what === "took").at).toBe(arrival);
+  },
+);
 
 it("places nothing for another site or for a crawler", async () => {
   const base = await start();

@@ -110,6 +110,7 @@ export class StoneRoom {
   private polling = false;
   private pending = false;
   private readonly map: boolean;
+  private collected = new Set<number>();
 
   constructor(changed: (state: StoneState) => void, clock: () => number = Date.now,
     map = false) {
@@ -123,6 +124,15 @@ export class StoneRoom {
   get online(): boolean { return this.heard; }
   /** The server's time, as near as this page can tell. */
   now(): number { return this.clock() + this.skew; }
+
+  /** Server-confirmed collections win over an older stone reply in flight. */
+  removeCollected(numbers: readonly number[]) {
+    for (const n of numbers) this.collected.add(n);
+    const stones = this.state.stones.filter(one => !this.collected.has(one.n));
+    if (stones.length === this.state.stones.length) return;
+    this.state = { ...this.state, stones };
+    this.changed(this.state);
+  }
 
   /** Where the page is looking now. Told as the view moves, not every frame. */
   look(at: { lat: number; lon: number } | null) {
@@ -181,6 +191,7 @@ export class StoneRoom {
       this.loadedView = view;
       this.skew = reply.now - this.clock();
       this.state = applyStones(this.state, reply);
+      this.state = { ...this.state, stones: this.state.stones.filter(one => !this.collected.has(one.n)) };
       this.heard = true;
       this.missed = false;
       this.changed(this.state);

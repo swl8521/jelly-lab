@@ -7,7 +7,7 @@ import { justBorn } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
 import { creatureName, miningTexts } from "../shared/miningTexts";
-import { LANGS, LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
+import { LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
@@ -116,6 +116,8 @@ export default function MiningViewer() {
     const known = new Set<string>();
     const living = new CreatureRoom(state => {
       setCreatures(state);
+      stoneRoom.current?.removeCollected(state.events
+        .filter(one => one.what === "took" && one.stone !== undefined).map(one => one.stone!));
       manager?.setCreatures(state.creatures, () => living.now());
       // The same rule the rising uses: new to this page, and young enough
       // that its birth is still news. An old creature heard of for the
@@ -222,17 +224,6 @@ export default function MiningViewer() {
       <span>{text.creature.count(creatures.alive)}</span>
     </button>
     <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-label={text.title}>
-      <div className="mining-feedback mining-language" aria-label={text.language}>
-        {LANGS.map(one => <button key={one} aria-pressed={one === lang} lang={one}
-          onClick={() => { setLang(one); writeLang(one); }}>{LANG_NAMES[one]}</button>)}
-      </div>
-      {/* Only the music is left of the three switches: the hitting sounds and
-          the vibration went with the mining (2026-12-15 사용자 지시). */}
-      <div className="mining-feedback" aria-label={text.effects}>
-        <button aria-pressed={tune} onClick={() => {
-          const next = !tune; setTune(next); writeMiningMusic(next); music.current?.setEnabled(next);
-        }}>{text.music(tune)}</button>
-      </div>
       <div className="mining-bags">
         <button className="mining-bag" onClick={toggleMap}>{text.mapButton}</button>
         <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
@@ -243,6 +234,28 @@ export default function MiningViewer() {
           count is the newest stone's number (2026-12-15 권고). */}
       {stones.placed > 0 && <p className="mining-placed">{text.stonesPlaced(stones.placed)}</p>}
     </section>
+    <div className="mining-settings">
+      <button type="button" aria-label={text.music(tune)} title={text.music(tune)}
+        aria-pressed={tune} onClick={() => {
+          const next = !tune; setTune(next); writeMiningMusic(next); music.current?.setEnabled(next);
+        }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M9 18V5l11-2v13M9 9l11-2" />
+          <ellipse cx="6" cy="18" rx="3" ry="2" />
+          <ellipse cx="17" cy="16" rx="3" ry="2" />
+          {!tune && <path d="m3 3 18 18" />}
+        </svg>
+      </button>
+      <button type="button" aria-label={`${text.language}: ${LANG_NAMES[lang === "ko" ? "en" : "ko"]}`}
+        title={`${text.language}: ${LANG_NAMES[lang === "ko" ? "en" : "ko"]}`}
+        onClick={() => { const next = lang === "ko" ? "en" : "ko"; setLang(next); writeLang(next); }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9" />
+          <ellipse cx="12" cy="12" rx="4" ry="9" />
+          <path d="M3 12h18M5 6h14M5 18h14" />
+        </svg>
+      </button>
+    </div>
     <div className="mining-corner">
       {/* The place, and nothing beside it (2026-12-15 사용자 지시): what is
           at this visit's feet was written here too, and two readings in one
@@ -297,7 +310,7 @@ export default function MiningViewer() {
       alive={creatures.alive} kinds={creatures.kinds} now={life.now} lang={lang}
       onCreature={id => { scene.current?.follow(id); setLife(null); }}
       onClose={() => setLife(null)} />}
-    {map && <MoonMap creatures={creatures.creatures} creatureNow={map.now}
+    {map && <MoonMap creatures={creatures.creatures} events={creatures.events} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     <p className="mining-credit">{MAP_CREDIT}</p>

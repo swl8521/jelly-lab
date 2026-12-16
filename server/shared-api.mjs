@@ -203,6 +203,7 @@ export function createSharedApi(options = {}) {
           response.writeHead(404, { "cache-control": "no-store" }).end();
           return true;
         }
+        creatures?.advance();
         response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
           .end(JSON.stringify(stones.map()));
         return true;
@@ -226,6 +227,7 @@ export function createSharedApi(options = {}) {
         const view = Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
         // A browser with no token yet has no visit either; it is given one on
         // the next ask, with the cookie it has just been handed.
+        creatures?.advance();
         const here = token && sameOrigin(request, "stones")
           ? stones.visit(token, addressOf(request))
           : null;

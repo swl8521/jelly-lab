@@ -84,6 +84,33 @@ it("polls the map independently without placing a visitor's stone and stops on c
   }
 });
 
+it("removes confirmed collections immediately and ignores stale stone replies", async () => {
+  vi.useFakeTimers();
+  let finish: (() => void) | undefined;
+  let reads = 0;
+  const fetcher = vi.fn(async () => {
+    if (reads++ > 0) await new Promise<void>(resolve => { finish = resolve; });
+    return { ok: true, status: 200, json: async () => REPLY };
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const changed = vi.fn();
+  const room = new StoneRoom(changed);
+  try {
+    room.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.stones).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(STONE_POLL_MS);
+    room.removeCollected([1]);
+    expect(room.known.stones.map(one => one.n)).toEqual([2]);
+    expect(changed.mock.lastCall?.[0].stones.map((one: { n: number }) => one.n)).toEqual([2]);
+    finish!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.stones.map(one => one.n)).toEqual([2]);
+  } finally {
+    room.stop(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
+
 it("names a stone the same in both languages, with no thousands separator", () => {
   // A proper name, not a quantity: `MoonStone 1428`, never `MoonStone 1,428`.
   expect(stoneName(1428)).toBe("MoonStone 1428");

@@ -138,6 +138,7 @@ export interface CreatureRegister {
   };
   /** Everything alive, for the admin path and the tests. */
   all(): ReturnType<CreatureRegister["since"]>;
+  advance(): void;
   /** Empties the queue now. For tests, and for the admin path. */
   flush(): Promise<void>;
   size(): number;

@@ -953,6 +953,11 @@ export function createCreatures(options = {}) {
       };
     },
 
+    /** Resolves arrivals before another register is read, without building a reply. */
+    advance() {
+      walk(now());
+    },
+
     /** Everything alive, for the admin path and the tests. */
     all() {
       return this.since(0);
