@@ -148,6 +148,7 @@ export interface CreatureRegister {
   close(): void;
 }
 
+export const WALK_MS: number;
 export function createCreatures(options?: {
   /** Where the register is kept. Defaults to `data/creatures.json`. */
   file?: string;
@@ -168,8 +169,9 @@ export function createCreatures(options?: {
   standingStones?: () => { n: number; lat: number; lon: number; at: number }[];
   /** Takes a stone away when its centre comes within 10km of the path. */
   takeStone?: (n: number, by: string, at: number) => unknown;
-  /** How often the queue is emptied, and `false` to run no timer at all. */
+  /** How often the crawler queue is emptied. Movement runs every second. */
   drainMs?: number;
+  /** For deterministic tests: disables queue and movement timers. */
   timer?: false;
   /** Stands in for `node:dns` while testing. */
   lookup?: {

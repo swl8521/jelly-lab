@@ -24,8 +24,8 @@ import { creatureAt } from "../src/shared/creatureMotion.mjs";
  * its way from somewhere to somewhere - that is a **leg** - and the server
  * sends the two ends and the two times, never a position. The page works out
  * where it is from the ratio between them, so two browsers that agree on the
- * clock draw it in the same spot. Nothing ticks here either: the legs are
- * walked forward when somebody asks.
+ * clock draw it in the same spot. The server advances every second even
+ * without visitors, and replays every elapsed leg after a restart.
  */
 
 /**
@@ -85,14 +85,8 @@ export const LEVELS = [1, 5, 25, 120, 600];
 export const SPEED_UNITS_S = 0.3;
 /** The shortest a free leg may take, preventing zero-duration loops. */
 const LEAST_LEG_MS = 1_000;
-/**
- * How many legs a creature walks through to catch up before it gives up.
- *
- * A creature nobody has asked about for days is behind by hundreds of legs,
- * so catch-up must be bounded. Past this it stands where
- * its last leg ended and sets out again from now.
- */
-const CATCH_UP_LEGS = 8;
+/** Background movement and collection continue without page requests. */
+export const WALK_MS = 1_000;
 /**
  * How many of the stones a creature has taken are named in its row.
  *
@@ -226,6 +220,7 @@ export function createCreatures(options = {}) {
   let readLines = 0;
   let saveTimer = null;
   let drainTimer = null;
+  let walkTimer = null;
   let draining = false;
   let closed = false;
 
@@ -592,7 +587,6 @@ export function createCreatures(options = {}) {
       march(one, at);
       const motion = { seed: one.seed, speed: speedOf(one.seed) };
       let from = one.sweptAt ?? one.leg.startedAt;
-      let walked = 0;
       while (true) {
         const end = Math.min(at, one.leg.arriveAt);
         if (end >= from) {
@@ -606,12 +600,6 @@ export function createCreatures(options = {}) {
         one.leg = one.next;
         one.next = null;
         from = finished.arriveAt;
-        walked += 1;
-        if (walked >= CATCH_UP_LEGS && at >= one.leg.arriveAt) {
-          // Preserve the bounded catch-up policy; do not collect on skipped paths.
-          one.leg = planLeg(one, legEnd(finished), at);
-          from = at;
-        }
         march(one, at);
         touch(one);
         if (from === at) break;
@@ -721,8 +709,12 @@ export function createCreatures(options = {}) {
   }
 
   if (options.timer !== false) {
+    // Replay the persisted route before serving, with no cap or time jump.
+    walk(now());
     drainTimer = setInterval(() => { void drain(); }, options.drainMs ?? DRAIN_MS);
     drainTimer.unref?.();
+    walkTimer = setInterval(() => walk(now()), WALK_MS);
+    walkTimer.unref?.();
   }
 
   /** What leaves the server: everything but the identifier and the address. */
@@ -908,6 +900,7 @@ export function createCreatures(options = {}) {
       if (closed) return;
       closed = true;
       if (drainTimer !== null) clearInterval(drainTimer);
+      if (walkTimer !== null) clearInterval(walkTimer);
       writeNow();
     },
   };

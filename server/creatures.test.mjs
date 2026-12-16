@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createCreatures, levelOf, LEVELS, MOST_EVENTS, SPEED_UNITS_S, waypoint, WITHIN,
+  createCreatures, levelOf, LEVELS, MOST_EVENTS, SPEED_UNITS_S, waypoint, WITHIN, WALK_MS,
 } from "./creatures.mjs";
 import { apart, placeOf } from "./moonGeo.mjs";
 import { creatureAt } from "../src/shared/creatureMotion.mjs";
@@ -522,6 +522,75 @@ it("replaces legacy stone targets with free routes without awarding the target",
   expect(one.leg.startedAt).toBe(clock);
   expect(Number.isFinite(one.leg.arriveAt)).toBe(true);
   expect(stones.taken).toEqual([]);
+});
+
+it("walks and collects in the background without any page query, and stops its timer on close", async () => {
+  vi.useFakeTimers();
+  try {
+    const stones = someStones([{ n: 1, lat: 0, lon: 0, at: clock }]);
+    start({ ...stones, timer: undefined, saveAfterMs: 5000 });
+    const one = await walker();
+    setRoute(one, route(-2, 2, clock, clock + 40_000));
+    const before = one.leg;
+    clock += 50_000;
+    // No all(), since(), advance() or HTTP request after hatching.
+    await vi.advanceTimersByTimeAsync(WALK_MS);
+    expect(stones.taken).toHaveLength(1);
+    expect(one.stones).toBe(1);
+    expect(one.leg.startedAt).toBe(before.arriveAt);
+    register.close();
+    expect(vi.getTimerCount()).toBe(0);
+    const saved = structuredClone(one.leg);
+    clock += 1_000_000;
+    await vi.advanceTimersByTimeAsync(WALK_MS * 2);
+    expect(one.leg).toEqual(saved);
+  } finally {
+    register?.close();
+    vi.useRealTimers();
+  }
+});
+
+it("replays every leg on restart and collects beyond the old eight-leg limit without requests", async () => {
+  start();
+  await walker();
+  register.close();
+  const checkpoint = readFileSync(join(folder, "creatures.jsonl"), "utf8");
+  const probeFile = join(folder, "probe.jsonl");
+  writeFileSync(probeFile, checkpoint);
+  const probe = createCreatures({ file: probeFile, now: () => clock, timer: false });
+  let resumed;
+  try {
+    // A frequently updated reference walks twelve complete legs.
+    for (let step = 0; step < 12; step++) {
+      clock = probe.all().creatures[0].leg.arriveAt;
+      probe.advance();
+    }
+    const reference = probe.all().creatures[0];
+    const leg = reference.leg;
+    clock = Math.floor((leg.startedAt + leg.arriveAt) / 2);
+    const point = creatureAt(reference, clock);
+    const stones = someStones([{ n: 1, ...placeOf(point.x, point.y, point.z), at: leg.startedAt }]);
+    probe.advance();
+    const expected = probe.all().creatures[0];
+    const resumedFile = join(folder, "resumed.jsonl");
+    writeFileSync(resumedFile, checkpoint);
+    // Startup itself catches up; no public read or advance triggers collection.
+    resumed = createCreatures({ file: resumedFile, now: () => clock, ...stones });
+    expect(stones.taken).toHaveLength(1);
+    expect(stones.taken[0].at).toBeGreaterThanOrEqual(leg.startedAt);
+    expect(stones.taken[0].at).toBeLessThanOrEqual(clock);
+    const actual = resumed.all().creatures[0];
+    expect(actual.leg).toEqual(expected.leg);
+    expect(actual.next).toEqual(expected.next);
+    expect(actual.stones).toBe(1);
+    resumed.close();
+    const again = createCreatures({ file: resumedFile, now: () => clock, timer: false, ...stones });
+    try { expect(again.all().creatures[0].stones).toBe(1); }
+    finally { again.close(); }
+    expect(stones.taken).toHaveLength(1);
+  } finally {
+    probe.close(); resumed?.close();
+  }
 });
 
 it("keeps walking when there is no stone anywhere on the Moon", async () => {
