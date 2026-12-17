@@ -136,7 +136,10 @@ const KO: MiningTexts = {
 
   mapButton: "달 지도",
   effects: "소리 설정",
-  skyNames: { Sun: "태양", Earth: "지구", Mars: "화성", Jupiter: "목성", Saturn: "토성" },
+  skyNames: {
+    Sun: "태양", Earth: "지구", Mercury: "수성", Venus: "금성",
+    Mars: "화성", Jupiter: "목성", Saturn: "토성", Uranus: "천왕성",
+  },
   observationTime: {
     label: "관측 시각",
     live: "실시간",
@@ -255,7 +258,10 @@ const EN: MiningTexts = {
 
   mapButton: "Moon map",
   effects: "Sound",
-  skyNames: { Sun: "Sun", Earth: "Earth", Mars: "Mars", Jupiter: "Jupiter", Saturn: "Saturn" },
+  skyNames: {
+    Sun: "Sun", Earth: "Earth", Mercury: "Mercury", Venus: "Venus",
+    Mars: "Mars", Jupiter: "Jupiter", Saturn: "Saturn", Uranus: "Uranus",
+  },
   observationTime: {
     label: "Observation time",
     live: "Live",

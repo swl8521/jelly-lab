@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { RoundGround } from "./RoundGround";
 import { SkyLabels } from "./SkyLabels";
+import { miningTexts } from "../shared/miningTexts";
 
 class ElementStub {
   readonly children: ElementStub[] = [];
@@ -19,7 +20,7 @@ describe("sky labels", () => {
       const host = new ElementStub();
       const target = { body: "Sun" as const, position: new Vector3(0, 0, -1100), radius: 6, visible: true };
       const labels = new SkyLabels(host as unknown as HTMLElement, [target]);
-      labels.setNames({ Sun: "태양", Earth: "지구", Mars: "화성", Jupiter: "목성", Saturn: "토성" });
+      labels.setNames(miningTexts("ko").skyNames);
       labels.resize(800, 600);
       const label = host.children[0].children[0];
       const camera = new PerspectiveCamera(48, 800 / 600, 0.3, 3600);

@@ -10,6 +10,15 @@ const PLANET_RENDER_DISTANCE = 1500;
 
 export type SkyBody = "Sun" | "Earth" | (typeof LUNAR_PLANETS)[number];
 
+const PLANET_COLORS: Readonly<Record<(typeof LUNAR_PLANETS)[number], number>> = {
+  Mercury: 0xc9c4c0,
+  Venus: 0xfff2ce,
+  Mars: 0xffa17e,
+  Jupiter: 0xfff4df,
+  Saturn: 0xe3cb9b,
+  Uranus: 0x81bcc5,
+};
+
 export interface SkyLabelTarget {
   body: SkyBody;
   position: THREE.Vector3;
@@ -80,10 +89,10 @@ export class MoonSky extends THREE.Group {
     this.earthTexture.colorSpace = THREE.SRGBColorSpace;
     this.earth.visible = false;
     this.stars.visible = false;
-    const colors = [0xffa17e, 0xfff4df, 0xe3cb9b].flatMap((color) => new THREE.Color(color).toArray());
+    const colors = LUNAR_PLANETS.flatMap(body => new THREE.Color(PLANET_COLORS[body]).toArray());
     this.planets.geometry.setAttribute("position", this.planetPositions);
     this.planets.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    // The bounds move with the camera; the mesh contains only three points.
+    // The bounds move with the camera; the mesh contains only the planet points.
     this.planets.frustumCulled = false;
     this.planets.material.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", `

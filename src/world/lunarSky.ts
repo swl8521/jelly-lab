@@ -7,7 +7,9 @@ import { METRES_PER_UNIT } from "./moon";
 
 export const EARTH_RADIUS_UNITS = 6371 * 1000 / METRES_PER_UNIT;
 export const SUN_RADIUS_UNITS = 695700 * 1000 / METRES_PER_UNIT;
-export const LUNAR_PLANETS = [Body.Mars, Body.Jupiter, Body.Saturn] as const;
+export const LUNAR_PLANETS = [
+  Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus,
+] as const;
 const AU_IN_WORLD_UNITS = KM_PER_AU * 1000 / METRES_PER_UNIT;
 
 function bodyAxes(axis: AxisInfo) {
