@@ -16,3 +16,5 @@ Disallow: /api/
 Disallow: /healthz
 
 Sitemap: https://moon.yeoul.dev/sitemap.xml
+
+#DaumWebMasterTool:8c51f05c9e3b6a50fc34efebb87961621019629f0a0afb98bffe90d0c1c0e8e7:NL+/hHI9BCi+CkEzk7qTug==
