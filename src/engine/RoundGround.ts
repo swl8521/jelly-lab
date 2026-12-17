@@ -35,6 +35,7 @@ import { MOON_PLACES, type MoonPlace } from "../world/moonPlaces";
  * from where it was centred.
  */
 const PATCH_HALF = 56;
+const SHELL_CUT_HALF = PATCH_HALF - 0.15;
 /** How many samples across. See `PATCH_NEARNESS`: they bunch in the middle. */
 const PATCH_ACROSS = 151;
 /** How far the player may walk before the patch is rebuilt around them. */
@@ -119,6 +120,20 @@ export class RoundGround {
     if (this.drawnAt) this.rebuildNames(this.drawnAt);
   }
 
+  /** Distance to the first rendered terrain triangle along the pointer ray. */
+  hitDistance(ray: THREE.Raycaster): number {
+    const patch = this.ground.visible ? ray.intersectObject(this.ground, false)[0] : undefined;
+    const shell = ray.intersectObject(this.shell, false).find(hit => {
+      if (!this.patchVisible.value) return true;
+      // The shader cuts these triangles out wherever the fine patch takes over.
+      const point = this.shell.worldToLocal(hit.point.clone());
+      const forward = point.dot(this.patchUp.value);
+      const across = Math.max(Math.abs(point.dot(this.patchEast.value)), Math.abs(point.dot(this.patchNorth.value)));
+      return forward <= 0 || across * MOON_SPHERE_RADIUS / Math.max(forward, 0.00001) >= SHELL_CUT_HALF;
+    });
+    return Math.min(patch?.distance ?? Infinity, shell?.distance ?? Infinity);
+  }
+
   constructor(extraNames: readonly MoonPlace[] = []) {
     this.extraNames = extraNames;
     this.ground = new THREE.Mesh(
@@ -147,7 +162,7 @@ uniform float patchVisible;
 ${shader.fragmentShader}`.replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
 float patchForward = dot(patchPosition, patchUp);
 vec2 patchPlane = vec2(dot(patchPosition, patchEast), dot(patchPosition, patchNorth)) * ${MOON_SPHERE_RADIUS.toFixed(8)} / max(patchForward, 0.00001);
-if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patchPlane.y)) < ${(PATCH_HALF - 0.15).toFixed(2)}) discard;`);
+if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patchPlane.y)) < ${SHELL_CUT_HALF.toFixed(2)}) discard;`);
     };
     // The ground takes shadows but does not cast them: one of its triangles
     // is about a texel of the shadow map, so its own shadow comes out

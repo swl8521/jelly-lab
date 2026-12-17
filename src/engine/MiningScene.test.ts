@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MiningScene } from "./MiningScene";
+import { RoundGround } from "./RoundGround";
+import * as THREE from "three";
 
 /**
  * Exercises the input handlers without a WebGL renderer or a browser window.
@@ -30,6 +32,35 @@ function input() {
 const click = { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 60 };
 
 describe("moon input", () => {
+  it("selects a creature in front of the globe and starts dragging when it is behind", () => {
+    const scene = input();
+    const camera = new THREE.PerspectiveCamera(45, 1, 1, 100);
+    camera.position.z = 10;
+    camera.updateMatrixWorld();
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(5), new THREE.MeshBasicMaterial());
+    const ground = Object.assign(Object.create(RoundGround.prototype), {
+      shell, ground: { visible: false }, patchVisible: { value: 0 },
+    });
+    const hit = vi.fn(() => ({ id: "c1", distance: 16 }));
+    Object.assign(scene, {
+      hitCreature: Object.getPrototypeOf(scene).hitCreature,
+      creatureClock: () => 0, camera, ground,
+      ray: new THREE.Raycaster(), pointer: new THREE.Vector2(), creatures: { hit },
+    });
+    Object.assign(scene.renderer.domElement, {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 120 }),
+    });
+    scene.down(click);
+    expect(scene.creatureTap).not.toHaveBeenCalled();
+    expect(scene.press?.id).toBe(1);
+    scene.up(click);
+    hit.mockReturnValue({ id: "c1", distance: 4 });
+    scene.down(click);
+    expect(scene.creatureTap).toHaveBeenCalledWith("c1");
+    shell.geometry.dispose();
+    shell.material.dispose();
+  });
+
   it("starts a drag on the ground and lets go of it on release", () => {
     const scene = input();
     scene.down(click);

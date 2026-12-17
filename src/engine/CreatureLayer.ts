@@ -246,14 +246,15 @@ export class CreatureLayer {
     return new THREE.Vector3(where.x, where.y, where.z);
   }
 
-  hit(ray: THREE.Raycaster): string | null {
+  hit(ray: THREE.Raycaster): { id: string; distance: number } | null {
     const shown = this.bodies.filter(body => body.group.visible);
-    const found = ray.intersectObjects(shown.map(body => body.group), true)[0];
+    const found = ray.intersectObjects(shown.flatMap(body =>
+      [body.rock, body.core, ...body.chips.filter(chip => chip.visible)]), false)[0];
     if (!found) return null;
     let node: THREE.Object3D | null = found.object;
     while (node) {
       const body = shown.find(one => one.group === node);
-      if (body) return body.id;
+      if (body?.id) return { id: body.id, distance: found.distance };
       node = node.parent;
     }
     return null;

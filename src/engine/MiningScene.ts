@@ -295,7 +295,8 @@ export class MiningScene {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.set((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
     this.ray.setFromCamera(this.pointer, this.camera);
-    return this.creatures.hit(this.ray);
+    const hit = this.creatures.hit(this.ray);
+    return hit && hit.distance < this.ground.hitDistance(this.ray) ? hit.id : null;
   }
 
   private down(event: PointerEvent) {
