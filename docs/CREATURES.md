@@ -39,6 +39,7 @@ moon.yeoul.dev에 실제로 접근하는 봇과 크롤러를 달 표면의 생�
 | claudebot | `ClaudeBot` 등 | **없음**(자칭) | 서비스 이름 |
 | facebookpreview | `facebookexternalhit` | **없음**(자칭) | 서비스 이름 |
 | yeti | `Yeti/버전` | **없음**(자칭) | 서비스 이름 |
+| daumbot | `Daum/버전` | **없음**(자칭) | 서비스 이름 |
 | other | 로봇 같은 이름 | 없음 | `HMAC(비밀키, IP + 정규화 UA)` |
 
 - **구글·빙은 역방향 DNS로 확인한다**(`confirmHost`). 주소가 그들 도메인의 이름으로

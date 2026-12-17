@@ -165,6 +165,7 @@ const KO: MiningTexts = {
       claudebot: "AI 탐구 생명체",
       facebookpreview: "페이스북의 미리보기꾼",
       yeti: "네이버의 정찰자",
+      daumbot: "다음의 길잡이",
       other: "정체불명의 생명체",
     },
     crawlers: {
@@ -174,6 +175,7 @@ const KO: MiningTexts = {
       claudebot: "Anthropic의 ClaudeBot",
       facebookpreview: "페이스북 링크 미리보기 로봇",
       yeti: "네이버 검색 로봇 Yeti",
+      daumbot: "다음 검색 로봇",
       other: "이름을 밝히지 않은 로봇",
     },
     about: {
@@ -183,6 +185,7 @@ const KO: MiningTexts = {
       claudebot: "Anthropic이 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
       facebookpreview: "페이스북에 공유된 링크의 제목과 이미지를 읽어 미리보기를 만드는 로봇이에요.",
       yeti: "네이버 검색에 쓸 웹페이지를 찾아다니는 로봇이에요.",
+      daumbot: "링크를 따라다니며 다음 검색에 쓸 웹페이지를 읽어요.",
       other: "검색·수집·점검 등 알 수 없는 목적으로 돌아다니는 로봇입니다. 이름만으로는 누구인지 알 수 없어요.",
     },
   },
@@ -277,6 +280,7 @@ const EN: MiningTexts = {
       claudebot: "AI seeker",
       facebookpreview: "Facebook's preview maker",
       yeti: "Naver's scout",
+      daumbot: "Daum's pathfinder",
       other: "Unidentified creature",
     },
     crawlers: {
@@ -286,6 +290,7 @@ const EN: MiningTexts = {
       claudebot: "Anthropic's ClaudeBot",
       facebookpreview: "Facebook's link preview crawler",
       yeti: "Naver's Yeti search crawler",
+      daumbot: "Daum's search crawler",
       other: "A robot that did not say who it is",
     },
     about: {
@@ -295,6 +300,7 @@ const EN: MiningTexts = {
       claudebot: "Anthropic's robot, gathering text for AI training. It can be turned away in robots.txt.",
       facebookpreview: "It reads page titles and images to build previews for links shared on Facebook.",
       yeti: "It looks for web pages to include in Naver Search.",
+      daumbot: "It follows links and reads pages for Daum Search.",
       other: "A robot going about for reasons of its own - searching, collecting, checking. Its name alone does not say whose it is.",
     },
   },

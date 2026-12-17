@@ -68,6 +68,11 @@ export const SERVICES = [
     match: /(?:^|[\s;(])Yeti\/[0-9]/i,
     hosts: [],
   },
+  {
+    id: "daumbot",
+    match: /(?:^|[\s;(])Daum\/[0-9]/i,
+    hosts: [],
+  },
 ];
 
 /** What a name has to carry to be a robot at all, beyond the services above. */

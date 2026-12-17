@@ -39,6 +39,12 @@ describe("classify", () => {
     }
   });
 
+  it("recognizes the documented Daum search crawler as claimed", () => {
+    expect(classify("Mozilla/5.0 (compatible; Daum/4.1; +https://cs.daum.net/faq/service/15/category/4118/detail/28966)"))
+      .toMatchObject({ type: "daumbot", claimed: true });
+    expect(classify(`${NAMES.chrome} NotDaum/4.1`)).toBeNull();
+  });
+
   it("leaves people alone, and anything too anonymous to judge", () => {
     expect(classify(NAMES.chrome)).toBeNull();
     expect(classify(NAMES.safari)).toBeNull();

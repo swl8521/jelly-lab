@@ -129,7 +129,7 @@ export interface CreatureTotals {
 }
 
 /** The kinds the Moon has a name and a colour for. */
-export const BOT_TYPES = ["googlebot", "bingbot", "gptbot", "claudebot", "facebookpreview", "yeti", "other"] as const;
+export const BOT_TYPES = ["googlebot", "bingbot", "gptbot", "claudebot", "facebookpreview", "yeti", "daumbot", "other"] as const;
 export type BotType = typeof BOT_TYPES[number];
 
 export function botTypeOf(value: string): BotType {
@@ -149,6 +149,7 @@ export const CORE_COLOURS: Record<BotType, number> = {
   claudebot: 0xff9a52,
   facebookpreview: 0x638aff,
   yeti: 0xacdc53,
+  daumbot: 0xd88bff,
   other: 0xc9b8c6,
 };
 
