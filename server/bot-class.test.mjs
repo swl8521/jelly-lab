@@ -15,13 +15,22 @@ const NAMES = {
 };
 
 describe("classify", () => {
-  it("knows the four services by name", () => {
+  it("recognizes the existing search and AI crawlers by name", () => {
     expect(classify(NAMES.google)).toMatchObject({ type: "googlebot", claimed: false });
     expect(classify(NAMES.bing)).toMatchObject({ type: "bingbot", claimed: false });
     // These two publish address lists rather than reverse DNS, so the name is
     // all there is: taken at its word, and said to be a claim.
     expect(classify(NAMES.gpt)).toMatchObject({ type: "gptbot", claimed: true });
     expect(classify(NAMES.claude)).toMatchObject({ type: "claudebot", claimed: true });
+  });
+
+  it("recognizes Facebook link previews and Naver Yeti as claimed crawlers", () => {
+    expect(classify("facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"))
+      .toMatchObject({ type: "facebookpreview", claimed: true });
+    expect(classify("Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)"))
+      .toMatchObject({ type: "yeti", claimed: true });
+    expect(classify(`${NAMES.chrome} [FBAN/FB4A;FBAV/500.0]`)).toBeNull();
+    expect(classify(`${NAMES.chrome} NotYeti/1.1`)).toBeNull();
   });
 
   it("calls every other robot an unknown one", () => {

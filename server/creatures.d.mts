@@ -40,7 +40,7 @@ export interface CreatureLeg {
 /** One creature, as everybody outside the server may see it. */
 export interface CreatureRow {
   id: string;
-  /** `googlebot`, `bingbot`, `gptbot`, `claudebot`, or `other`. */
+  /** A named crawler type from botClass.mjs, or `other`. */
   botType: string;
   /** Confirmed by the service's own DNS, both ways. */
   verified: boolean;

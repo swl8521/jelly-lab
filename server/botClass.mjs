@@ -58,6 +58,16 @@ export const SERVICES = [
     match: /claudebot|claude-web|claude-user|anthropic-ai/i,
     hosts: [],
   },
+  {
+    id: "facebookpreview",
+    match: /^facebookexternalhit(?:\/|\s|$)/i,
+    hosts: [],
+  },
+  {
+    id: "yeti",
+    match: /(?:^|[\s;(])Yeti\/[0-9]/i,
+    hosts: [],
+  },
 ];
 
 /** What a name has to carry to be a robot at all, beyond the services above. */

@@ -163,6 +163,8 @@ const KO: MiningTexts = {
       bingbot: "빙의 기록자",
       gptbot: "AI 지식 수집체",
       claudebot: "AI 탐구 생명체",
+      facebookpreview: "페이스북의 미리보기꾼",
+      yeti: "네이버의 정찰자",
       other: "정체불명의 생명체",
     },
     crawlers: {
@@ -170,6 +172,8 @@ const KO: MiningTexts = {
       bingbot: "빙 검색 로봇",
       gptbot: "OpenAI의 GPTBot",
       claudebot: "Anthropic의 ClaudeBot",
+      facebookpreview: "페이스북 링크 미리보기 로봇",
+      yeti: "네이버 검색 로봇 Yeti",
       other: "이름을 밝히지 않은 로봇",
     },
     about: {
@@ -177,6 +181,8 @@ const KO: MiningTexts = {
       bingbot: "마이크로소프트 빙의 검색 로봇입니다. 검색 결과에 쓸 페이지를 읽어 갑니다.",
       gptbot: "OpenAI가 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
       claudebot: "Anthropic이 AI 학습에 쓸 글을 모으는 로봇입니다. robots.txt로 막을 수 있습니다.",
+      facebookpreview: "페이스북에 공유된 링크의 제목과 이미지를 읽어 미리보기를 만드는 로봇이에요.",
+      yeti: "네이버 검색에 쓸 웹페이지를 찾아다니는 로봇이에요.",
       other: "검색·수집·점검 등 알 수 없는 목적으로 돌아다니는 로봇입니다. 이름만으로는 누구인지 알 수 없어요.",
     },
   },
@@ -269,6 +275,8 @@ const EN: MiningTexts = {
       bingbot: "Bing's recorder",
       gptbot: "AI knowledge gatherer",
       claudebot: "AI seeker",
+      facebookpreview: "Facebook's preview maker",
+      yeti: "Naver's scout",
       other: "Unidentified creature",
     },
     crawlers: {
@@ -276,6 +284,8 @@ const EN: MiningTexts = {
       bingbot: "Bing's search robot",
       gptbot: "OpenAI's GPTBot",
       claudebot: "Anthropic's ClaudeBot",
+      facebookpreview: "Facebook's link preview crawler",
+      yeti: "Naver's Yeti search crawler",
       other: "A robot that did not say who it is",
     },
     about: {
@@ -283,6 +293,8 @@ const EN: MiningTexts = {
       bingbot: "Microsoft Bing's search robot. It reads pages for its search results.",
       gptbot: "OpenAI's robot, gathering text for AI training. It can be turned away in robots.txt.",
       claudebot: "Anthropic's robot, gathering text for AI training. It can be turned away in robots.txt.",
+      facebookpreview: "It reads page titles and images to build previews for links shared on Facebook.",
+      yeti: "It looks for web pages to include in Naver Search.",
       other: "A robot going about for reasons of its own - searching, collecting, checking. Its name alone does not say whose it is.",
     },
   },
