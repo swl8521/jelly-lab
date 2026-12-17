@@ -1,5 +1,6 @@
 import { botTypeOf, numberOf } from "./creatures";
 import type { Lang } from "./language";
+import type { SkyBody } from "../engine/MoonSky";
 
 /**
  * Everything the mining page says, in both languages.
@@ -18,6 +19,17 @@ export interface MiningTexts {
   intro: [string, string];
 
   mapButton: string;
+  skyNames: Readonly<Record<SkyBody, string>>;
+  observationTime: {
+    label: string;
+    live: string;
+    previousDay: string;
+    previousDayLabel: string;
+    nextDay: string;
+    nextDayLabel: string;
+    now: string;
+    nowLabel: string;
+  };
   /** The heading over the sound switches, now that only music is left. */
   effects: string;
   music(on: boolean): string;
@@ -124,6 +136,17 @@ const KO: MiningTexts = {
 
   mapButton: "달 지도",
   effects: "소리 설정",
+  skyNames: { Sun: "태양", Earth: "지구", Mars: "화성", Jupiter: "목성", Saturn: "토성" },
+  observationTime: {
+    label: "관측 시각",
+    live: "실시간",
+    previousDay: "−1일",
+    previousDayLabel: "관측 시각을 하루 전으로",
+    nextDay: "+1일",
+    nextDayLabel: "관측 시각을 하루 뒤로",
+    now: "현재로",
+    nowLabel: "현재 시각으로 돌아가기",
+  },
   music: on => `음악 ${on ? "켜짐" : "꺼짐"}`,
   language: "언어",
 
@@ -232,6 +255,17 @@ const EN: MiningTexts = {
 
   mapButton: "Moon map",
   effects: "Sound",
+  skyNames: { Sun: "Sun", Earth: "Earth", Mars: "Mars", Jupiter: "Jupiter", Saturn: "Saturn" },
+  observationTime: {
+    label: "Observation time",
+    live: "Live",
+    previousDay: "−1 day",
+    previousDayLabel: "Move observation time back one day",
+    nextDay: "+1 day",
+    nextDayLabel: "Move observation time forward one day",
+    now: "Back to now",
+    nowLabel: "Return to the current time",
+  },
   music: on => `Music ${on ? "on" : "off"}`,
   language: "Language",
 

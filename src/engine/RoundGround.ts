@@ -83,6 +83,7 @@ export class RoundGround {
   private readonly patchEast = { value: new THREE.Vector3() };
   private readonly patchNorth = { value: new THREE.Vector3() };
   private readonly patchVisible = { value: 1 };
+  private readonly sunDirection = { value: new THREE.Vector3(0, 0, 1) };
   private readonly drawn = new Map<string, FloorLabel>();
 
   private heights: Heights | null = null;
@@ -136,17 +137,15 @@ export class RoundGround {
 
   constructor(extraNames: readonly MoonPlace[] = []) {
     this.extraNames = extraNames;
-    this.ground = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
-    );
-    this.shell = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true }),
-    );
+    const patchMaterial = this.terrainMaterial();
+    const shellMaterial = this.terrainMaterial();
+    this.ground = new THREE.Mesh(new THREE.BufferGeometry(), patchMaterial);
+    this.shell = new THREE.Mesh(new THREE.BufferGeometry(), shellMaterial);
     // Cut out the shell under the patch instead of sinking the entire Moon.
     // Keep a narrow overlap at the rim to cover float32/rasterization rounding.
-    (this.shell.material as THREE.MeshStandardMaterial).onBeforeCompile = shader => {
+    const lightTerrain = shellMaterial.onBeforeCompile;
+    shellMaterial.onBeforeCompile = (shader, renderer) => {
+      lightTerrain(shader, renderer);
       shader.uniforms.patchUp = this.patchUp;
       shader.uniforms.patchEast = this.patchEast;
       shader.uniforms.patchNorth = this.patchNorth;
@@ -173,6 +172,31 @@ if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patch
 
     this.rebuildShell();
     this.draw(towards(0, 0));
+  }
+
+  setSunDirection(direction: THREE.Vector3): void {
+    this.sunDirection.value.copy(direction);
+  }
+
+  private terrainMaterial(): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true });
+    material.onBeforeCompile = shader => {
+      shader.uniforms.sunDirection = this.sunDirection;
+      shader.vertexShader = `varying vec3 terrainPosition;\n${shader.vertexShader}`.replace(
+        "#include <begin_vertex>", "#include <begin_vertex>\nterrainPosition = position;",
+      );
+      shader.fragmentShader = `varying vec3 terrainPosition;
+uniform vec3 sunDirection;
+${shader.fragmentShader}`.replace("#include <lights_fragment_end>", `
+#include <lights_fragment_end>
+// Use the same geometric horizon on both terrain meshes. The local normal
+// still shades slopes, but cannot light terrain on the night side.
+float sinSolarElevation = dot(normalize(terrainPosition), sunDirection);
+float sunlight = smoothstep(-0.00465, 0.00465, sinSolarElevation);
+reflectedLight.directDiffuse *= sunlight;
+reflectedLight.directSpecular *= sunlight;`);
+    };
+    return material;
   }
 
   /**

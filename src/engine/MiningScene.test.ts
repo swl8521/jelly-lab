@@ -31,6 +31,35 @@ function input() {
 }
 const click = { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 60 };
 
+it("updates the same solar horizon for the detailed patch and globe shell", () => {
+  const ground = new RoundGround();
+  try {
+    const [patch, shell] = ground.group.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+    const compile = (material: THREE.MeshStandardMaterial) => {
+      const shader = {
+        vertexShader: THREE.ShaderLib.standard.vertexShader,
+        fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+        uniforms: { sunDirection: { value: new THREE.Vector3() } },
+      };
+      material.onBeforeCompile(shader as unknown as Parameters<typeof material.onBeforeCompile>[0],
+        null as unknown as THREE.WebGLRenderer);
+      expect(shader.vertexShader).toContain("terrainPosition = position;");
+      expect(shader.fragmentShader).toContain("reflectedLight.directDiffuse *= sunlight;");
+      return shader;
+    };
+    const patchShader = compile(patch.material);
+    const shellShader = compile(shell.material);
+    expect(shellShader.fragmentShader).toContain("patchForward");
+    expect(patchShader.uniforms.sunDirection).toBe(shellShader.uniforms.sunDirection);
+
+    const nextDirection = new THREE.Vector3(-1, 0, 0);
+    ground.setSunDirection(nextDirection);
+    expect(patchShader.uniforms.sunDirection.value.equals(nextDirection)).toBe(true);
+  } finally {
+    ground.dispose();
+  }
+});
+
 describe("moon input", () => {
   it("selects a creature in front of the globe and starts dragging when it is behind", () => {
     const scene = input();

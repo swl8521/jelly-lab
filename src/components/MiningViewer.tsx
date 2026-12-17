@@ -1,4 +1,5 @@
 import { MoonMap } from "./MoonMap";
+import { ObservationTime } from "./ObservationTime";
 import { useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
@@ -6,10 +7,11 @@ import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
 import { justBorn } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
-import { creatureName, miningTexts } from "../shared/miningTexts";
+import { creatureName, miningTexts, type MiningTexts } from "../shared/miningTexts";
 import { LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
+import { SKY_CREDIT } from "../engine/MoonSky";
 import { MiningMusic, readMiningMusic, writeMiningMusic } from "../audio/MiningMusic";
 import { useDragScroll } from "./useDragScroll";
 import "./mining.css";
@@ -45,9 +47,11 @@ export default function MiningViewer() {
   /** The compass dial. The scene turns it itself, every frame of a drag. */
   const compass = useRef<HTMLDivElement>(null);
   const scene = useRef<MiningScene | null>(null);
+  const observationTime = useRef<number | null>(null);
   const music = useRef<MiningMusic | null>(null);
   const [lang, setLang] = useState<Lang>(startLang);
   const text = miningTexts(lang);
+  const skyNames = useRef<MiningTexts["skyNames"]>(text.skyNames);
   const [tune, setTune] = useState(readMiningMusic);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{
@@ -102,6 +106,10 @@ export default function MiningViewer() {
 
   // The document says which language it is in, so a reader follows along.
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    skyNames.current = text.skyNames;
+    scene.current?.setSkyNames(text.skyNames);
+  }, [text.skyNames]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -162,8 +170,9 @@ export default function MiningViewer() {
           // reports a place only when it has changed.
           field.look(coords);
           living.look(coords);
-        }, () => setError("relief"));
+        }, () => setError("relief"), () => observationTime.current ?? Date.now());
         scene.current = manager;
+        manager.setSkyNames(skyNames.current);
         manager.setCompass(compass.current);
         manager.setCreatures(living.known.creatures, () => living.now());
         manager.setStones(field.known.stones);
@@ -235,6 +244,7 @@ export default function MiningViewer() {
         <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
           <span>{text.creature.count(creatures.alive)}</span></button>
       </div>
+      <ObservationTime text={text.observationTime} onTimeChange={time => { observationTime.current = time; }} />
       <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
       {/* What the numbers on the stones mean, without saying "visitors": the
           count is the newest stone's number (2026-12-15 권고). */}
@@ -317,6 +327,6 @@ export default function MiningViewer() {
     {map && <MoonMap creatures={creatures.creatures} events={creatures.events} creatureNow={map.now}
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
-    <p className="mining-credit">{MAP_CREDIT}</p>
+    <p className="mining-credit">{MAP_CREDIT}<br />{SKY_CREDIT}</p>
   </main>;
 }

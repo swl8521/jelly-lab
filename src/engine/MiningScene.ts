@@ -1,5 +1,7 @@
 import { APOLLO_DIRECTION, APOLLO_PLACE, miningStartPose } from "../shared/miningPlaces";
 import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
+import { MoonSky, type SkyBody } from "./MoonSky";
+import { SkyLabels } from "./SkyLabels";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundGround } from "./RoundGround";
@@ -69,7 +71,10 @@ export class MiningScene {
   // upright climbs to 869, which puts the Moon's far side 1,217 away. The
   // near plane goes out with it rather than down, because nothing is ever
   // closer than `minDistance` and depth precision is the ratio of the two.
-  private camera = new THREE.PerspectiveCamera(48, 1, 0.3, 2400);
+  private camera = new THREE.PerspectiveCamera(48, 1, 0.3, 3600);
+  private sky = new MoonSky();
+  private readonly skyLabels: SkyLabels;
+  private sun = new THREE.DirectionalLight(0xfff4df, 3);
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private ground = new RoundGround([APOLLO_PLACE]);
   /**
@@ -110,21 +115,24 @@ export class MiningScene {
   private disposed = false;
 
   private report: (coords: { lat: number; lon: number }) => void;
+  private readonly observationClock: () => number;
 
   constructor(host: HTMLElement,
     start: { lat: number; lon: number } | null,
     report: (coords: { lat: number; lon: number }) => void,
-    failed: () => void) {
+    failed: () => void,
+    observationClock: () => number = Date.now) {
     this.report = report;
+    this.observationClock = observationClock;
     this.down = this.down.bind(this); this.move = this.move.bind(this);
     this.up = this.up.bind(this); this.cancel = this.cancel.bind(this);
     this.scene.background = new THREE.Color(0x080a10);
+    this.scene.add(this.sky);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
+    this.skyLabels = new SkyLabels(host, this.sky.labelTargets);
     this.scene.add(this.ground.group, this.creatures.group, this.stones.group,
-      new THREE.AmbientLight(0xffffff, 2));
-    const sun = new THREE.DirectionalLight(0xfff4df, 3);
-    sun.position.set(60, 150, 100); this.scene.add(sun);
+      new THREE.AmbientLight(0xffffff, 0.2), this.sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.enablePan = false;
@@ -146,6 +154,7 @@ export class MiningScene {
     document.addEventListener("visibilitychange", this.cancel);
     this.observer = new ResizeObserver(() => {
       const { width, height } = host.getBoundingClientRect();
+      this.skyLabels.resize(width, height);
       this.renderer.setSize(width, height); this.camera.aspect = width / Math.max(1, height); this.camera.updateProjectionMatrix();
       this.topHeight = heightForBall(this.camera.fov, this.camera.aspect);
       this.controls.maxDistance = this.topHeight;
@@ -153,6 +162,10 @@ export class MiningScene {
     this.observer.observe(host);
     void this.ground.load().then(() => { if (!this.disposed && !this.ground.loaded) failed(); }).catch(() => { if (!this.disposed) failed(); });
     this.tell(); this.animate();
+  }
+
+  setSkyNames(names: Readonly<Record<SkyBody, string>>) {
+    this.skyLabels.setNames(names);
   }
 
   /**
@@ -414,7 +427,10 @@ export class MiningScene {
         this.stones.setLift(Math.sqrt(height / 8));
         this.stones.draw(focus, (x, y, z) => this.ground.radiusAt(x, y, z));
       }
+      this.sun.position.copy(this.sky.update(this.camera.position, this.observationClock())).normalize();
+      this.ground.setSunDirection(this.sun.position);
       this.renderer.render(this.scene, this.camera);
+      this.skyLabels.draw(this.camera, this.ground);
     }
   };
 
@@ -425,6 +441,8 @@ export class MiningScene {
     canvas.removeEventListener("pointerup", this.up); canvas.removeEventListener("pointercancel", this.cancel);
     window.removeEventListener("blur", this.cancel); document.removeEventListener("visibilitychange", this.cancel);
     this.creatures.dispose(); this.stones.dispose();
+    this.sky.dispose();
+    this.skyLabels.dispose();
     this.controls.dispose(); this.ground.dispose();
     this.renderer.dispose(); canvas.remove();
   }
