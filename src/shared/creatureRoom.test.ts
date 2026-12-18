@@ -1,5 +1,8 @@
-import { expect, it } from "vitest";
-import { applyCreatures, NO_CREATURES, readCreatureReply, type CreatureReply } from "./creatureRoom";
+import { expect, it, vi } from "vitest";
+import {
+  applyCreatures, CreatureRoom, CREATURE_POLL_MS, NO_CREATURES, readCreatureReply,
+  type CreatureReply,
+} from "./creatureRoom";
 import { KEPT_EVENTS, type Creature, type CreatureEvent } from "./creatures";
 
 const ONE: Creature = {
@@ -157,4 +160,47 @@ it("keeps the history when only the creatures are sent whole", () => {
   }));
   expect(again.events.map(one => one.clock)).toEqual([5, 4]);
   expect(again.creatures.map(one => one.id)).toEqual(["c1"]);
+});
+
+it("asks for the whole history while it is saying where it looks", async () => {
+  // The board froze in an open tab and came back on a reload (2026-12-18
+  // 사용자 발견): the events were asked for as a patch, and a restarted
+  // register answers from a clock below the one the page holds, so every
+  // event after it read as one the page already had.
+  vi.useFakeTimers();
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    urls.push(url);
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        clock: 40, now: 5_000, whole: true, wholeEvents: true, gone: [], past: [], kinds: [],
+        alive: 1, creatures: [ONE], events: [EVENT(39, "took")],
+      }),
+    };
+  }));
+  const room = new CreatureRoom(() => {});
+  try {
+    room.look({ lat: 0, lon: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(room.known.events.map(one => one.clock)).toEqual([39]);
+    await vi.advanceTimersByTimeAsync(CREATURE_POLL_MS);
+    for (const url of urls) expect(url).toContain("since=0&lat=");
+    expect(urls.length).toBeGreaterThan(1);
+  } finally {
+    room.stop(); vi.unstubAllGlobals(); vi.useRealTimers();
+  }
+});
+
+it("starts again when the register's clock has gone backwards", () => {
+  const held = applyCreatures(NO_CREATURES, reply({
+    clock: 3_838, whole: true, wholeEvents: true, creatures: [ONE], events: [EVENT(3_837, "took")],
+  }));
+  expect(held.clock).toBe(3_838);
+  // A restart answers from below what the page holds. Patching one onto the
+  // other would keep an event the Moon no longer knows about.
+  const after = applyCreatures(NO_CREATURES, reply({
+    clock: 20, whole: true, wholeEvents: true, creatures: [ONE], events: [EVENT(19, "took")],
+  }));
+  expect(after.events.map(one => one.clock)).toEqual([19]);
 });

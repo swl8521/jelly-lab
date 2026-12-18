@@ -296,7 +296,16 @@ export class CreatureRoom {
       const where = view
         ? `&lat=${view.lat.toFixed(4)}&lon=${view.lon.toFixed(4)}&within=${CREATURE_WITHIN}`
         : "";
-      const response = await fetch(`${CREATURE_URL}?since=${this.state.clock}${where}`, {
+      // The history whole, every time, the way the stones' room reads its
+      // circle whole. A revision alone cannot describe a history this page
+      // missed: a server that has been restarted answers from a clock below
+      // the one the page holds, and every event it writes afterwards is then
+      // filtered out as "already seen" - the board freezes while the ground
+      // keeps changing, and only a reload brings it back
+      // (2026-12-18 사용자 발견). The creatures come whole whenever a view is
+      // sent in any case, so what this adds to a reply is sixty rows.
+      const since = view ? 0 : this.state.clock;
+      const response = await fetch(`${CREATURE_URL}?since=${since}${where}`, {
         headers: { accept: "application/json" },
       });
       // A build with no register answers 404, and there is nothing to ask again.
@@ -304,6 +313,10 @@ export class CreatureRoom {
       const reply = response.ok ? readCreatureReply(await response.json()) : null;
       if (!reply) throw new Error("no reply");
       this.skew = reply.now - this.clock();
+      // A clock that has gone backwards is a register that was restarted:
+      // what this page holds is from a Moon that no longer counts that high,
+      // so it starts again rather than patching one onto the other.
+      if (reply.clock < this.state.clock) this.state = NO_CREATURES;
       this.state = applyCreatures(this.state, reply);
       this.heard = true;
       this.missed = false;
