@@ -23,21 +23,6 @@ import { type MoonStone } from "../shared/stones";
  * names, and the creatures that came out of the site's own crawler traffic.
  */
 /**
- * How far the camera may rise above the ground, in units.
- *
- * Far enough to hold the whole ball **from the side as well**. With a 48°
- * lens the Moon's 173.74 units fit from 428 off its middle; straight overhead
- * that is 254 above the ground, but the camera may lean to 79°, and from
- * there the same height is only 357 off the middle - the ball runs off the
- * bottom of the screen (2026-12-15 사용자 확인). Leaning that far and still
- * holding it takes 380 (√(174² + 380² + 2·174·380·cos79°) = 437).
- *
- * That is the floor. A tall narrow window is narrower still across, so
- * `heightForBall` works the real one out from the window as it is and this
- * only says how low it may go.
- */
-const MOST_HEIGHT = 380;
-/**
  * Above this height the fine patch is put away and only the shell is drawn.
  *
  * The patch joins the shell at its rim. From high up its extra detail is
@@ -48,8 +33,8 @@ const GLOBE_FROM = 120;
 const CLOSE_ENOUGH = 24;
 /** How far the camera may lean off the local up, as the controls allow. */
 const MOST_LEAN = Math.PI * 0.44;
-/** A margin of sky round the ball at the top of the climb. */
-const SKY = 1.06;
+/** Target fraction of the shorter viewport edge occupied by the Moon at full zoom-out. */
+const GLOBE_FRAME_FRACTION = 0.65;
 
 /**
  * How high the camera has to stand for the whole ball to be on the screen.
@@ -59,20 +44,19 @@ const SKY = 1.06;
  * that fits top to bottom there still runs off both sides.
  */
 function heightForBall(fov: number, aspect: number): number {
-  const half = Math.atan(Math.tan((fov / 2) * Math.PI / 180) * Math.min(1, aspect));
-  const reach = MOON_SPHERE_RADIUS / Math.sin(half) * SKY;
+  const half = Math.atan(Math.tan((fov / 2) * Math.PI / 180) * Math.min(1, aspect) * GLOBE_FRAME_FRACTION);
+  const reach = MOON_SPHERE_RADIUS / Math.sin(half);
   const lean = Math.cos(MOST_LEAN) * MOON_SPHERE_RADIUS;
   // The far root of h² + 2·R·cos(lean)·h + R² = reach².
   const height = -lean + Math.sqrt(lean * lean + reach * reach - MOON_SPHERE_RADIUS ** 2);
-  return Math.max(MOST_HEIGHT, Math.min(900, height));
+  return Math.min(1800, height);
 }
+
+const DEFAULT_MAX_DISTANCE = heightForBall(48, 1);
 
 export class MiningScene {
   private scene = new THREE.Scene();
-  // Far enough for the whole ball from the top of the climb: a phone held
-  // upright climbs to 869, which puts the Moon's far side 1,217 away. The
-  // near plane goes out with it rather than down, because nothing is ever
-  // closer than `minDistance` and depth precision is the ratio of the two.
+  // The far plane covers the lunar globe at maximum zoom-out and the sky.
   private camera = new THREE.PerspectiveCamera(48, 1, 0.3, 3600);
   private sky = new MoonSky();
   private readonly skyLabels: SkyLabels;
@@ -114,7 +98,7 @@ export class MiningScene {
   private observer: ResizeObserver;
   private lastCoords = "";
   /** How high the camera may climb, for the window as it is now. */
-  private topHeight = MOST_HEIGHT;
+  private topHeight = DEFAULT_MAX_DISTANCE;
   /** The drag in hand: where it last was, so the ground follows the finger. */
   private press: { id: number; x: number; y: number } | null = null;
   private blocked = false;
@@ -144,7 +128,7 @@ export class MiningScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.enablePan = false;
-    this.controls.minDistance = 4; this.controls.maxDistance = MOST_HEIGHT;
+    this.controls.minDistance = 4; this.controls.maxDistance = DEFAULT_MAX_DISTANCE;
     this.controls.maxPolarAngle = MOST_LEAN;
     // 4 to 280 is a wheel's turn either way, and the dolly is multiplicative,
     // so a notch of the old speed would have made the climb eighty of them.
