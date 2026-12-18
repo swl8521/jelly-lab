@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { basisAt, globeLabel, globeShell, groundPatch } from "../objects/MoonGlobe";
+import { basisAt, globeLabel, globeShell, groundPatch, type GlobeTerrain } from "../objects/MoonGlobe";
 import { namesThatFit } from "../objects/MoonMap";
 import { type FloorLabel, disposeLabel } from "../objects/floorNames";
 import { boxAround } from "../world/mapClip";
@@ -63,6 +63,12 @@ const NAME_COLOUR = "#1a1d22";
 /** How many texture samples a name lying flat is given. */
 const NAME_SHARPNESS = 4;
 
+interface TexturedGround {
+  terrain: GlobeTerrain;
+  texture: THREE.Texture;
+  start: { x: number; y: number; z: number };
+}
+
 function meshOf(lattice: ReturnType<typeof globeShell>): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setIndex(new THREE.BufferAttribute(lattice.indices, 1));
@@ -96,6 +102,8 @@ export class RoundGround {
   private nameFilter: (place: MoonPlace) => boolean = () => true;
   private priorityName: string | null = null;
   private extraNames: readonly MoonPlace[];
+  private readonly textured: TexturedGround | undefined;
+  private readonly baseRadius: number;
 
   /**
    * Draws the fine patch and the names, or puts them away.
@@ -130,13 +138,15 @@ export class RoundGround {
       const point = this.shell.worldToLocal(hit.point.clone());
       const forward = point.dot(this.patchUp.value);
       const across = Math.max(Math.abs(point.dot(this.patchEast.value)), Math.abs(point.dot(this.patchNorth.value)));
-      return forward <= 0 || across * MOON_SPHERE_RADIUS / Math.max(forward, 0.00001) >= SHELL_CUT_HALF;
+      return forward <= 0 || across * this.baseRadius / Math.max(forward, 0.00001) >= SHELL_CUT_HALF;
     });
     return Math.min(patch?.distance ?? Infinity, shell?.distance ?? Infinity);
   }
 
-  constructor(extraNames: readonly MoonPlace[] = []) {
+  constructor(extraNames: readonly MoonPlace[] = [], textured?: TexturedGround) {
     this.extraNames = extraNames;
+    this.textured = textured;
+    this.baseRadius = textured?.terrain.baseRadius ?? MOON_SPHERE_RADIUS;
     const patchMaterial = this.terrainMaterial();
     const shellMaterial = this.terrainMaterial();
     this.ground = new THREE.Mesh(new THREE.BufferGeometry(), patchMaterial);
@@ -160,7 +170,7 @@ uniform vec3 patchNorth;
 uniform float patchVisible;
 ${shader.fragmentShader}`.replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
 float patchForward = dot(patchPosition, patchUp);
-vec2 patchPlane = vec2(dot(patchPosition, patchEast), dot(patchPosition, patchNorth)) * ${MOON_SPHERE_RADIUS.toFixed(8)} / max(patchForward, 0.00001);
+vec2 patchPlane = vec2(dot(patchPosition, patchEast), dot(patchPosition, patchNorth)) * ${this.baseRadius.toFixed(8)} / max(patchForward, 0.00001);
 if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patchPlane.y)) < ${SHELL_CUT_HALF.toFixed(2)}) discard;`);
     };
     // The ground takes shadows but does not cast them: one of its triangles
@@ -171,7 +181,7 @@ if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patch
     this.group.add(this.ground, this.shell, this.names);
 
     this.rebuildShell();
-    this.draw(towards(0, 0));
+    this.draw(textured?.start ?? towards(0, 0));
   }
 
   setSunDirection(direction: THREE.Vector3): void {
@@ -180,6 +190,10 @@ if (patchVisible > 0.5 && patchForward > 0.0 && max(abs(patchPlane.x), abs(patch
 
   private terrainMaterial(): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, vertexColors: true });
+    const texture = this.textured?.texture;
+    if (texture) {
+      material.customProgramCacheKey = () => `textured:${material.onBeforeCompile.toString()}`;
+    }
     material.onBeforeCompile = shader => {
       shader.uniforms.sunDirection = this.sunDirection;
       shader.vertexShader = `varying vec3 terrainPosition;\n${shader.vertexShader}`.replace(
@@ -195,6 +209,22 @@ float sinSolarElevation = dot(normalize(terrainPosition), sunDirection);
 float sunlight = smoothstep(-0.00465, 0.00465, sinSolarElevation);
 reflectedLight.directDiffuse *= sunlight;
 reflectedLight.directSpecular *= sunlight;`);
+      if (texture) {
+        shader.uniforms.terrainMap = { value: texture };
+        shader.fragmentShader = `uniform sampler2D terrainMap;\n${shader.fragmentShader}`.replace(
+          "#include <map_fragment>", `
+#include <map_fragment>
+vec3 planetDirection = normalize(terrainPosition);
+vec2 terrainUv = vec2(
+  atan(planetDirection.x, planetDirection.z) * 0.1591549431 + 0.5,
+  asin(clamp(planetDirection.y, -1.0, 1.0)) * 0.3183098862 + 0.5
+);
+vec2 terrainDx = dFdx(terrainUv);
+vec2 terrainDy = dFdy(terrainUv);
+terrainDx.x -= floor(terrainDx.x + 0.5);
+terrainDy.x -= floor(terrainDy.x + 0.5);
+diffuseColor *= textureGrad(terrainMap, terrainUv, terrainDx, terrainDy);`);
+      }
     };
     return material;
   }
@@ -206,6 +236,7 @@ reflectedLight.directSpecular *= sunlight;`);
    * answer the server gives before its own copy is read.
    */
   radiusAt(x: number, y: number, z: number): number {
+    if (this.textured) return this.textured.terrain.sampleRadius(x, y, z);
     if (!this.heights) return MOON_SPHERE_RADIUS;
     return radiusAt(this.heights, x, y, z);
   }
@@ -233,12 +264,12 @@ reflectedLight.directSpecular *= sunlight;`);
 
     if (this.drawnAt) {
       const apart = Math.acos(Math.min(1, Math.max(-1, this.drawnAt.dot(to))))
-        * MOON_SPHERE_RADIUS;
+        * this.baseRadius;
       if (apart <= PATCH_SLACK) return;
     }
 
     this.rebuildGround(to);
-    this.rebuildNames(to);
+    if (!this.textured) this.rebuildNames(to);
   }
 
   /**
@@ -281,14 +312,14 @@ reflectedLight.directSpecular *= sunlight;`);
     this.patchNorth.value.copy(basis.north);
     this.ground.geometry.dispose();
     this.ground.geometry = meshOf(
-      groundPatch(to, PATCH_HALF, PATCH_ACROSS, this.heights, undefined, SHELL_SEGMENTS),
+      groundPatch(to, PATCH_HALF, PATCH_ACROSS, this.heights, undefined, SHELL_SEGMENTS, this.textured?.terrain),
     );
     this.drawnAt = to.clone();
   }
 
   private rebuildShell(): void {
     this.shell.geometry.dispose();
-    this.shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, this.heights, undefined, 0));
+    this.shell.geometry = meshOf(globeShell(SHELL_SEGMENTS, this.heights, undefined, 0, this.textured?.terrain));
   }
 
   private rebuildNames(to: THREE.Vector3): void {

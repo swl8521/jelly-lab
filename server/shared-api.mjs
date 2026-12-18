@@ -232,8 +232,7 @@ export function createSharedApi(options = {}) {
           ? stones.visit(token, addressOf(request))
           : null;
         const snapshot = stones.since(since, view);
-        // The initial view is still the fallback landing site. The visit
-        // can put the browser anywhere, so its stone must travel with here
+        // A visit can put the browser anywhere, so its stone must travel with here
         // even when that place is outside the requested circle (or row cap).
         const own = here?.stone ? stones.peek(here.stone) : null;
         if (own && !snapshot.stones.some(one => one.n === own.n)) {

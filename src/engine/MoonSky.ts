@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { EARTH_RADIUS_UNITS, LUNAR_PLANETS, SUN_RADIUS_UNITS, lunarSkyAt } from "../world/lunarSky";
+import { EARTH_RADIUS_UNITS, LUNAR_PLANETS, MARS_PLANETS, SUN_RADIUS_UNITS, lunarSkyAt, marsSkyAt } from "../world/lunarSky";
 
 export const SKY_CREDIT = "Blue Marble · NASA Earth Observatory | Stars · d3-celestial";
 
@@ -68,28 +68,38 @@ export class MoonSky extends THREE.Group {
     new THREE.SphereGeometry(1, 32, 16),
     new THREE.MeshBasicMaterial({ color: 0xfff7e7, toneMapped: false }),
   );
-  private readonly planetPositions = new THREE.BufferAttribute(
-    new Float32Array(LUNAR_PLANETS.length * 3), 3,
-  ).setUsage(THREE.DynamicDrawUsage);
+  private readonly planetPositions: THREE.BufferAttribute;
   private readonly planets = new THREE.Points(
     new THREE.BufferGeometry(),
     new THREE.PointsMaterial({ size: 4, sizeAttenuation: false, vertexColors: true }),
   );
-  readonly labelTargets: SkyLabelTarget[] = [
-    { body: "Sun", position: this.sun.position, radius: 0, visible: true },
-    { body: "Earth", position: this.earth.position, radius: 0, visible: false },
-    ...LUNAR_PLANETS.map(body => ({ body, position: new THREE.Vector3(), radius: 0, visible: true })),
-  ];
+  readonly labelTargets: SkyLabelTarget[];
   private readonly earthOffset = new THREE.Vector3();
   private skyTime = Number.NaN;
-  private ephemeris = lunarSkyAt(new Date());
+  private ephemeris: ReturnType<typeof lunarSkyAt> | undefined;
+  private readonly fromMars: boolean;
 
-  constructor() {
+  marsCenter(): THREE.Vector3 {
+    return (this.ephemeris ?? lunarSkyAt(new Date())).planets[LUNAR_PLANETS.findIndex(body => body === "Mars")];
+  }
+
+  constructor(fromMars = false) {
     super();
+    this.fromMars = fromMars;
+    const planetBodies = fromMars ? MARS_PLANETS : LUNAR_PLANETS;
+    this.labelTargets = [
+      { body: "Sun", position: this.sun.position, radius: 0, visible: true },
+      { body: "Earth", position: this.earth.position, radius: 0, visible: false },
+      ...planetBodies.map(body => ({ body, position: new THREE.Vector3(), radius: 0, visible: true })),
+    ];
+    this.planetPositions = new THREE.BufferAttribute(new Float32Array(planetBodies.length * 3), 3)
+      .setUsage(THREE.DynamicDrawUsage);
+    this.stars.material.transparent = fromMars;
+    this.stars.material.depthWrite = !fromMars;
     this.earthTexture.colorSpace = THREE.SRGBColorSpace;
     this.earth.visible = false;
     this.stars.visible = false;
-    const colors = LUNAR_PLANETS.flatMap(body => new THREE.Color(PLANET_COLORS[body]).toArray());
+    const colors = planetBodies.flatMap(body => new THREE.Color(PLANET_COLORS[body]).toArray());
     this.planets.geometry.setAttribute("position", this.planetPositions);
     this.planets.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     // The bounds move with the camera; the mesh contains only the planet points.
@@ -103,6 +113,10 @@ export class MoonSky extends THREE.Group {
     };
     this.add(this.stars, this.earth, this.sun, this.planets);
     void this.loadStars();
+  }
+
+  setStarOpacity(opacity: number) {
+    this.stars.material.opacity = opacity;
   }
 
   private async loadStars() {
@@ -134,35 +148,37 @@ export class MoonSky extends THREE.Group {
     }
   }
 
-  update(cameraPosition: THREE.Vector3, now = Date.now()) {
+  update(cameraPosition: THREE.Vector3, now = Date.now(), distanceScale = 1) {
     const second = Math.floor(now / 1000);
-    if (this.skyTime !== second) {
+    if (!this.ephemeris || this.skyTime !== second) {
       this.skyTime = second;
-      this.ephemeris = lunarSkyAt(new Date(second * 1000));
+      const date = new Date(second * 1000);
+      this.ephemeris = this.fromMars ? marsSkyAt(date) : lunarSkyAt(date);
       this.stars.quaternion.copy(this.ephemeris.stars);
       this.earth.quaternion.copy(this.ephemeris.earthOrientation);
       this.earth.material.uniforms.sunDirection.value.copy(this.ephemeris.sunFromEarth);
     }
     this.stars.position.copy(cameraPosition);
+    this.stars.scale.setScalar(distanceScale);
 
     // Compress distance after subtracting the observer so parallax and angular size stay correct.
     this.earthOffset.copy(this.ephemeris.earthCenter).sub(cameraPosition);
-    const scale = EARTH_RENDER_DISTANCE / this.earthOffset.length();
+    const scale = EARTH_RENDER_DISTANCE * distanceScale / this.earthOffset.length();
     this.earth.position.copy(cameraPosition).addScaledVector(this.earthOffset, scale);
-    this.earth.scale.setScalar(EARTH_RADIUS_UNITS * scale);
+    this.earth.scale.setScalar(Math.max(EARTH_RADIUS_UNITS * scale, this.fromMars ? 2 * distanceScale : 0));
     this.earth.visible = !!this.earthTexture.image;
     this.labelTargets[1].radius = this.earth.scale.x;
     this.labelTargets[1].visible = this.earth.visible;
 
     const sunOffset = this.sun.position.copy(this.ephemeris.sunCenter).sub(cameraPosition);
-    const sunScale = SUN_RENDER_DISTANCE / sunOffset.length();
+    const sunScale = SUN_RENDER_DISTANCE * distanceScale / sunOffset.length();
     this.sun.scale.setScalar(SUN_RADIUS_UNITS * sunScale);
     this.labelTargets[0].radius = this.sun.scale.x;
     sunOffset.multiplyScalar(sunScale).add(cameraPosition);
 
     for (const [index, center] of this.ephemeris.planets.entries()) {
       const point = this.labelTargets[index + 2].position.copy(center).sub(cameraPosition)
-        .setLength(PLANET_RENDER_DISTANCE).add(cameraPosition);
+        .setLength(PLANET_RENDER_DISTANCE * distanceScale).add(cameraPosition);
       this.planetPositions.setXYZ(index, point.x, point.y, point.z);
     }
     this.planetPositions.needsUpdate = true;

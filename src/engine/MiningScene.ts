@@ -1,6 +1,8 @@
-import { APOLLO_DIRECTION, APOLLO_PLACE, miningStartPose } from "../shared/miningPlaces";
+import { APOLLO_PLACE, miningStartPose } from "../shared/miningPlaces";
 import { MOON_SPHERE_RADIUS, latLonOf, towards } from "../world/moon";
 import { MoonSky, type SkyBody } from "./MoonSky";
+import { MarsOrbit, type MarsOrbitStatus } from "./MarsOrbit";
+import { MarsFlight } from "./MarsFlight";
 import { SkyLabels } from "./SkyLabels";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -74,6 +76,10 @@ export class MiningScene {
   private camera = new THREE.PerspectiveCamera(48, 1, 0.3, 3600);
   private sky = new MoonSky();
   private readonly skyLabels: SkyLabels;
+  private marsOrbit: MarsOrbit | null = null;
+  private skyNames: Readonly<Record<SkyBody, string>> | null = null;
+  private marsFlight: MarsFlight | null = null;
+  private marsTap: (() => void) | null = null;
   private sun = new THREE.DirectionalLight(0xfff4df, 3);
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private ground = new RoundGround([APOLLO_PLACE]);
@@ -118,7 +124,7 @@ export class MiningScene {
   private readonly observationClock: () => number;
 
   constructor(host: HTMLElement,
-    start: { lat: number; lon: number } | null,
+    start: { lat: number; lon: number },
     report: (coords: { lat: number; lon: number }) => void,
     failed: () => void,
     observationClock: () => number = Date.now) {
@@ -130,7 +136,9 @@ export class MiningScene {
     this.scene.add(this.sky);
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.skyLabels = new SkyLabels(host, this.sky.labelTargets);
+    this.skyLabels = new SkyLabels(host, this.sky.labelTargets, () => {
+      if (!this.blocked && !this.marsOrbit) this.marsTap?.();
+    });
     this.scene.add(this.ground.group, this.creatures.group, this.stones.group,
       new THREE.AmbientLight(0xffffff, 0.2), this.sun);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -164,18 +172,62 @@ export class MiningScene {
     this.tell(); this.animate();
   }
 
-  setSkyNames(names: Readonly<Record<SkyBody, string>>) {
-    this.skyLabels.setNames(names);
+  setSkyNames(names: Readonly<Record<SkyBody, string>>, marsAction?: string) {
+    this.skyNames = names;
+    this.skyLabels.setNames(names, marsAction);
+    this.marsOrbit?.setSkyNames(names);
+  }
+
+  watchMars(tap: () => void) { this.marsTap = tap; }
+
+  enterMarsOrbit(changed: (status: MarsOrbitStatus) => void) {
+    if (this.marsOrbit) return;
+    const canvas = this.renderer.domElement;
+    const rotation = this.camera.quaternion.clone();
+    // Discard remaining drag inertia without changing the saved Moon view.
+    this.controls.saveState();
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.reset();
+    this.controls.enableDamping = true;
+    this.camera.quaternion.copy(rotation);
+    this.controls.disconnect();
+    this.cancel();
+    this.follow(null);
+    try {
+      this.marsFlight = new MarsFlight(this.camera, this.sky.marsCenter());
+      this.marsOrbit = new MarsOrbit(canvas, changed);
+      if (this.skyNames) this.marsOrbit.setSkyNames(this.skyNames);
+    } catch {
+      this.marsFlight?.dispose();
+      this.marsFlight = null;
+      this.controls.connect(canvas);
+      changed("error");
+    }
+  }
+
+  leaveMarsOrbit() {
+    if (!this.marsOrbit) return;
+    this.marsFlight?.dispose();
+    this.marsFlight = null;
+    this.marsOrbit.dispose();
+    this.marsOrbit = null;
+    this.controls.connect(this.renderer.domElement);
+    this.controls.enabled = !this.blocked;
+  }
+
+  handleMarsKey(event: KeyboardEvent) {
+    this.marsOrbit?.handleKey(event);
   }
 
   /**
    * Stands the view on a place, looking north.
    *
-   * Where a visit begins is the server's to say now, and the landing site is
-   * only what a page falls back on when nothing answered.
+   * The caller supplies the visit's starting point.
    */
-  standAt(where: { lat: number; lon: number } | null) {
-    const spot = where ? towards(where.lat, where.lon) : APOLLO_DIRECTION;
+  standAt(where: { lat: number; lon: number }) {
+    if (this.marsOrbit) return;
+    const spot = towards(where.lat, where.lon);
     const start = new THREE.Vector3(spot.x, spot.y, spot.z);
     const pose = miningStartPose(this.ground.radiusAt(start.x, start.y, start.z), start);
     this.controls.target.copy(pose.target);
@@ -313,7 +365,7 @@ export class MiningScene {
   }
 
   private down(event: PointerEvent) {
-    if (this.blocked) return;
+    if (this.blocked || this.marsOrbit) return;
     // Touching the ground at all lets go of whatever the camera was riding.
     this.follow(null);
     if (event.button !== 0) { this.cancel(); return; }
@@ -331,7 +383,7 @@ export class MiningScene {
   }
   private move(event: PointerEvent) {
     const press = this.press;
-    if (this.blocked) return;
+    if (this.blocked || this.marsOrbit) return;
     if (!press) {
       const over = this.hitCreature(event.clientX, event.clientY) !== null;
       this.renderer.domElement.style.cursor = over ? "pointer" : "grab";
@@ -374,6 +426,17 @@ export class MiningScene {
     if (this.disposed) return;
     this.frame = requestAnimationFrame(this.animate);
     if (!document.hidden) {
+      if (this.marsOrbit) {
+        if (!this.marsFlight) {
+          this.marsOrbit.draw(this.renderer, this.camera.aspect, this.observationClock());
+        } else if (this.marsFlight.draw(this.renderer, this.scene, this.sky, this.marsOrbit,
+          this.camera.aspect, this.observationClock())) {
+          this.marsFlight.dispose();
+          this.marsFlight = null;
+          this.marsOrbit.completeArrival();
+        }
+        return;
+      }
       this.controls.update();
       // Riding a creature: where it is now is where the view looks, every
       // frame, because it is somewhere else every frame.
@@ -443,6 +506,8 @@ export class MiningScene {
     this.creatures.dispose(); this.stones.dispose();
     this.sky.dispose();
     this.skyLabels.dispose();
+    this.marsFlight?.dispose();
+    this.marsOrbit?.dispose();
     this.controls.dispose(); this.ground.dispose();
     this.renderer.dispose(); canvas.remove();
   }

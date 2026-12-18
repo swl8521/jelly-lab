@@ -39,6 +39,11 @@ interface Vector {
   readonly z: number;
 }
 
+export interface GlobeTerrain {
+  readonly baseRadius: number;
+  sampleRadius(x: number, y: number, z: number): number;
+}
+
 /**
  * How far inside the true radius the coarse shell sits, in units.
  *
@@ -181,6 +186,7 @@ export function groundPatch(
   heights: Heights | null,
   grid?: HeightGrid,
   shellSegments?: number,
+  terrain?: GlobeTerrain,
 ): GlobeMesh {
   const { up, east, north } = basisAt(centre.x, centre.y, centre.z);
   const wide = Math.max(2, Math.round(across));
@@ -188,6 +194,7 @@ export function groundPatch(
 
   const positions = new Float32Array(wide * wide * 3);
   const colours = new Float32Array(wide * wide * 3);
+  const baseRadius = terrain?.baseRadius ?? MOON_SPHERE_RADIUS;
 
   for (let row = 0, at = 0; row < wide; row++) {
     // North first, going south as the row number grows. The same way round as
@@ -199,18 +206,18 @@ export function groundPatch(
     for (let column = 0; column < wide; column++, at += 3) {
       const a = halfSize * spread((column / last) * 2 - 1);
       const out = unit(
-        up.x * MOON_SPHERE_RADIUS + east.x * a + north.x * b,
-        up.y * MOON_SPHERE_RADIUS + east.y * a + north.y * b,
-        up.z * MOON_SPHERE_RADIUS + east.z * a + north.z * b,
+        up.x * baseRadius + east.x * a + north.x * b,
+        up.y * baseRadius + east.y * a + north.y * b,
+        up.z * baseRadius + east.z * a + north.z * b,
       );
-      let radius = heights
+      let radius = terrain ? terrain.sampleRadius(out.x, out.y, out.z) : heights
         ? radiusAt(heights, out.x, out.y, out.z, grid)
         : MOON_SPHERE_RADIUS;
-      const grey = greyOf(radius);
+      const grey = terrain ? 1 : greyOf(radius);
       if (shellSegments) {
         const edge = Math.max(Math.abs(a), Math.abs(b)) / halfSize;
         const t = Math.max(0, Math.min(1, (edge - 0.75) / 0.25));
-        if (t > 0) radius += (shellRadius(out, shellSegments, heights, grid) - radius) * t * t * (3 - 2 * t);
+        if (t > 0) radius += (shellRadius(out, shellSegments, heights, grid, terrain) - radius) * t * t * (3 - 2 * t);
       }
 
       positions[at] = out.x * radius;
@@ -238,6 +245,7 @@ export function globeShell(
   heights: Heights | null,
   grid?: HeightGrid,
   sink = SHELL_SINK,
+  terrain?: GlobeTerrain,
 ): GlobeMesh {
   const columns = Math.max(4, Math.round(segments)) + 1;
   const rows = Math.max(2, Math.round(segments / 2)) + 1;
@@ -252,10 +260,10 @@ export function globeShell(
     for (let column = 0; column < columns; column++, at += 3) {
       const lon = -180 + (column * 360) / (columns - 1);
       const out = towards(lat, lon);
-      const radius = (heights
+      const radius = (terrain ? terrain.sampleRadius(out.x, out.y, out.z) : heights
         ? radiusAt(heights, out.x, out.y, out.z, grid)
         : MOON_SPHERE_RADIUS) - sink;
-      const grey = greyOf(radius + sink);
+      const grey = terrain ? 1 : greyOf(radius + sink);
 
       positions[at] = out.x * radius;
       positions[at + 1] = out.y * radius;
@@ -270,7 +278,9 @@ export function globeShell(
 }
 
 /** Intersects the actual shell triangles, rather than resampling the height grid. */
-export function shellRadius(direction: Vector, segments: number, heights: Heights | null, grid?: HeightGrid): number {
+export function shellRadius(
+  direction: Vector, segments: number, heights: Heights | null, grid?: HeightGrid, terrain?: GlobeTerrain,
+): number {
   const columns = Math.max(4, Math.round(segments));
   const rows = Math.max(2, Math.round(segments / 2));
   const lon = Math.atan2(direction.x, direction.z) * 180 / Math.PI;
@@ -279,7 +289,8 @@ export function shellRadius(direction: Vector, segments: number, heights: Height
   const row = Math.min(rows - 1, Math.floor((90 - lat) / 180 * rows));
   const corner = (x: number, y: number) => {
     const d = towards(90 - y * 180 / rows, -180 + x * 360 / columns);
-    const r = heights ? radiusAt(heights, d.x, d.y, d.z, grid) : MOON_SPHERE_RADIUS;
+    const r = terrain ? terrain.sampleRadius(d.x, d.y, d.z)
+      : heights ? radiusAt(heights, d.x, d.y, d.z, grid) : MOON_SPHERE_RADIUS;
     // Match the shell's float32 vertex positions.
     return new THREE.Vector3(Math.fround(d.x * r), Math.fround(d.y * r), Math.fround(d.z * r));
   };
@@ -296,7 +307,8 @@ export function shellRadius(direction: Vector, segments: number, heights: Height
       if (ray.intersectTriangle(a, c, b, false, hit) || ray.intersectTriangle(b, c, d, false, hit)) return hit.length();
     }
   }
-  return heights ? radiusAt(heights, direction.x, direction.y, direction.z, grid) : MOON_SPHERE_RADIUS;
+  return terrain ? terrain.sampleRadius(direction.x, direction.y, direction.z)
+    : heights ? radiusAt(heights, direction.x, direction.y, direction.z, grid) : MOON_SPHERE_RADIUS;
 }
 
 /**

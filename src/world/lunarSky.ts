@@ -10,6 +10,9 @@ export const SUN_RADIUS_UNITS = 695700 * 1000 / METRES_PER_UNIT;
 export const LUNAR_PLANETS = [
   Body.Mercury, Body.Venus, Body.Mars, Body.Jupiter, Body.Saturn, Body.Uranus,
 ] as const;
+export const MARS_PLANETS = [
+  Body.Mercury, Body.Venus, Body.Jupiter, Body.Saturn, Body.Uranus,
+] as const;
 const AU_IN_WORLD_UNITS = KM_PER_AU * 1000 / METRES_PER_UNIT;
 
 function bodyAxes(axis: AxisInfo) {
@@ -22,13 +25,12 @@ function bodyAxes(axis: AxisInfo) {
   return { east, north, prime };
 }
 
-export function lunarSkyAt(date: Date) {
-  const time = new AstroTime(date);
-  const { east, north, prime } = bodyAxes(RotationAxis(Body.Moon, time));
-  // Moon coordinates are +X east, +Y north, +Z at the prime meridian.
-  const toMoon = new Matrix4().makeBasis(east, north, prime).transpose();
-  const moon = GeoMoon(time);
-  const earth = HelioVector(Body.Earth, time);
+function bodyFrame(body: Body, time: AstroTime) {
+  const { east, north, prime } = bodyAxes(RotationAxis(body, time));
+  return new Matrix4().makeBasis(east, north, prime).transpose();
+}
+
+function earthRotation(time: AstroTime, frame: Matrix4) {
   const siderealAngle = MathUtils.degToRad(15 * SiderealTime(time));
   const equatorToJ2000 = Rotation_EQD_EQJ(time);
   const greenwich = RotateVector(equatorToJ2000,
@@ -39,30 +41,50 @@ export function lunarSkyAt(date: Date) {
   // SphereGeometry's texture starts at the antimeridian. U increases east.
   const earthOrientation = new Matrix4()
     .makeBasis(earthPrime, earthNorth, new Vector3().crossVectors(earthPrime, earthNorth))
-    .premultiply(toMoon);
-  const observerX = earth.x + moon.x;
-  const observerY = earth.y + moon.y;
-  const observerZ = earth.z + moon.z;
-  const planets = LUNAR_PLANETS.map((body) => {
-    // Keep the lunar observer at reception time while backdating the planet.
-    const apparent = CorrectLightTravel((emission) => {
-      const planet = HelioVector(body, emission);
-      return new Vector(planet.x - observerX, planet.y - observerY, planet.z - observerZ, emission);
-    }, time);
-    return new Vector3(apparent.x, apparent.y, apparent.z)
-      .multiplyScalar(AU_IN_WORLD_UNITS)
-      .applyMatrix4(toMoon);
-  });
+    .premultiply(frame);
+  return new Quaternion().setFromRotationMatrix(earthOrientation);
+}
+
+function apparentPlanet(body: Body, time: AstroTime, observer: Vector3, frame: Matrix4) {
+  const apparent = CorrectLightTravel((emission) => {
+    const planet = HelioVector(body, emission);
+    return new Vector(planet.x - observer.x, planet.y - observer.y, planet.z - observer.z, emission);
+  }, time);
+  return new Vector3(apparent.x, apparent.y, apparent.z).multiplyScalar(AU_IN_WORLD_UNITS).applyMatrix4(frame);
+}
+
+export function lunarSkyAt(date: Date) {
+  const time = new AstroTime(date);
+  const toMoon = bodyFrame(Body.Moon, time);
+  const moon = GeoMoon(time);
+  const earth = HelioVector(Body.Earth, time);
+  const observer = new Vector3(earth.x + moon.x, earth.y + moon.y, earth.z + moon.z);
   return {
     stars: new Quaternion().setFromRotationMatrix(toMoon),
-    earthOrientation: new Quaternion().setFromRotationMatrix(earthOrientation),
+    earthOrientation: earthRotation(time, toMoon),
     earthCenter: new Vector3(-moon.x, -moon.y, -moon.z)
       .multiplyScalar(AU_IN_WORLD_UNITS)
       .applyMatrix4(toMoon),
     sunFromEarth: new Vector3(-earth.x, -earth.y, -earth.z).applyMatrix4(toMoon).normalize(),
-    sunCenter: new Vector3(-observerX, -observerY, -observerZ)
+    sunCenter: observer.clone().negate()
       .multiplyScalar(AU_IN_WORLD_UNITS)
       .applyMatrix4(toMoon),
-    planets,
+    planets: LUNAR_PLANETS.map(body => apparentPlanet(body, time, observer, toMoon)),
+  };
+}
+
+export function marsSkyAt(date: Date) {
+  const time = new AstroTime(date);
+  const frame = bodyFrame(Body.Mars, time);
+  const mars = HelioVector(Body.Mars, time);
+  const earth = HelioVector(Body.Earth, time);
+  const observer = new Vector3(mars.x, mars.y, mars.z);
+  return {
+    stars: new Quaternion().setFromRotationMatrix(frame),
+    earthOrientation: earthRotation(time, frame),
+    earthCenter: apparentPlanet(Body.Earth, time, observer, frame),
+    sunFromEarth: new Vector3(-earth.x, -earth.y, -earth.z).applyMatrix4(frame).normalize(),
+    sunCenter: observer.clone().negate().multiplyScalar(AU_IN_WORLD_UNITS).applyMatrix4(frame),
+    planets: MARS_PLANETS.map(body => apparentPlanet(body, time, observer, frame)),
   };
 }

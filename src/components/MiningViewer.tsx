@@ -1,13 +1,14 @@
 import { MoonMap } from "./MoonMap";
-import { ObservationTime } from "./ObservationTime";
-import { useEffect, useRef, useState } from "react";
+import { ObservationTime, type ObservationSelection } from "./ObservationTime";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
+import type { MarsOrbitStatus } from "../engine/MarsOrbit";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
 import { justBorn } from "../shared/creatures";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
-import { creatureName, miningTexts, type MiningTexts } from "../shared/miningTexts";
+import { creatureName, miningTexts } from "../shared/miningTexts";
 import { LANG_NAMES, startLang, writeLang, type Lang } from "../shared/language";
 import * as THREE from "three";
 import { MAP_CREDIT, eastWest, northSouth } from "../world/moon";
@@ -38,8 +39,8 @@ function coordsText(lat: number, lon: number) {
  * own crawler traffic, and the stone this visit leaves behind.
  *
  * **Where a visit begins is the server's to say**: it answers with a place
- * and with the stone at its feet, and the page stands there. Until it
- * answers - or on a build with no register - the landing site stands in.
+ * and with the stone at its feet. If the server is unavailable, the page
+ * chooses a random point without moving the camera when a late reply arrives.
  */
 export default function MiningViewer() {
   const host = useRef<HTMLDivElement>(null);
@@ -48,10 +49,15 @@ export default function MiningViewer() {
   const compass = useRef<HTMLDivElement>(null);
   const scene = useRef<MiningScene | null>(null);
   const observationTime = useRef<number | null>(null);
+  const [observationSelection, setObservationSelection] = useState<ObservationSelection>(null);
+  const changeObservation = (selection: ObservationSelection, time: number | null) => {
+    observationTime.current = time;
+    setObservationSelection(selection);
+  };
   const music = useRef<MiningMusic | null>(null);
   const [lang, setLang] = useState<Lang>(startLang);
   const text = miningTexts(lang);
-  const skyNames = useRef<MiningTexts["skyNames"]>(text.skyNames);
+  const skyText = useRef(text);
   const [tune, setTune] = useState(readMiningMusic);
   // What the map is drawn from, taken when it opens: a ref is not for rendering.
   const [map, setMap] = useState<{
@@ -60,12 +66,23 @@ export default function MiningViewer() {
     now: number;
   } | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [marsStatus, setMarsStatus] = useState<MarsOrbitStatus | null>(null);
+  const marsOpen = marsStatus !== null;
+  const marsSurface = marsStatus === "surface";
+  const moonButton = useRef<HTMLButtonElement>(null);
+  const marsReturnFocus = useRef<HTMLElement | null>(null);
+  const leaveMars = useCallback(() => {
+    scene.current?.leaveMarsOrbit();
+    setMarsStatus(null);
+    requestAnimationFrame(() => (marsReturnFocus.current ?? host.current)?.focus());
+  }, []);
+  useEffect(() => {
+    if (marsOpen) moonButton.current?.focus();
+  }, [marsOpen]);
   const [place, setPlace] = useState({ lat: 0, lon: 0 });
   /** The stones, and where this visit begins. */
   const [stones, setStones] = useState<StoneState>(NO_STONES);
   const stoneRoom = useRef<StoneRoom | null>(null);
-  /** Which place the scene has already been stood at, so it is done once. */
-  const stoodAt = useRef<string | null>(null);
   // Which trouble, not its wording: the message is read in whatever language
   // the page is speaking when it is drawn.
   const [error, setError] = useState<"" | "relief" | "scene">("");
@@ -107,9 +124,18 @@ export default function MiningViewer() {
   // The document says which language it is in, so a reader follows along.
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   useEffect(() => {
-    skyNames.current = text.skyNames;
-    scene.current?.setSkyNames(text.skyNames);
-  }, [text.skyNames]);
+    skyText.current = text;
+    scene.current?.setSkyNames(text.skyNames, text.marsOrbit.open);
+  }, [text]);
+
+  const openMars = useCallback(() => {
+    const manager = scene.current;
+    if (!manager) return;
+    marsReturnFocus.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    setMap(null); setMet(null); setLife(null);
+    setMarsStatus("loading");
+    manager.enterMarsOrbit(setMarsStatus);
+  }, []);
 
   useEffect(() => {
     if (!host.current) return;
@@ -148,44 +174,54 @@ export default function MiningViewer() {
     // The stones, and this visit's own place. The room asks with where the
     // page is looking, so a first answer carries what is near rather than
     // every stone ever placed.
+    let startFrame: number | null = null;
+    let askedAgain = false;
     const field = new StoneRoom(state => {
       setStones(state);
       manager?.setStones(state.stones);
-      const here = state.here;
-      if (!here) return;
-      const key = `${here.lat.toFixed(4)}:${here.lon.toFixed(4)}`;
-      if (stoodAt.current === key) return;
-      stoodAt.current = key;
-      manager?.standAt(here);
-    });
-    stoneRoom.current = field;
-    const start = requestAnimationFrame(() => {
-      try {
-        // Where a visit begins is the server's to say (로드맵 A절 2-가). Until
-        // that is built, every visit starts at the landing site.
-        manager = new MiningScene(host.current!, null, coords => {
-          setPlace(coords); setReady(true);
-          // Both rooms ask with this, so an answer is cut down to what is
-          // near. Told as the view moves, never every frame: the scene
-          // reports a place only when it has changed.
-          field.look(coords);
-          living.look(coords);
-        }, () => setError("relief"), () => observationTime.current ?? Date.now());
-        scene.current = manager;
-        manager.setSkyNames(skyNames.current);
-        manager.setCompass(compass.current);
-        manager.setCreatures(living.known.creatures, () => living.now());
-        manager.setStones(field.known.stones);
-        manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
-        manager.watchFollow(setFollowed);
-        living.start();
-        field.start();
-      } catch {
-        setError("scene");
+      if (state.here) startScene(state.here);
+      else if (!askedAgain && field.online) {
+        // The first response can issue the visit cookie without a place.
+        askedAgain = true;
+        field.refresh();
       }
     });
+    stoneRoom.current = field;
+    const startScene = (place: { lat: number; lon: number }) => {
+      if (startFrame !== null) return;
+      clearTimeout(startFallback);
+      startFrame = requestAnimationFrame(() => {
+        try {
+          manager = new MiningScene(board, place, coords => {
+            setPlace(coords); setReady(true);
+            // Both rooms ask with this, so answers only include what is near.
+            field.look(coords);
+            living.look(coords);
+          }, () => setError("relief"), () => observationTime.current ?? Date.now());
+          scene.current = manager;
+          manager.setSkyNames(skyText.current.skyNames, skyText.current.marsOrbit.open);
+          manager.watchMars(openMars);
+          manager.setCompass(compass.current);
+          manager.setCreatures(living.known.creatures, () => living.now());
+          manager.setStones(field.known.stones);
+          manager.watchCreatures(id => { setMet({ id, now: living.now() }); setMap(null); });
+          manager.watchFollow(setFollowed);
+          living.start();
+        } catch {
+          setError("scene");
+        }
+      });
+    };
+    const startFallback = setTimeout(() => {
+      startScene({
+        lat: Math.asin(2 * Math.random() - 1) * 180 / Math.PI,
+        lon: Math.random() * 360 - 180,
+      });
+    }, 8_000);
+    field.start();
     return () => {
-      cancelAnimationFrame(start);
+      clearTimeout(startFallback);
+      if (startFrame !== null) cancelAnimationFrame(startFrame);
       living.stop(); creatureRoom.current = null;
       field.stop(); stoneRoom.current = null;
       manager?.dispose(); scene.current = null;
@@ -193,12 +229,13 @@ export default function MiningViewer() {
       document.removeEventListener("visibilitychange", doze);
       loop.dispose(); music.current = null;
     };
-  }, []);
+  }, [openMars]);
 
   useEffect(() => {
     scene.current?.setBlocked(map !== null || met !== null);
   }, [map, met]);
   const toggleMap = () => {
+    if (!scene.current) return;
     // Read here rather than while drawing: the map is a picture of the ground
     // and of where the creatures were when it opened.
     const now = creatureRoom.current?.now() ?? Date.now();
@@ -223,16 +260,26 @@ export default function MiningViewer() {
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (marsOpen) {
+        if (event.key === "Escape" && !event.repeat) {
+          leaveMars();
+        } else {
+          scene.current?.handleMarsKey(event);
+        }
+        return;
+      }
       if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
       if (event.code === "KeyL" && !event.repeat) { event.preventDefault(); toggleLife(); }
       if (event.code === "Escape") { setMap(null); setLife(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [marsOpen, leaveMars]);
 
   return <main className="mining-app">
-    <div ref={host} className="mining-canvas" aria-label={text.canvas} />
+    <div ref={host} tabIndex={-1} className={`mining-canvas${marsOpen ? " is-mars" : ""}`}
+      aria-label={marsSurface ? text.marsOrbit.surface : marsOpen ? text.marsOrbit.title : text.canvas} />
+    <div className="mining-lunar-interface" hidden={marsOpen}>
     <button className="mining-panel-toggle" aria-expanded={panelOpen} aria-controls="mining-panel"
       onClick={() => setPanelOpen(open => !open)}>
       <span>{panelOpen ? text.closePanel : text.openPanel}</span>
@@ -240,11 +287,12 @@ export default function MiningViewer() {
     </button>
     <section id="mining-panel" ref={panel} className={`mining-panel drag-scroll${panelOpen ? " is-open" : ""}`} aria-label={text.title}>
       <div className="mining-bags">
-        <button className="mining-bag" onClick={toggleMap}>{text.mapButton}</button>
+        <button className="mining-bag" disabled={!ready} onClick={toggleMap}>{text.mapButton}</button>
         <button className="mining-bag" onClick={toggleLife}>{text.ecosystem.open}
           <span>{text.creature.count(creatures.alive)}</span></button>
       </div>
-      <ObservationTime text={text.observationTime} onTimeChange={time => { observationTime.current = time; }} />
+      <ObservationTime text={text.observationTime} selection={observationSelection} active={!marsOpen}
+        onTimeChange={changeObservation} />
       <p className="mining-intro">{text.intro[0]}<br />{text.intro[1]}</p>
       {/* What the numbers on the stones mean, without saying "visitors": the
           count is the newest stone's number (2026-12-15 권고). */}
@@ -328,5 +376,26 @@ export default function MiningViewer() {
       relief={map.relief} facing={map.facing} lang={lang}
       onClose={() => setMap(null)} />}
     <p className="mining-credit">{MAP_CREDIT}<br />{SKY_CREDIT}</p>
+    </div>
+    {marsOpen && <section className="mining-mars-hud" aria-labelledby="mining-mars-title">
+      <header className="mining-mars-header">
+        <h1 id="mining-mars-title">{marsSurface ? text.marsOrbit.surface : text.marsOrbit.title}</h1>
+        <div className="mining-mars-actions">
+          <button ref={moonButton} type="button" onClick={leaveMars}>{text.marsOrbit.back}</button>
+        </div>
+      </header>
+      {(marsSurface || marsStatus === "ready" || marsStatus === "terrain-error") && <div className="mining-mars-time">
+        <ObservationTime text={text.observationTime} selection={observationSelection} onTimeChange={changeObservation} />
+      </div>}
+      {marsStatus === "loading" && <p className="mining-message" role="status">{text.marsOrbit.loading}</p>}
+      {marsStatus === "flight" && <p className="mining-mars-controls" role="status">{text.marsOrbit.flight}</p>}
+      {marsStatus === "error" && <p className="mining-message" role="alert">{text.marsOrbit.error}</p>}
+      {marsStatus === "landing" && <p className="mining-message" role="status">{text.marsOrbit.landing}</p>}
+      {marsStatus === "terrain-error" && <p className="mining-message" role="alert">{text.marsOrbit.terrainError}</p>}
+      {(marsStatus === "ready" || marsSurface) &&
+        <p className="mining-mars-controls">{marsSurface ? text.marsOrbit.surfaceControls : text.marsOrbit.controls}</p>}
+      {marsStatus !== "loading" && marsStatus !== "error" &&
+        <p className="mining-credit">Viking · NASA/JPL/USGS{marsSurface && <> | MOLA · NASA PDS</>}<br />{SKY_CREDIT}</p>}
+    </section>}
   </main>;
 }

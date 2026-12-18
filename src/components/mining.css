@@ -1,8 +1,25 @@
 .mining-app { position: relative; width: 100%; height: 100%; overflow: hidden; font-family: system-ui, "Malgun Gothic", sans-serif; color: #332f34; background: #080a10; }
 .mining-canvas { position: absolute; inset: 0; }
 .mining-canvas canvas { display: block; width: 100%; height: 100%; }
+.mining-lunar-interface:not([hidden]) { display: contents; }
+.mining-canvas.is-mars .mining-sky-labels:not(.is-mars-sky) { display: none; }
+.mining-mars-time { position: absolute; top: calc(68px + env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); width: min(206px, calc(100% - 32px)); padding: 10px; border: 1px solid #ffffff30; border-radius: 12px; background: #fffaf4e8; pointer-events: auto; }
+.mining-mars-time .mining-observation-time { margin: 0; padding: 0; border: 0; }
+.mining-mars-time button { min-height: 36px; border: 1px solid #d9b8c5; border-radius: 8px; background: #a85173; color: white; cursor: pointer; }
+.mining-mars-hud { position: absolute; inset: 0; pointer-events: none; color: #f4ece4; }
+.mining-mars-header { position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mining-mars-header h1 { margin: 0; font-size: clamp(16px, 4vw, 24px); font-weight: 650; }
+.mining-mars-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.mining-mars-header button { pointer-events: auto; min-height: 44px; padding: 8px 14px; border: 1px solid #ffffff38; border-radius: 999px; background: #201914e6; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.mining-mars-header button:hover { background: #38281f; }
+.mining-mars-header button:focus-visible { outline: 3px solid #e9af8b; outline-offset: 3px; }
+.mining-mars-controls { position: absolute; right: 16px; bottom: calc(30px + env(safe-area-inset-bottom)); left: 16px; margin: 0; color: #e2d7d0; font-size: 12px; text-align: center; text-shadow: 0 1px 4px #000; }
 .mining-sky-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.mining-sky-labels span { position: absolute; top: 0; left: 0; padding: 3px 6px; border-radius: 5px; background: #14151ae6; color: #f4eee9; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.mining-sky-labels :is(span, button) { position: absolute; top: 0; left: 0; padding: 3px 6px; border-radius: 5px; background: #14151ae6; color: #f4eee9; font: inherit; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.mining-sky-labels button { pointer-events: auto; cursor: pointer; border: 1px solid #ffbd9866; }
+.mining-sky-labels button::before { content: ""; position: absolute; top: 50%; left: -20px; width: calc(100% + 20px); height: 44px; transform: translateY(-50%); }
+.mining-sky-labels button.is-left::before { left: auto; right: -20px; }
+.mining-sky-labels button:is(:hover, :focus-visible) { background: #432e28; border-color: #ffbd98; }
 .mining-panel-toggle { display: none; }
 .mining-panel { position: absolute; top: 24px; left: 24px; width: 278px; padding: 24px; border: 1px solid #fff9; border-radius: 24px; background: #fffaf4ed; box-shadow: 0 12px 48px #0002; backdrop-filter: blur(16px); max-height: calc(100dvh - 115px); overflow: auto; }
 .mining-intro { font-size: 12px; color: #82777d; line-height: 1.8; margin: 12px 0 22px; }

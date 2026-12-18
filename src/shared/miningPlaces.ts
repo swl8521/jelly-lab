@@ -42,10 +42,9 @@ export function regionName(key: string): string {
 /**
  * Look north from the south so east-west ground labels read horizontally.
  *
- * `where` is the spot to stand on, the Apollo 11 site unless a save says the
- * page was somewhere else when it was last closed.
+ * `where` is the starting point of this visit.
  */
-export function miningStartPose(radius: number, where: { x: number; y: number; z: number } = APOLLO_DIRECTION) {
+export function miningStartPose(radius: number, where: { x: number; y: number; z: number }) {
   const up = new THREE.Vector3(where.x, where.y, where.z).normalize();
   const frame = basisAt(up.x, up.y, up.z);
   const target = up.clone().multiplyScalar(radius);

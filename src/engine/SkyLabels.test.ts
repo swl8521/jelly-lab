@@ -1,3 +1,4 @@
+import { Body } from "astronomy-engine";
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { RoundGround } from "./RoundGround";
@@ -11,9 +12,30 @@ class ElementStub {
   textContent = "";
   append(...children: ElementStub[]) { this.children.push(...children); }
   setAttribute() {}
+  readonly listeners = new Map<string, () => void>();
+  readonly classList = { toggle: vi.fn() };
+  addEventListener(name: string, handler: () => void) { this.listeners.set(name, handler); }
 }
 
 describe("sky labels", () => {
+  it("opens Mars orbit from the Mars label without adding actions to other labels", () => {
+    vi.stubGlobal("document", { createElement: () => new ElementStub() });
+    try {
+      const host = new ElementStub();
+      const openMars = vi.fn();
+      new SkyLabels(host as unknown as HTMLElement, [
+        { body: Body.Mars, position: new Vector3(0, 0, -1100), radius: 0, visible: true },
+        { body: Body.Jupiter, position: new Vector3(1, 0, -1100), radius: 0, visible: true },
+      ], openMars);
+      const [mars, jupiter] = host.children[0].children;
+      mars.listeners.get("click")?.();
+      expect(openMars).toHaveBeenCalledOnce();
+      expect(jupiter.listeners.has("click")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("names a visible target and hides it behind terrain or the camera", () => {
     vi.stubGlobal("document", { createElement: () => new ElementStub() });
     try {

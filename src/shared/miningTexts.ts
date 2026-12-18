@@ -20,6 +20,19 @@ export interface MiningTexts {
 
   mapButton: string;
   skyNames: Readonly<Record<SkyBody, string>>;
+  marsOrbit: {
+    open: string;
+    title: string;
+    back: string;
+    loading: string;
+    error: string;
+    controls: string;
+    flight: string;
+    landing: string;
+    surface: string;
+    terrainError: string;
+    surfaceControls: string;
+  };
   observationTime: {
     label: string;
     live: string;
@@ -139,6 +152,19 @@ const KO: MiningTexts = {
   skyNames: {
     Sun: "태양", Earth: "지구", Mercury: "수성", Venus: "금성",
     Mars: "화성", Jupiter: "목성", Saturn: "토성", Uranus: "천왕성",
+  },
+  marsOrbit: {
+    open: "화성 궤도로",
+    title: "화성 궤도",
+    back: "달로 돌아가기",
+    loading: "화성 표면을 불러오고 있어요.",
+    error: "화성 궤도 화면을 열 수 없어요.",
+    controls: "드래그로 둘러보고, 계속 확대하면 화성 표면으로 내려가요.",
+    flight: "화성으로 이동 중…",
+    landing: "화성 지형을 불러오고 있어요.",
+    surface: "화성 표면",
+    terrainError: "화성 지형을 불러올 수 없어요.",
+    surfaceControls: "지면을 끌어 이동 · 우클릭 또는 두 손가락으로 회전 · 휠 또는 핀치로 확대·축소",
   },
   observationTime: {
     label: "관측 시각",
@@ -261,6 +287,19 @@ const EN: MiningTexts = {
   skyNames: {
     Sun: "Sun", Earth: "Earth", Mercury: "Mercury", Venus: "Venus",
     Mars: "Mars", Jupiter: "Jupiter", Saturn: "Saturn", Uranus: "Uranus",
+  },
+  marsOrbit: {
+    open: "Go to Mars orbit",
+    title: "Mars orbit",
+    back: "Return to the Moon",
+    loading: "Loading the Martian surface.",
+    error: "Couldn’t open the Mars orbit view.",
+    controls: "Drag to orbit. Keep zooming in to descend to the surface.",
+    flight: "En route to Mars…",
+    landing: "Loading Mars terrain.",
+    surface: "Mars surface",
+    terrainError: "Couldn't load Mars terrain.",
+    surfaceControls: "Drag the ground to move · Right-drag or use two fingers to turn · Scroll or pinch to zoom",
   },
   observationTime: {
     label: "Observation time",

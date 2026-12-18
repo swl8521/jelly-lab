@@ -5,12 +5,15 @@ const HOURS_PER_DAY = 24;
 const LIMIT_HOURS = 30 * HOURS_PER_DAY;
 const HOUR_MS = 3_600_000;
 
-export function ObservationTime({ text, onTimeChange }: {
+export type ObservationSelection = { anchor: number; hours: number } | null;
+
+export function ObservationTime({ text, selection, active = true, onTimeChange }: {
   text: MiningTexts["observationTime"];
-  onTimeChange: (time: number | null) => void;
+  selection: ObservationSelection;
+  active?: boolean;
+  onTimeChange: (selection: ObservationSelection, time: number | null) => void;
 }) {
   const sliderId = useId();
-  const [selection, setSelection] = useState<{ anchor: number; hours: number } | null>(null);
   const [now, setNow] = useState(Date.now);
   const isLive = selection === null;
   const hours = selection?.hours ?? 0;
@@ -19,22 +22,20 @@ export function ObservationTime({ text, onTimeChange }: {
   const displayTime = `${isoTime.slice(0, 16).replace("T", " ")} UTC`;
 
   useEffect(() => {
-    if (!isLive) return;
+    if (!isLive || !active) return;
     const clock = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(clock);
-  }, [isLive]);
+  }, [isLive, active]);
 
   const selectHours = (offset: number) => {
     const anchor = selection?.anchor ?? Date.now();
     const nextHours = Math.min(LIMIT_HOURS, Math.max(-LIMIT_HOURS, offset));
-    setSelection({ anchor, hours: nextHours });
-    onTimeChange(anchor + nextHours * HOUR_MS);
+    onTimeChange({ anchor, hours: nextHours }, anchor + nextHours * HOUR_MS);
   };
 
   const returnToNow = () => {
     setNow(Date.now());
-    setSelection(null);
-    onTimeChange(null);
+    onTimeChange(null, null);
   };
 
   return <div className="mining-observation-time">
