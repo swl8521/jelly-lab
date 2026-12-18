@@ -54,17 +54,17 @@ export interface MiningTexts {
   /**
    * Putting a stone down where you stand: the one thing a person may do.
    *
-   * Three to a visit and no more (`MOST_PLACED`), so the words count down
-   * rather than inviting another. Nothing is scored and nothing is
-   * collected - the stone stands there until something comes for it.
+   * The button says what it does and how many are left, and that is all
+   * (2026-12-18 사용자 지시). A button is not the place to explain a rule:
+   * `(0 / 3)` on a grey button says "none left" without a sentence.
    */
   stone: {
     put: string;
-    /** `2개 남았어요` - how many this visit may still put down. */
-    left(count: number): string;
-    spent: string;
+    /** `(2 / 3)` - how many this visit may still put down. Not a sentence. */
+    left(count: number, most: number): string;
     /** `MoonStone 1428을(를) 놓았어요` - said once, where you put it. */
     placed(stone: string): string;
+    spent: string;
     nobody: string;
     failed: string;
   };
@@ -199,12 +199,12 @@ const KO: MiningTexts = {
   locating: "위치 확인 중",
   stonesPlaced: count => `지금까지 ${ko(count)}개의 돌멩이가 놓였어요`,
   stone: {
-    put: "여기에 돌멩이 놓기",
-    left: count => `${ko(count)}개 놓을 수 있어요`,
-    spent: "이번 방문에 놓을 수 있는 돌멩이를 다 놓았어요",
-    placed: stone => `${stone}을(를) 여기에 놓았어요`,
-    nobody: "아직 달에 설 자리를 받지 못했어요",
-    failed: "돌멩이를 놓지 못했어요. 잠시 뒤에 다시 해 보세요.",
+    put: "돌멩이 놓기",
+    left: (count, most) => `(${count} / ${most})`,
+    placed: stone => `${stone}을(를) 놓았어요`,
+    spent: "더 놓을 수 없어요",
+    nobody: "아직 설 자리를 받지 못했어요",
+    failed: "놓지 못했어요",
   },
   compass: "나침반 — 위쪽이 보고 있는 방향",
   compassPoints: { north: "북", east: "동", south: "남", west: "서" },
@@ -342,12 +342,12 @@ const EN: MiningTexts = {
   locating: "Finding you…",
   stonesPlaced: count => `${en(count)} stones have been placed so far`,
   stone: {
-    put: "Leave a stone here",
-    left: count => `${en(count)} to leave`,
-    spent: "You have left all the stones this visit can",
-    placed: stone => `${stone} is standing here now`,
-    nobody: "The Moon has not given you a place yet",
-    failed: "The stone could not be left. Try again in a moment.",
+    put: "Leave a stone",
+    left: (count, most) => `(${count} / ${most})`,
+    placed: stone => `${stone} is standing here`,
+    spent: "No more this visit",
+    nobody: "No place given yet",
+    failed: "Could not leave it",
   },
   compass: "Compass — up the screen is the way you face",
   compassPoints: { north: "N", east: "E", south: "S", west: "W" },

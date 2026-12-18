@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MiningScene } from "../engine/MiningScene";
 import type { MarsOrbitStatus } from "../engine/MarsOrbit";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
-import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
+import { StoneRoom, NO_STONES, MOST_PLACED, type StoneState } from "../shared/stoneRoom";
 import { justBorn } from "../shared/creatures";
 import { stoneName } from "../shared/stones";
 import { CreatureReading } from "./CreatureReading";
@@ -342,12 +342,12 @@ export default function MiningViewer() {
           count is the newest stone's number (2026-12-15 권고). */}
       {stones.placed > 0 && <p className="mining-placed">{text.stonesPlaced(stones.placed)}</p>}
       {/* The one thing a person may do, and the only place it is offered.
-          Three to a visit, so the count is part of the label rather than a
-          thing to go looking for. */}
+          What it does and how many are left, and no more than that: a grey
+          `(0 / 3)` says the rule without a sentence (2026-12-18 사용자 지시). */}
       <button className="mining-put" disabled={!ready || stones.left <= 0}
         onClick={() => void putStone()}>
         <span>{text.stone.put}</span>
-        <span>{stones.left > 0 ? text.stone.left(stones.left) : text.stone.spent}</span>
+        <span>{text.stone.left(stones.left, MOST_PLACED)}</span>
       </button>
     </section>
     <div className="mining-settings">
