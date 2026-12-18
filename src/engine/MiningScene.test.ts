@@ -7,8 +7,9 @@ import * as THREE from "three";
  * Exercises the input handlers without a WebGL renderer or a browser window.
  *
  * There is nothing to mine any more (2026-12-15), so what is left to get
- * right is small: a tap on a creature opens its reading and starts no drag,
- * and a tap on the ground starts one.
+ * right is small: a tap on a creature takes it up and starts no drag, a tap
+ * on the ground starts one and lets go of the ride, and the right button
+ * does neither - it only turns the view (2026-12-18).
  */
 function input() {
   const scene = Object.create(MiningScene.prototype) as {
@@ -16,13 +17,15 @@ function input() {
     renderer: { domElement: { setPointerCapture: ReturnType<typeof vi.fn>; style: { cursor: string } } };
     hitCreature: ReturnType<typeof vi.fn>;
     creatureTap: ReturnType<typeof vi.fn>;
+    following: string | null;
+    follow: (id: string | null) => void;
     down: (event: Partial<PointerEvent>) => void;
     up: (event: Partial<PointerEvent>) => void;
     cancel: () => void;
     move: (event: Partial<PointerEvent>) => void;
   };
   Object.assign(scene, {
-    blocked: false, press: null,
+    blocked: false, press: null, following: null, followChanged: null,
     renderer: { domElement: { setPointerCapture: vi.fn(), style: { cursor: "" } } },
     hitCreature: vi.fn(() => null),
     creatureTap: vi.fn(),
@@ -99,13 +102,29 @@ describe("moon input", () => {
     expect(scene.press).toBe(null);
   });
 
-  it("opens a creature instead of dragging the ground under it", () => {
+  it("opens a creature instead of dragging the ground under it, and rides it", () => {
     const scene = input();
     scene.hitCreature.mockReturnValue("c1");
     scene.down(click);
     expect(scene.creatureTap).toHaveBeenCalledWith("c1");
+    expect(scene.following).toBe("c1");
     expect(scene.press).toBe(null);
     expect(scene.renderer.domElement.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  it("lets go of the ride when the ground is dragged, and not when the view turns", () => {
+    const scene = input();
+    // Turning the view is the right button, which the orbit control handles:
+    // it rotates around what the camera looks at, so the ride survives it.
+    scene.follow("c1");
+    scene.down({ ...click, button: 2 });
+    expect(scene.following).toBe("c1");
+    scene.down({ ...click, pointerId: 2, isPrimary: false });
+    expect(scene.following).toBe("c1");
+    // Walking off is what lets go.
+    scene.down(click);
+    expect(scene.following).toBe(null);
+    expect(scene.press?.id).toBe(1);
   });
 
   it("does nothing at all while a panel is open", () => {

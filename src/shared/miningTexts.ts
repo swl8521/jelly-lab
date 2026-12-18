@@ -260,7 +260,7 @@ const KO: MiningTexts = {
     took: (name, stone) => `${name}이(가) ${stone}을(를) 주웠어요`,
   },
 
-  following: name => `${name}을(를) 따라가는 중 · 화면을 끌면 풀려요`,
+  following: name => `${name}을(를) 따라가는 중 · 빈 땅을 끌면 풀려요`,
   helpDesktop: ["빈 땅 드래그 · 이동", "우클릭 드래그 · 회전", "휠 · 확대 / 축소"],
   helpMobile: ["한 손가락 드래그 · 이동", "두 손가락 드래그 · 회전", "핀치 · 확대 / 축소"],
   preparing: "달 표면을 준비하고 있어요…",
@@ -402,7 +402,7 @@ const EN: MiningTexts = {
     took: (name, stone) => `${name} took ${stone}`,
   },
 
-  following: name => `Following ${name} · drag to let go`,
+  following: name => `Following ${name} · drag bare ground to let go`,
   helpDesktop: ["Drag bare ground · move", "Right-drag · turn", "Wheel · zoom"],
   helpMobile: ["One finger · move", "Two fingers · turn", "Pinch · zoom"],
   preparing: "Laying out the lunar surface…",

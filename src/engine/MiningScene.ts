@@ -268,9 +268,11 @@ export class MiningScene {
   /**
    * Follows one creature with the camera, or nothing at all.
    *
-   * The only way to keep watching something that is crossing the Moon. Any
-   * touch of the ground lets go again, because a view that would not stay
-   * put would be worse than no view.
+   * The only way to keep watching something that is crossing the Moon. A tap
+   * on a creature takes it up (2026-12-18); dragging the ground lets go,
+   * because a view that would not stay put would be worse than no view.
+   * Turning the view is not letting go - the right button only rotates
+   * around what the camera is already looking at, so it keeps the ride.
    */
   follow(id: string | null) {
     if (this.following === id) return;
@@ -366,18 +368,23 @@ export class MiningScene {
 
   private down(event: PointerEvent) {
     if (this.blocked || this.marsOrbit) return;
-    // Touching the ground at all lets go of whatever the camera was riding.
-    this.follow(null);
+    // The right button is the orbit control's rotate, and rotating is not
+    // going anywhere: the camera keeps the creature it is riding.
     if (event.button !== 0) { this.cancel(); return; }
     if (!event.isPrimary) { this.cancel(); return; }
     // A creature first: it floats above the ground, so a tap on one must not
-    // start a drag under it.
+    // start a drag under it. The tap takes the creature up as well as
+    // opening its reading - it is somewhere else every minute, so a reading
+    // without the camera on it is a reading of something out of sight.
     const met = this.hitCreature(event.clientX, event.clientY);
     if (met !== null) {
+      this.follow(met);
       this.creatureTap?.(met);
       this.press = null;
       return;
     }
+    // Walking off lets go of whatever the camera was riding.
+    this.follow(null);
     this.press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     this.renderer.domElement.setPointerCapture(event.pointerId);
   }
