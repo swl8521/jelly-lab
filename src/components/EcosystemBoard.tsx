@@ -24,7 +24,7 @@ function colourOf(botType: string, id: string): string {
  *
  * **Above**: how many there are in all and how much traffic they were made
  * of, which only the server can say now that nothing ever leaves the Moon and
- * the page is sent only what is near (로드맵 A절 6-바). **The middle**: the
+ * the page is sent only what is near (로드맵 A절 6-나). **The middle**: the
  * creatures themselves, one line each, which is where `관측` lives - only
  * what is near is listed, because riding one on the far side of the Moon
  * would be a view of nothing. **Below**: what happened,

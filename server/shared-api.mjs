@@ -190,7 +190,7 @@ export function createSharedApi(options = {}) {
        *
        * The place is the server's to give: the page does not choose where it
        * lands, and `lat`·`lon` in the query say only **where it is looking**,
-       * for cutting the first answer down to what is near (로드맵 A절 6-다).
+       * for cutting the first answer down to what is near (로드맵 A절 6-나).
        * A browser that arrives without a cookie is given one in this answer,
        * and its place and its stone come back in the same one.
        *
@@ -239,7 +239,49 @@ export function createSharedApi(options = {}) {
           snapshot.stones.push({ n: own.n, lat: own.lat, lon: own.lon, at: own.at });
         }
         response.writeHead(200, headers)
-          .end(JSON.stringify({ ...snapshot, here }));
+          .end(JSON.stringify({ ...snapshot, here, left: stones.leftFor(token ?? "") }));
+        return true;
+      }
+
+      /**
+       * A stone this visit puts down where it is standing.
+       *
+       * The one place the page says where something goes. It has to: half an
+       * hour of walking happens in the browser and the server never hears a
+       * step of it. The coordinate is therefore taken on trust and the
+       * **count** is what is enforced - three to a visit (`MOST_PLACED`),
+       * and a browser with no visit places nothing at all. Numbers, not
+       * coordinates, are what a flood would be made of.
+       *
+       * `x-jelly-action` keeps another site and a crawler out, as the GET
+       * does, and the rate limit keeps a held key from becoming a thousand
+       * refused calls a second.
+       */
+      if (path === "/api/shared/stones" && request.method === "POST") {
+        if (!stones) {
+          response.writeHead(404, { "cache-control": "no-store" }).end();
+          return true;
+        }
+        const token = readToken(request);
+        if (!token || !sameOrigin(request, "stones")) {
+          response.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ stone: null, left: 0, why: "nobody" }));
+          return true;
+        }
+        if (!limiter.allow(`place:${token}`, 12, 60_000)) {
+          response.writeHead(429, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ stone: null, left: stones.leftFor(token), why: "soon" }));
+          return true;
+        }
+        readBody(request).then(value => {
+          const put = stones.place(token, value ?? {});
+          response.writeHead(put.stone ? 201 : 409,
+            { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify(put));
+        }).catch(() => {
+          response.writeHead(400, { "content-type": "application/json", "cache-control": "no-store" })
+            .end(JSON.stringify({ stone: null, left: stones.leftFor(token), why: "nowhere" }));
+        });
         return true;
       }
 

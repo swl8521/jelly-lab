@@ -38,7 +38,7 @@ import { creatureAt } from "../src/shared/creatureMotion.mjs";
  * far as it can see, plus the totals for the board.
  *
  * What is outside it is **not gone** - it is not near. The two are different
- * answers and the page keeps them apart (로드맵 A절 6-다).
+ * answers and the page keeps them apart (로드맵 A절 6-나).
  */
 export const WITHIN = 200;
 /** How many creatures one answer carries at most. */

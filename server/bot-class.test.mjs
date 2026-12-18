@@ -87,7 +87,7 @@ describe("botKeyOf", () => {
 
   it("is one robot for a whole network, so a scanner is one creature", () => {
     // What the pushing-out rule used to do, now that there is no ceiling to
-    // push against (로드맵 A절 6-마): ten thousand addresses in one network
+    // push against (로드맵 A절 6-나): ten thousand addresses in one network
     // are one creature, not ten thousand.
     const ua = NAMES.ahrefs;
     expect(botKeyOf("k", "203.0.113.7", ua)).toBe(botKeyOf("k", "203.0.113.200", ua));

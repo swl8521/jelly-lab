@@ -23,7 +23,7 @@ export const CREATURE_RETRY_MS = 5_000;
  * How far around the page's own place it asks about, in units.
  *
  * Nothing leaves the Moon any more and nothing expires, so the register grows
- * without end and "all of them" stops being an answer (로드맵 A절 6-다). A
+ * without end and "all of them" stops being an answer (로드맵 A절 6-나). A
  * page asks about the ground it is standing on - twice as far as it can see -
  * and is told the totals for the board separately.
  */

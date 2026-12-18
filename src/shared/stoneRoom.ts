@@ -27,6 +27,9 @@ export interface StonePlace {
   stone: number | null;
 }
 
+/** Why a stone could not be placed, as the server names it. */
+export type StoneRefusal = "nobody" | "spent" | "nowhere" | "soon" | "offline";
+
 export interface StoneReply {
   clock: number;
   now: number;
@@ -36,6 +39,8 @@ export interface StoneReply {
   stones: MoonStone[];
   gone: number[];
   here: StonePlace | null;
+  /** How many this visit may still place by hand. */
+  left: number;
 }
 
 export interface StoneState {
@@ -45,9 +50,21 @@ export interface StoneState {
   stones: readonly MoonStone[];
   /** Where this browser is standing, once the server has said. */
   here: StonePlace | null;
+  /**
+   * How many stones this visit may still put down itself.
+   *
+   * Starts at `MOST_PLACED` and is the server's to say: an answer that does
+   * not mention it leaves what was known, so a reply from a build without
+   * the route does not read as "none left".
+   */
+  left: number;
 }
 
-export const NO_STONES: StoneState = { clock: 0, placed: 0, stones: [], here: null };
+/** How many a visit may place by hand, as `server/stones.mjs` has it. */
+export const MOST_PLACED = 3;
+
+export const NO_STONES: StoneState =
+  { clock: 0, placed: 0, stones: [], here: null, left: MOST_PLACED };
 
 /** One reply, or null if the server sent something that is not one. */
 export function readStoneReply(value: unknown): StoneReply | null {
@@ -70,6 +87,9 @@ export function readStoneReply(value: unknown): StoneReply | null {
         stone: Number.isSafeInteger(here.stone) ? Number(here.stone) : null,
       }
       : null,
+    left: Number.isFinite(reply.left)
+      ? Math.max(0, Math.floor(Number(reply.left)))
+      : MOST_PLACED,
   };
 }
 
@@ -90,6 +110,7 @@ export function applyStones(state: StoneState, reply: StoneReply): StoneState {
     placed: Math.max(state.placed, reply.placed),
     stones: [...held.values()].sort((a, b) => a.n - b.n),
     here: reply.here ?? state.here,
+    left: reply.left,
   };
 }
 
@@ -154,6 +175,57 @@ export class StoneRoom {
     this.stopped = true;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  /**
+   * Puts a stone down where the page says it is standing.
+   *
+   * The new stone is folded in from the answer rather than waited for: the
+   * poll is half a minute away and a stone that appeared half a minute after
+   * the button would read as the button not working. Returns the stone, or
+   * the reason there is none - the caller says it in words.
+   */
+  async place(at: { lat: number; lon: number }):
+  Promise<{ stone: MoonStone | null; why?: StoneRefusal }> {
+    if (this.stopped || this.map) return { stone: null, why: "offline" };
+    try {
+      const response = await fetch(STONE_URL, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          // The same header the reading asks with: another site cannot set
+          // it, so no other site can place a stone in this visit's name.
+          "x-jelly-action": "stones",
+        },
+        body: JSON.stringify({ lat: Number(at.lat.toFixed(4)), lon: Number(at.lon.toFixed(4)) }),
+      });
+      if (response.status === 404) { this.stop(); return { stone: null, why: "offline" }; }
+      const body = await response.json() as Record<string, unknown>;
+      const left = Number.isFinite(body.left)
+        ? Math.max(0, Math.floor(Number(body.left)))
+        : this.state.left;
+      const stone = readStone(body.stone);
+      if (!stone) {
+        if (left !== this.state.left) {
+          this.state = { ...this.state, left };
+          this.changed(this.state);
+        }
+        const why = body.why;
+        return {
+          stone: null,
+          why: typeof why === "string" ? why as StoneRefusal : "offline",
+        };
+      }
+      const stones = this.state.stones.some(one => one.n === stone.n)
+        ? this.state.stones
+        : [...this.state.stones, stone].sort((a, b) => a.n - b.n);
+      this.state = { ...this.state, stones, left, placed: Math.max(this.state.placed, stone.n) };
+      this.changed(this.state);
+      return { stone };
+    } catch {
+      return { stone: null, why: "offline" };
+    }
   }
 
   /** Asks for everything near again: what a page does when it has moved far. */

@@ -5,7 +5,7 @@ import { readStone, stoneName } from "./stones";
 const REPLY: StoneReply = {
   clock: 4, now: 1_000, whole: true, placed: 2,
   stones: [{ n: 1, lat: 10, lon: 20, at: 100 }, { n: 2, lat: -5, lon: 170, at: 200 }],
-  gone: [], here: { lat: -5, lon: 170, stone: 2 },
+  gone: [], here: { lat: -5, lon: 170, stone: 2 }, left: 3,
 };
 
 it("loads existing stones after moving to another visitor and refreshes the whole circle", async () => {
@@ -165,4 +165,72 @@ it("patches what it holds, and keeps the place it was given", () => {
   expect(moved.stones.map(one => one.n)).toEqual([7]);
   // The count only ever goes up: a nearby-only answer must not shrink it.
   expect(applyStones(moved, { ...REPLY, placed: 0, stones: [], here: null }).placed).toBe(3);
+});
+
+it("folds a stone it has just placed in, and counts down with the server", async () => {
+  const fetcher = vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
+    if (init?.method !== "POST") {
+      return { ok: true, status: 200, json: async () => ({ ...REPLY, stones: [], here: null }) };
+    }
+    return {
+      ok: true, status: 201,
+      json: async () => ({ stone: { n: 9, lat: 1, lon: 2, at: 50 }, left: 2 }),
+    };
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const seen: number[] = [];
+  const room = new StoneRoom(state => seen.push(state.left));
+  try {
+    room.look({ lat: 1, lon: 2 });
+    room.start();
+    await Promise.resolve();
+    const put = await room.place({ lat: 1, lon: 2 });
+    expect(put.stone?.n).toBe(9);
+    // The stone is there at once: the poll is half a minute off, and a stone
+    // that appeared half a minute late would read as a button that failed.
+    expect(room.known.stones.map(one => one.n)).toContain(9);
+    expect(room.known.left).toBe(2);
+    expect(seen.at(-1)).toBe(2);
+    // What it sent is where the page said it was standing, and nothing else.
+    const body = JSON.parse(fetcher.mock.calls.at(-1)?.[1]?.body ?? "{}");
+    expect(body).toEqual({ lat: 1, lon: 2 });
+  } finally {
+    room.stop();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("says why a stone was refused and places nothing", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { method?: string }) => {
+    if (init?.method !== "POST") {
+      return { ok: true, status: 200, json: async () => ({ ...REPLY, stones: [], here: null }) };
+    }
+    return { ok: false, status: 409, json: async () => ({ stone: null, left: 0, why: "spent" }) };
+  }));
+  const room = new StoneRoom(() => {});
+  try {
+    room.start();
+    await Promise.resolve();
+    const put = await room.place({ lat: 0, lon: 0 });
+    expect(put.stone).toBe(null);
+    expect(put.why).toBe("spent");
+    // A refusal still carries the count, so the button can go grey.
+    expect(room.known.left).toBe(0);
+    expect(room.known.stones).toEqual([]);
+  } finally {
+    room.stop();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("treats a server that cannot be reached as a refusal, not a crash", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("no network"); }));
+  const room = new StoneRoom(() => {});
+  try {
+    expect(await room.place({ lat: 0, lon: 0 })).toEqual({ stone: null, why: "offline" });
+    expect(room.known.left).toBe(3);
+  } finally {
+    room.stop();
+    vi.unstubAllGlobals();
+  }
 });

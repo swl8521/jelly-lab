@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apart, createStones, VISIT_MS, ADDRESS_MS, WITHIN } from "./stones.mjs";
+import { apart, createStones, VISIT_MS, ADDRESS_MS, WITHIN, MOST_PLACED } from "./stones.mjs";
 
 let folder;
 afterEach(() => {
@@ -152,4 +152,99 @@ it("drops stones anywhere on the Moon, with the poles getting only their share",
   expect(middle).toBeLessThan(0.56);
   expect(Math.max(...lats)).toBeGreaterThan(80);
   expect(Math.min(...lats)).toBeLessThan(-80);
+});
+
+/**
+ * Stones a visit puts down itself.
+ *
+ * The landing stone is the Moon answering an arrival; these are the person
+ * answering back. The coordinate is theirs to give - nobody can be told
+ * where they are standing after half an hour of walking - so what is held
+ * is the count, three to a visit.
+ */
+it("lets a visit leave three stones of its own and then no more", () => {
+  const { stones, clock } = register();
+  const here = stones.visit("tokenA", "addressA");
+  expect(here.stone).toBe(1);
+  expect(here.left).toBe(MOST_PLACED);
+  expect(stones.leftFor("tokenA")).toBe(3);
+
+  const first = stones.place("tokenA", { lat: 12.5, lon: -30.25 });
+  expect(first.stone.n).toBe(2);
+  expect(first.left).toBe(2);
+  // Where the page said, not where it landed: that is the point of the call.
+  expect(stones.peek(2).lat).toBeCloseTo(12.5, 4);
+  expect(stones.peek(2).lon).toBeCloseTo(-30.25, 4);
+
+  expect(stones.place("tokenA", { lat: 0, lon: 0 }).stone.n).toBe(3);
+  expect(stones.place("tokenA", { lat: 1, lon: 1 }).stone.n).toBe(4);
+  // The fourth is refused, and says so rather than failing quietly.
+  const spent = stones.place("tokenA", { lat: 2, lon: 2 });
+  expect(spent.stone).toBe(null);
+  expect(spent.why).toBe("spent");
+  expect(spent.left).toBe(0);
+  expect(stones.size()).toBe(4);
+  // The reading says the same thing, so the button can go grey before it is
+  // pressed rather than after.
+  expect(stones.visit("tokenA", "addressA").left).toBe(0);
+
+  // A new half hour is a new visit, with its own three.
+  clock.at += VISIT_MS + 1;
+  expect(stones.visit("tokenA", "addressB").left).toBe(MOST_PLACED);
+  expect(stones.place("tokenA", { lat: 3, lon: 3 }).left).toBe(2);
+  stones.close();
+});
+
+it("places nothing for a browser with no visit, and nothing nowhere", () => {
+  const { stones } = register();
+  // No visit means no half hour to count against: a stone placed outside one
+  // is a stone nobody is standing beside.
+  const nobody = stones.place("tokenZ", { lat: 10, lon: 10 });
+  expect(nobody.stone).toBe(null);
+  expect(nobody.why).toBe("nobody");
+  expect(stones.size()).toBe(0);
+
+  stones.visit("tokenA", "addressA");
+  for (const where of [null, {}, { lat: 10 }, { lat: "north", lon: 2 }, { lat: NaN, lon: 0 }]) {
+    const put = stones.place("tokenA", where);
+    expect(put.stone).toBe(null);
+    expect(put.why).toBe("nowhere");
+  }
+  // A refusal spends nothing.
+  expect(stones.leftFor("tokenA")).toBe(MOST_PLACED);
+  // Out of range is clamped rather than refused: the page may be a version
+  // behind, and 91° north is a rounding error, not an attack.
+  const put = stones.place("tokenA", { lat: 120, lon: 400 });
+  expect(put.stone.lat).toBe(90);
+  expect(put.stone.lon).toBe(180);
+  stones.close();
+});
+
+it("keeps hand-placed stones across a restart, numbered on from the file", () => {
+  const { stones, file } = register();
+  stones.visit("tokenA", "addressA");
+  stones.place("tokenA", { lat: 5, lon: 5 });
+  stones.close();
+
+  const again = createStones({ file, now: () => 2_000_000, random: () => 0.5 });
+  expect(again.size()).toBe(2);
+  expect(again.peek(2).lat).toBeCloseTo(5, 4);
+  // The count is a visit's, not a browser's: a restart forgets the visits,
+  // and the half hour it forgets is the same half hour the cookie loses.
+  expect(again.leftFor("tokenA")).toBe(MOST_PLACED);
+  // And the numbers carry on past what the file holds.
+  expect(again.visit("tokenB", "addressB").stone).toBe(3);
+  again.close();
+});
+
+it("lets a creature take a hand-placed stone like any other", () => {
+  const { stones } = register();
+  stones.visit("tokenA", "addressA");
+  const mine = stones.place("tokenA", { lat: 40, lon: 40 }).stone;
+  expect(stones.nearest({ lat: 40, lon: 40 }).n).toBe(mine.n);
+  expect(stones.take(mine.n, "c7").n).toBe(mine.n);
+  expect(stones.size()).toBe(1);
+  // Taken is taken: the three are spent whether or not the stones stand.
+  expect(stones.leftFor("tokenA")).toBe(2);
+  stones.close();
 });

@@ -24,6 +24,16 @@ export const VISIT_MS = 30 * 60_000;
  */
 export const ADDRESS_MS = 10 * 60_000;
 
+/**
+ * How many stones one visit may place by hand, beyond the one it lands on.
+ *
+ * The landing stone is the world answering the fact that somebody came
+ * (로드맵 A절 2-나); these are the person answering back. Three, and only
+ * inside the visit's half hour, so that the Moon still fills up at the rate
+ * people arrive rather than at the rate a held-down button fires.
+ */
+export const MOST_PLACED = 3;
+
 /** How far a first answer reaches, in units. 120 units is 1,200km. */
 export const WITHIN = 120;
 
@@ -62,7 +72,8 @@ export function createStones(options = {}) {
   const standing = new Map();
   /** The stones a creature has taken: `{ n, clock }`, for the pages to drop. */
   const taken = [];
-  /** token -> `{ lat, lon, stone, at }`: where this browser is this half hour. */
+  const mostPlaced = options.mostPlaced ?? MOST_PLACED;
+  /** token -> `{ lat, lon, stone, at, placed }`: where this browser is this half hour. */
   const visits = new Map();
   /** An address's last stone, by keyed hash: the floor under the cookie. */
   const addresses = new Map();
@@ -146,7 +157,9 @@ export function createStones(options = {}) {
       const at = now();
       forget(at);
       const had = visits.get(token);
-      if (had) return { lat: had.lat, lon: had.lon, stone: had.stone };
+      if (had) {
+        return { lat: had.lat, lon: had.lon, stone: had.stone, left: mostPlaced - had.placed };
+      }
 
       const where = somewhere();
       // The cookie's half hour has passed; the address's ten minutes is what
@@ -161,8 +174,54 @@ export function createStones(options = {}) {
         append({ n: stone, lat: Number(where.lat.toFixed(4)), lon: Number(where.lon.toFixed(4)), at, counter });
         if (address) addresses.set(address, at);
       }
-      visits.set(token, { lat: where.lat, lon: where.lon, stone, at });
-      return { lat: where.lat, lon: where.lon, stone };
+      visits.set(token, { lat: where.lat, lon: where.lon, stone, at, placed: 0 });
+      return { lat: where.lat, lon: where.lon, stone, left: mostPlaced };
+    },
+
+    /**
+     * A stone this visit puts down itself, where it says it is standing.
+     *
+     * The landing place is the server's to give and this is not: nobody can
+     * be told where they are standing after half an hour of walking, so the
+     * page says it and the server believes it. What keeps that from being a
+     * way to bury the Moon is the count, not the coordinate - three to a
+     * visit, and a visit is half an hour.
+     *
+     * Returns the stone and how many are left, or `{ stone: null }` with the
+     * reason when there is nothing to place: `nobody` for a browser with no
+     * visit yet, `spent` when the three are gone.
+     */
+    place(token, where) {
+      const at = now();
+      forget(at);
+      const visit = visits.get(token);
+      // No visit means no half hour to count against, and a stone placed
+      // outside a visit is a stone nobody is standing beside.
+      if (!visit) return { stone: null, left: 0, why: "nobody" };
+      const left = mostPlaced - visit.placed;
+      if (left <= 0 || closed) return { stone: null, left: Math.max(0, left), why: "spent" };
+      const lat = Number(where?.lat);
+      const lon = Number(where?.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        return { stone: null, left, why: "nowhere" };
+      }
+      const spot = {
+        lat: Math.max(-90, Math.min(90, lat)),
+        lon: Math.max(-180, Math.min(180, lon)),
+      };
+      counter += 1;
+      clock += 1;
+      const n = counter;
+      visit.placed += 1;
+      standing.set(n, { n, lat: spot.lat, lon: spot.lon, at, revision: clock });
+      append({ n, lat: Number(spot.lat.toFixed(4)), lon: Number(spot.lon.toFixed(4)), at, counter, by: "hand" });
+      return { stone: { n, lat: spot.lat, lon: spot.lon, at }, left: left - 1 };
+    },
+
+    /** How many this visit may still place by hand. */
+    leftFor(token) {
+      const visit = visits.get(token);
+      return visit ? Math.max(0, mostPlaced - visit.placed) : mostPlaced;
     },
 
     /**

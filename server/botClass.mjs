@@ -163,7 +163,7 @@ export function networkOf(ip) {
  * So the two are put through a keyed hash and only the hash is kept: the
  * record on disk and the answer on the wire hold no address at all.
  *
- * **The network, not the address** (2026-12-15, 로드맵 A절 6-마). There is no
+ * **The network, not the address** (2026-12-15, 로드맵 A절 6-나). There is no
  * ceiling on how many creatures may live any more, and so no rule that used
  * to push the oldest unconfirmed one off the Moon to make room. A scanner
  * coming in on ten thousand addresses would have been ten thousand

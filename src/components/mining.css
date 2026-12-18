@@ -35,6 +35,12 @@
 .mining-bags { display: flex; flex-direction: column; gap: 6px; }
 .mining-panel .mining-bag { background: transparent; color: #775765; border-color: #e5d9df; display: flex; justify-content: space-between; gap: 8px; }
 .mining-panel .mining-bag span { color: #9b8793; }
+/* Putting a stone down: the panel's one action, so it reads as a line of the
+   panel rather than as a call to press it. Spent, it stays and says so. */
+.mining-put { width: 100%; margin-top: 12px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 8px; align-items: baseline; border: 1px solid #e5d9df; border-radius: 10px; background: transparent; color: #775765; font: inherit; font-size: 12px; cursor: pointer; }
+.mining-put span:last-child { color: #9b8793; font-size: 11px; }
+.mining-put:hover:not(:disabled) { border-color: #d3b9c6; color: #5d3f4d; }
+.mining-put:disabled { cursor: default; opacity: .55; }
 .mining-observation-time { display: grid; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #e5d9df; color: #624955; }
 .mining-observation-heading { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 650; }
 .mining-observation-heading span { font-size: 11px; color: #49645b; }
@@ -112,6 +118,10 @@
 /* A birth reads above the rock finds, so the two never cover each other. */
 .mining-event.is-creature { top: 32%; border-color: #7fd8c080; background: #1b2a28e6; color: #d7f5ec; }
 .mining-event.is-creature strong { color: #8fe3cb; }
+/* A stone left behind, one height clear of the birth notice (top 32%), so
+   the two never cover each other when both happen at once. */
+.mining-event.is-stone { top: 44%; border-color: #d8c49a80; background: #2a251be6; color: #f3ead7; }
+.mining-event.is-stone strong { color: #e3cf8f; }
 
 /* Riding a creature: a quiet line under the top edge, out of the way of the
    corner boxes, that says the view is not where the person left it. */

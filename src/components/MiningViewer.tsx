@@ -6,6 +6,7 @@ import type { MarsOrbitStatus } from "../engine/MarsOrbit";
 import { CreatureRoom, NO_CREATURES, type CreatureState } from "../shared/creatureRoom";
 import { StoneRoom, NO_STONES, type StoneState } from "../shared/stoneRoom";
 import { justBorn } from "../shared/creatures";
+import { stoneName } from "../shared/stones";
 import { CreatureReading } from "./CreatureReading";
 import { EcosystemBoard } from "./EcosystemBoard";
 import { creatureName, miningTexts } from "../shared/miningTexts";
@@ -119,6 +120,19 @@ export default function MiningViewer() {
   const [followed, setFollowed] = useState<string | null>(null);
   /** The ecosystem board, and the server's clock when it opened. */
   const [life, setLife] = useState<{ now: number } | null>(null);
+  /**
+   * What to say about the stone just put down, and when it was said.
+   *
+   * The number, not the sentence: the language can change while a notice is
+   * up, and the same mistake was made once with the birth notice. `kind`
+   * picks the wording, so a refusal and a stone share the one notice.
+   */
+  const [left, setLeft] = useState<
+    { kind: "placed"; stone: number; at: number }
+    | { kind: "spent" | "nobody" | "failed"; at: number }
+    | null>(null);
+  /** True while the server is being asked, so a held key asks once. */
+  const putting = useRef(false);
   const creatureRoom = useRef<CreatureRoom | null>(null);
 
   // The document says which language it is in, so a reader follows along.
@@ -258,6 +272,34 @@ export default function MiningViewer() {
     return () => clearTimeout(timer);
   }, [hatched]);
   useEffect(() => {
+    if (!left) return;
+    const timer = setTimeout(() => setLeft(null), 6000);
+    return () => clearTimeout(timer);
+  }, [left]);
+  /**
+   * Puts a stone down where the camera is standing.
+   *
+   * `place` is that spot - the same value the corner reads out - so what the
+   * page asks for is what the person can see. The room folds the answer in
+   * at once, so the stone appears under the feet rather than at the next
+   * poll half a minute later.
+   */
+  const putStone = useCallback(async () => {
+    const room = stoneRoom.current;
+    if (!room || !ready || putting.current) return;
+    putting.current = true;
+    try {
+      const put = await room.place(place);
+      const at = Date.now();
+      if (put.stone) setLeft({ kind: "placed", stone: put.stone.n, at });
+      else if (put.why === "spent") setLeft({ kind: "spent", at });
+      else if (put.why === "nobody") setLeft({ kind: "nobody", at });
+      else setLeft({ kind: "failed", at });
+    } finally {
+      putting.current = false;
+    }
+  }, [place, ready]);
+  useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if (marsOpen) {
@@ -270,11 +312,13 @@ export default function MiningViewer() {
       }
       if (event.code === "KeyM" && !event.repeat) { event.preventDefault(); toggleMap(); }
       if (event.code === "KeyL" && !event.repeat) { event.preventDefault(); toggleLife(); }
+      // One stone a press, never a stream: `event.repeat` is a held key.
+      if (event.code === "KeyP" && !event.repeat) { event.preventDefault(); void putStone(); }
       if (event.code === "Escape") { setMap(null); setLife(null); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [marsOpen, leaveMars]);
+  }, [marsOpen, leaveMars, putStone]);
 
   return <main className="mining-app">
     <div ref={host} tabIndex={-1} className={`mining-canvas${marsOpen ? " is-mars" : ""}`}
@@ -297,6 +341,14 @@ export default function MiningViewer() {
       {/* What the numbers on the stones mean, without saying "visitors": the
           count is the newest stone's number (2026-12-15 권고). */}
       {stones.placed > 0 && <p className="mining-placed">{text.stonesPlaced(stones.placed)}</p>}
+      {/* The one thing a person may do, and the only place it is offered.
+          Three to a visit, so the count is part of the label rather than a
+          thing to go looking for. */}
+      <button className="mining-put" disabled={!ready || stones.left <= 0}
+        onClick={() => void putStone()}>
+        <span>{text.stone.put}</span>
+        <span>{stones.left > 0 ? text.stone.left(stones.left) : text.stone.spent}</span>
+      </button>
     </section>
     <div className="mining-settings">
       <button type="button" aria-label={text.music(tune)} title={text.music(tune)}
@@ -359,6 +411,11 @@ export default function MiningViewer() {
     }</p>}
     {hatched && <div key={`born-${hatched.at}`} className="mining-event is-creature" role="status">
       <span>{text.creature.hatched(creatureName(text, hatched.botType, hatched.id))}</span>
+    </div>}
+    {left && <div key={`stone-${left.at}`} className="mining-event is-stone" role="status">
+      <span>{left.kind === "placed" ? text.stone.placed(stoneName(left.stone))
+        : left.kind === "spent" ? text.stone.spent
+          : left.kind === "nobody" ? text.stone.nobody : text.stone.failed}</span>
     </div>}
     {followed !== null && <p className="mining-following" role="status">
       {text.following(creatureName(text,

@@ -28,7 +28,7 @@ export const SIGHT = 60;
  * How many can be drawn at once.
  *
  * Not a limit on how many may live - there is none of those any more
- * (로드맵 A절 6-라) - but on how many are drawn. Twelve was more than were
+ * (로드맵 A절 6-나) - but on how many are drawn. Twelve was more than were
  * ever within sight together when a hundred was the ceiling; with the ceiling
  * gone, "the nearest twelve" would become a lie about a crowded Moon. Forty
  * eight bodies, haloes and chips together is some 340 objects, which three.js

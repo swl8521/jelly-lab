@@ -151,3 +151,78 @@ it("answers 404 where no stones are wired in", async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   expect((await fetch(`${base}/api/shared/stones?since=0`, asPage())).status).toBe(404);
 });
+
+/** A stone this visit puts down, as the page asks for it. */
+function putting(cookie, body) {
+  return {
+    method: "POST",
+    headers: {
+      ...asPage(cookie).headers,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  };
+}
+
+it("lets a visit leave three stones where it says it is standing", async () => {
+  const base = await start();
+  const cookie = (await fetch(`${base}/api/shared/stones?since=0`, asPage()))
+    .headers.get("set-cookie").split(";")[0];
+  const first = await (await fetch(`${base}/api/shared/stones?since=0`, asPage(cookie))).json();
+  expect(first.here.stone).toBe(1);
+  expect(first.left).toBe(3);
+
+  const put = await fetch(`${base}/api/shared/stones`, putting(cookie, { lat: -12.5, lon: 44.25 }));
+  expect(put.status).toBe(201);
+  const made = await put.json();
+  expect(made.stone.n).toBe(2);
+  expect(made.stone.lat).toBeCloseTo(-12.5, 4);
+  expect(made.left).toBe(2);
+
+  // The reading sees it standing there, and counts down with it.
+  const after = await (await fetch(
+    `${base}/api/shared/stones?since=0&lat=-12.5&lon=44.25`, asPage(cookie))).json();
+  expect(after.stones.some(one => one.n === 2)).toBe(true);
+  expect(after.left).toBe(2);
+
+  await fetch(`${base}/api/shared/stones`, putting(cookie, { lat: 0, lon: 0 }));
+  await fetch(`${base}/api/shared/stones`, putting(cookie, { lat: 1, lon: 1 }));
+  const spent = await fetch(`${base}/api/shared/stones`, putting(cookie, { lat: 2, lon: 2 }));
+  expect(spent.status).toBe(409);
+  expect(await spent.json()).toMatchObject({ stone: null, left: 0, why: "spent" });
+});
+
+it("places nothing for another site, a crawler, or a browser with no cookie", async () => {
+  const base = await start();
+  const cookie = (await fetch(`${base}/api/shared/stones?since=0`, asPage()))
+    .headers.get("set-cookie").split(";")[0];
+  await fetch(`${base}/api/shared/stones?since=0`, asPage(cookie));
+
+  // No cookie at all: nothing is standing anywhere to place a stone beside.
+  const nobody = await fetch(`${base}/api/shared/stones`, putting(undefined, { lat: 1, lon: 1 }));
+  expect(nobody.status).toBe(403);
+
+  // The right cookie, but a form from another site. `x-jelly-action` is a
+  // header a form cannot set, and `sec-fetch-site` says where this came from.
+  const across = await fetch(`${base}/api/shared/stones`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie, "sec-fetch-site": "cross-site" },
+    body: JSON.stringify({ lat: 1, lon: 1 }),
+  });
+  expect(across.status).toBe(403);
+
+  // Nothing was placed by either of them: only the landing stone stands.
+  expect(stones.size()).toBe(1);
+});
+
+it("answers a body that is not a place without spending one", async () => {
+  const base = await start();
+  const cookie = (await fetch(`${base}/api/shared/stones?since=0`, asPage()))
+    .headers.get("set-cookie").split(";")[0];
+  await fetch(`${base}/api/shared/stones?since=0`, asPage(cookie));
+
+  const nowhere = await fetch(`${base}/api/shared/stones`, putting(cookie, { lat: "north" }));
+  expect(nowhere.status).toBe(409);
+  expect(await nowhere.json()).toMatchObject({ stone: null, left: 3, why: "nowhere" });
+  expect(stones.size()).toBe(1);
+});

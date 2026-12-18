@@ -6,6 +6,8 @@ export const ADDRESS_MS: number;
 export const WITHIN: number;
 /** How many stones one answer carries at most. */
 export const MOST_AT_ONCE: number;
+/** How many stones one visit may place by hand, beyond its landing stone. */
+export const MOST_PLACED: number;
 
 /** How far apart two places are, along the ground, in units. */
 export function apart(
@@ -32,7 +34,17 @@ export interface StonesAnswer {
 }
 
 export interface StonesRegister {
-  visit(token: string, address?: string): { lat: number; lon: number; stone: number | null };
+  visit(token: string, address?: string): {
+    lat: number; lon: number; stone: number | null; left: number;
+  };
+  /** A stone this visit puts down itself. `stone` is null when it may not. */
+  place(token: string, where: { lat?: unknown; lon?: unknown } | null): {
+    stone: StoneRow | null;
+    left: number;
+    why?: "nobody" | "spent" | "nowhere";
+  };
+  /** How many this visit may still place by hand. */
+  leftFor(token: string): number;
   since(version: number, view?: { lat: number; lon: number } | null): StonesAnswer;
   map(): StonesAnswer & { here: null };
   /** The stone still standing nearest to a place, or null. */
@@ -52,4 +64,5 @@ export function createStones(options?: {
   random?: () => number;
   visitMs?: number;
   addressMs?: number;
+  mostPlaced?: number;
 }): StonesRegister;
